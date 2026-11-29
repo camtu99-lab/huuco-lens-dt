@@ -56,6 +56,8 @@ ALLOWED_EXT = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
 IMG_EXT = {"png", "jpg", "jpeg"}
 MAX_IMG_RAW = 20_000_000      # ảnh gốc tối đa 20 MB, sẽ được nén xuống dưới MAX_FILE
 ATT, SUBF = "att", "sub"      # tệp giáo viên đính kèm / tệp học sinh nộp
+KEYF = "key"                  # ảnh đáp án mẫu tự luận (giáo viên tải lên, học sinh không thấy); cột học_sinh lưu "tl<số câu>"
+KEY_IMG_MAX = 5               # số ảnh đáp án mẫu tối đa cho mỗi câu tự luận
 TOKEN_DAYS = 14
 PIN_ROUNDS = 120_000
 PRACTICE = "practice"        # phân loại bài giao: luyện tập (có gợi ý) / kiểm tra
@@ -674,12 +676,12 @@ def _file_meta(r):
 def _can_see(auth, m):
     if is_teacher(auth):
         return True
-    if not is_student(auth) or m["code"] != auth["cls"]:
+    if not is_student(auth) or m["code"] != auth["cls"] or m["kind"] == KEYF:
         return False
     return m["kind"] == ATT or hs.slug(m["student"]) == hs.slug(auth["key"])
 
 
-def add_file(auth, aid, kind, name, mime, data, now):
+def add_file(auth, aid, kind, name, mime, data, now, student=None):
     """Giáo viên đính kèm đề (kind=att) hoặc học sinh nộp bài làm (kind=sub). Trả về id tệp."""
     if kind == ATT:
         _need_teacher(auth)
@@ -689,6 +691,18 @@ def add_file(auth, aid, kind, name, mime, data, now):
             raise Denied("Không tìm thấy bài giao.")
         if sum(1 for r in hs.tbl_read("files", FILE_H, force=True) if _pad(r)[1] == aid and _pad(r)[4] == ATT) >= MAX_ATT:
             raise Denied(f"Mỗi bài chỉ đính kèm tối đa {MAX_ATT} tệp.")
+    elif kind == KEYF:
+        _need_teacher(auth)
+        asg = next((a for a in _all_asg() if a[0] == aid), None)
+        if not asg:
+            raise Denied("Không tìm thấy bài giao.")
+        code, who = asg[1], (student or "")
+        if not re.fullmatch(r"tl\d{1,2}", who):
+            raise Denied("Thiếu số câu tự luận cho ảnh đáp án.")
+        if ext_of(name) not in IMG_EXT:
+            raise Denied("Ảnh đáp án chỉ nhận png, jpg, jpeg.")
+        if sum(1 for r in hs.tbl_read("files", FILE_H, force=True) if _pad(r)[1] == aid and _pad(r)[4] == KEYF and _pad(r)[3] == who) >= KEY_IMG_MAX:
+            raise Denied(f"Mỗi câu chỉ đính kèm tối đa {KEY_IMG_MAX} ảnh đáp án.")
     elif kind == SUBF:
         if not is_student(auth):
             raise Denied("Cần đăng nhập học sinh để nộp tệp.")

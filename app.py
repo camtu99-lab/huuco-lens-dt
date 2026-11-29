@@ -2891,7 +2891,51 @@ def key_summary(cfg):
     return got, tot
 
 
-def sheet_editor_ui(prefix, detected=None, existing=None):
+def _essay_key_images_ui(aid, i, key):
+    """Ảnh đáp án mẫu cho câu tự luận thứ i (chỉ giáo viên thấy). Ảnh đã lưu hiện ra kèm nút xóa; ảnh mới chọn được trả về để lưu cùng phiếu."""
+    tag = f"tl{i}"
+    if aid:
+        try:
+            saved = [m for m in cr.list_files(cur_auth(), aid, kind=cr.KEYF) if m["student"] == tag]
+        except (OSError, cr.Denied):
+            saved = []
+        for m in saved:
+            c1, c2 = st.columns([5, 1], vertical_alignment="center")
+            try:
+                c1.image(cr.read_file(cur_auth(), m["id"])[1], caption=m["name"], width=320)
+            except (OSError, cr.Denied):
+                c1.caption("📷 " + m["name"])
+            if c2.button(tx("Xóa ảnh", "Remove"), key=f"{key}_del_{m['id']}"):
+                try:
+                    cr.delete_file(cur_auth(), m["id"])
+                    st.rerun()
+                except OSError:
+                    st.error(hs.last_error)
+    ups = st.file_uploader(tx(f"📷 Ảnh đáp án mẫu câu {i + 1} (không bắt buộc, học sinh không thấy)", f"📷 Model-answer photo(s) for Q{i + 1} (optional, hidden from students)"),
+                           type=sorted(cr.IMG_EXT), accept_multiple_files=True, key=f"{key}_{st.session_state.get('_keyimg_n', 0)}",
+                           help=tx(f"Tối đa {cr.KEY_IMG_MAX} ảnh mỗi câu, png/jpg (ảnh lớn tự nén). Ảnh được lưu khi bấm {'Lưu phiếu' if aid else 'Giao bài'}.",
+                                   f"Up to {cr.KEY_IMG_MAX} photos per question, png/jpg (large ones are auto-compressed). Saved when you press {'Save sheet' if aid else 'Assign'}."))
+    return list(ups or [])
+
+
+def save_essay_key_images(aid, cfg):
+    """Lưu các ảnh đáp án mẫu tự luận trong cấu hình phiếu (cfg['_tl_imgs']). Trả về số ảnh đã lưu."""
+    n = 0
+    for i, fl in sorted((cfg.get("_tl_imgs") or {}).items()):
+        if i >= len(cfg.get("tl", [])):
+            continue
+        for f in fl[:cr.KEY_IMG_MAX]:
+            try:
+                cr.add_file(cur_auth(), aid, cr.KEYF, f.name, f.type, f.getvalue(), _now().strftime("%Y-%m-%d %H:%M"), student=f"tl{i}")
+                n += 1
+            except cr.Denied as e:
+                st.error(f"{f.name}: {e}")
+    if n:
+        st.session_state["_keyimg_n"] = st.session_state.get("_keyimg_n", 0) + 1
+    return n
+
+
+def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
     """Nhập cấu trúc và đáp án phiếu trả lời: phần I chọn 1 đáp án, phần II đúng/sai, phần III trả lời ngắn. Trả về cấu hình (dict)."""
     ex = existing or {}
     d = detected or {}
@@ -2949,12 +2993,13 @@ def sheet_editor_ui(prefix, detected=None, existing=None):
         for i in range(n_sa):
             sa.append(cols[i % 3].text_input(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["sa"][i] if i < len(ex.get("sa", [])) else "",
                                              key=f"{prefix}_sa{i}", max_chars=60))
-    tl = []
+    tl, tl_imgs = [], {}
     if n_tl:
         with st.expander(tx(f"Phần IV: đáp án mẫu / gợi ý chấm cho {n_tl} câu tự luận (không bắt buộc, học sinh không thấy trước khi nộp)", f"Part IV: model answer / grading notes for {n_tl} essay question(s) (optional)")):
             for i in range(n_tl):
                 tl.append(st.text_area(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["tl"][i] if i < len(ex.get("tl", [])) else "", key=f"{prefix}_tl{i}", max_chars=500, height=90))
-    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key}
+                tl_imgs[i] = _essay_key_images_ui(aid, i, f"{prefix}_tli{i}")
+    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key, "_tl_imgs": tl_imgs}
 
 
 _EXAM_CSS = """<style>
@@ -3301,6 +3346,12 @@ def sheet_results_ui(a):
             st.dataframe(sorted(qrows, key=lambda r: -list(r.values())[2])[:12], use_container_width=True, hide_index=True)
         if sh.get("tl"):
             st.markdown("**" + tx("✍️ Bài tự luận của học sinh (lần nộp gần nhất, giáo viên chấm)", "✍️ Students' essay answers (latest attempt, graded by you)") + "**")
+            key_imgs = {}
+            try:
+                for m in cr.list_files(cur_auth(), a["id"], kind=cr.KEYF):
+                    key_imgs.setdefault(int(m["student"][2:]), []).append(m)
+            except (OSError, cr.Denied, ValueError):
+                pass
             for k, v in sorted(last.items()):
                 tls = (v.get("answers") or {}).get("tl") or []
                 with st.expander(k.rsplit(" [", 1)[0] + (" · " + v["ts"] if v.get("ts") else ""), expanded=False):
@@ -3316,6 +3367,11 @@ def sheet_results_ui(a):
                         st.text((tls[i] if i < len(tls) else "") or tx("(để trống)", "(blank)"))
                         if sh["tl"][i]:
                             st.caption(tx("Gợi ý chấm: ", "Grading note: ") + sh["tl"][i])
+                        for m in key_imgs.get(i, []):
+                            try:
+                                st.image(cr.read_file(cur_auth(), m["id"])[1], caption=tx("Ảnh đáp án mẫu", "Model-answer photo"), width=320)
+                            except (OSError, cr.Denied):
+                                pass
 
 
 _AUTO_LABEL = {cr.AUTO_NONE: "Học sinh tự bấm xong", cr.AUTO_SHEET: "Nộp phiếu trả lời (tự chấm)", cr.AUTO_FILE: "Nộp tệp (giáo viên chấm)", cr.AUTO_QUIZ: "Làm trắc nghiệm trong app (tự chấm)"}
@@ -7229,6 +7285,7 @@ def teacher_assign_ui():
                     if use_sheet and sheet_cfg:
                         try:
                             cr.set_sheet(cur_auth(), aid, sheet_cfg)
+                            save_essay_key_images(aid, sheet_cfg)
                         except cr.Denied as e:
                             st.error(tx("Đã giao bài nhưng chưa lưu được phiếu: ", "Assigned, but the sheet was not saved: ") + str(e))
                     st.session_state["_ta_n"] = st.session_state.get("_ta_n", 0) + 1
@@ -7301,10 +7358,11 @@ def teacher_assign_ui():
         except OSError:
             ex_sheet = None
         with st.expander(tx("📝 Phiếu trả lời" + (" (đã có)" if ex_sheet else " (chưa có)"), "📝 Answer sheet" + (" (set)" if ex_sheet else " (none)"))):
-            cfg = sheet_editor_ui(f"tsh_{a['id']}", existing=ex_sheet)
+            cfg = sheet_editor_ui(f"tsh_{a['id']}", existing=ex_sheet, aid=a["id"])
             if st.button(tx("💾 Lưu phiếu", "💾 Save sheet"), key=f"tsh_save_{a['id']}", type="primary"):
                 try:
                     cr.set_sheet(cur_auth(), a["id"], cfg)
+                    save_essay_key_images(a["id"], cfg)
                     st.session_state["_toast"] = tx("Đã lưu phiếu trả lời.", "Sheet saved.")
                     st.rerun()
                 except (OSError, cr.Denied) as e:
