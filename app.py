@@ -2891,6 +2891,14 @@ def key_summary(cfg):
     return got, tot
 
 
+def _key_image_bytes(fid):
+    """Nội dung ảnh đáp án mẫu. Ảnh không đổi nên nhớ trong phiên: mỗi lần đọc tệp là 2 lượt gọi Google Sheets, không đọc lại mỗi lần chạy lại trang."""
+    ck = f"_keyimg_{fid}"
+    if ck not in st.session_state:
+        st.session_state[ck] = cr.read_file(cur_auth(), fid)[1]
+    return st.session_state[ck]
+
+
 def _format_chem_keys(keys):
     """Nút 'Định dạng công thức': đổi chữ trong các ô đáp án mẫu sang chỉ số dưới/trên."""
     for k in keys:
@@ -2909,7 +2917,7 @@ def _essay_key_images_ui(aid, i, key):
         for m in saved:
             c1, c2 = st.columns([5, 1], vertical_alignment="center")
             try:
-                c1.image(cr.read_file(cur_auth(), m["id"])[1], caption=m["name"], width=320)
+                c1.image(_key_image_bytes(m["id"]), caption=m["name"], width=320)
             except (OSError, cr.Denied):
                 c1.caption("📷 " + m["name"])
             if c2.button(tx("Xóa ảnh", "Remove"), key=f"{key}_del_{m['id']}"):
@@ -3382,7 +3390,7 @@ def sheet_results_ui(a):
                             st.caption(tx("Gợi ý chấm: ", "Grading note: ") + sh["tl"][i])
                         for m in key_imgs.get(i, []):
                             try:
-                                st.image(cr.read_file(cur_auth(), m["id"])[1], caption=tx("Ảnh đáp án mẫu", "Model-answer photo"), width=320)
+                                st.image(_key_image_bytes(m["id"]), caption=tx("Ảnh đáp án mẫu", "Model-answer photo"), width=320)
                             except (OSError, cr.Denied):
                                 pass
 
