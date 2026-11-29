@@ -66,8 +66,23 @@ for bad in ("xin chào", '{"hoat_dong": []}'):
     try: cr.parse_ai_activities(bad); check("JSON AI hỏng bị từ chối", False)
     except ValueError: check("JSON AI hỏng bị từ chối", True)
 # 9. Dự phòng khi Google Sheets hết hạn mức
-hs._CFG = ("id", {}); hs._TBL["x"] = {"ws": None, "rows": [["a"]], "t": time.time() - 999}
+_old = (hs._CFG, hs._tbl_ws); hs._CFG = ("id", {}); hs._TBL["x"] = {"ws": None, "rows": [["a"]], "t": time.time() - 999}
 def boom(n, h): raise OSError("429")
 hs._tbl_ws = boom
 check("hết hạn mức đọc: dùng bản đã nhớ", hs.tbl_read("x", ["a"]) == [["a"]])
+hs._CFG, hs._tbl_ws = _old; hs._TBL.pop("x", None)
+# 10. Ghi nhớ đăng nhập
+import hashlib
+KEY = "khoa-bi-mat"; sh = "MA-CHUNG-1"
+tk = cr.make_teacher_token(KEY, "*", hashlib.sha256(sh.encode()).hexdigest()[:8])
+check("mã ký giáo viên (mã chung) hợp lệ", cr.verify_teacher_token(KEY, tk, sh))
+check("đổi mã chung thì mã ký cũ hết hiệu lực", not cr.verify_teacher_token(KEY, tk, "MA-MOI-22"))
+check("mã ký bị sửa hoặc sai khóa bị từ chối", not cr.verify_teacher_token(KEY, tk[:-2] + "ab", sh) and not cr.verify_teacher_token("khac", tk, sh))
+check("mã ký quá 30 ngày hết hạn", not cr.verify_teacher_token(KEY, tk, sh, now=time.time() + 31 * 86400))
+check("mã ký giáo viên không dùng được như mã học sinh", cr.verify_token(KEY, tk) is None)
+cr.register_teacher("Cô Tú", "mã-riêng-123", "mã-riêng-123", "t"); nm = cr.login_teacher("mã-riêng-123")
+tk2 = cr.make_teacher_token(KEY, nm, cr.teacher_salt(nm))
+check("mã ký giáo viên có mã riêng hợp lệ", cr.verify_teacher_token(KEY, tk2, ""))
+cr.create_class(T, "11A1", "Lớp 11A1", "t"); cr.register("11A1", "Dung", "1234", "1234", "t"); stk = cr.make_token(KEY, "11A1", cr.login("11A1", "Dung", "1234")[1])
+check("mã ký học sinh hợp lệ, không dùng được làm mã giáo viên", cr.verify_token(KEY, stk) and not cr.verify_teacher_token(KEY, stk, sh))
 print(f"\n{sum(ok)}/{len(ok)} kiểm thử đạt"); shutil.rmtree(tmp, ignore_errors=True); sys.exit(0 if all(ok) else 1)

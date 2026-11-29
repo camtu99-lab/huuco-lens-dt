@@ -39,6 +39,7 @@ _CFG = None              # (sheet_id, thông tin service account)
 _BOOK = None             # bảng tính đang mở
 _TBL = {}                # tên bảng chung -> {"ws":..., "rows":..., "t":...}
 _WS = None               # (bảng "lookups", bảng "visits")
+_WSMAP = {}              # tên trang tính -> trang tính (lấy cả danh sách bằng một lần gọi API, không gọi lại cho từng bảng)
 _CACHE = {"t": 0.0, "look": None, "vis": None}
 _TTL = 45                # giây giữ bản đọc trong bộ nhớ để không gọi API mỗi lần chạy lại trang
 LOOK_HEAD = ["hoc_sinh", "ngay", "gio", "loai", "noi_dung", "du_lieu_tra_lai"]
@@ -53,6 +54,7 @@ def configure_sheets(sheet_id, creds):
     if _CFG != cfg:
         _CFG, _WS, _BOOK = cfg, None, None
         _TBL.clear()
+        _WSMAP.clear()
         _CACHE.update(t=0.0, look=None, vis=None)
 
 
@@ -73,15 +75,27 @@ def _book():
 
 
 def _get_ws(title, head):
+    """Trang tính theo tên. Danh sách trang tính được lấy một lần (sh.worksheets()) rồi nhớ lại: trước đây mỗi bảng mới
+    mở là một lần gọi API đọc siêu dữ liệu, dễ vượt hạn mức đọc của Google Sheets (60 lượt/phút)."""
     sh = _book()
-    try:
-        return sh.worksheet(title)
-    except Exception as e:
-        if type(e).__name__ != "WorksheetNotFound":
-            raise
-        ws = sh.add_worksheet(title=title, rows=1000, cols=max(len(head), 6))
-        ws.append_row(head)
-        return ws
+    if title in _WSMAP:
+        return _WSMAP[title]
+    if not _WSMAP:
+        for attempt in range(2):
+            try:
+                _WSMAP.update({w.title: w for w in sh.worksheets()})
+                break
+            except Exception as e:
+                if attempt == 0 and type(e).__name__ == "APIError" and any(c in str(e) for c in ("429", "500", "502", "503")):
+                    time.sleep(2)
+                    continue
+                raise
+    if title in _WSMAP:
+        return _WSMAP[title]
+    ws = sh.add_worksheet(title=title, rows=1000, cols=max(len(head), 6))
+    ws.append_row(head)
+    _WSMAP[title] = ws
+    return ws
 
 
 def _connect():
@@ -96,6 +110,8 @@ def _explain(e):
         return (f'SpreadsheetNotFound (404): không mở được bảng tính ID "{_CFG[0] if _CFG else "?"}". Kiểm tra: (1) đã bấm Chia sẻ bảng tính '
                 f'cho {mail} với quyền Người chỉnh sửa chưa; (2) ID đúng là đoạn giữa /d/ và /edit trong địa chỉ; '
                 f'(3) đây phải là Google Sheets thật (không phải file .xlsx tải lên Drive).')
+    if name == "APIError" and ("429" in str(e) or "Quota" in str(e) or "quota" in str(e)):
+        return "Google Sheets báo vượt hạn mức số lần đọc (khoảng 60 lượt/phút). Đợi khoảng 1 phút rồi tải lại trang; nhiều người cùng dùng một lúc thì dễ gặp."
     if name == "APIError" and "has not been used" in str(e):
         return "Chưa bật Google Sheets API hoặc Google Drive API trong dự án Google Cloud (bước 2 của hướng dẫn)."
     if name == "APIError" and "403" in str(e):

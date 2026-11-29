@@ -42,7 +42,7 @@ APP_ICON = st.secrets.get("APP_ICON", "🧪")
 
 st.set_page_config(page_title=APP_NAME, page_icon=APP_ICON, layout="wide", initial_sidebar_state="auto")
 _NEED_CR = ["activity_submission_files", "submit_activity_file", "submit_quiz", "set_questions", "activity_states", "is_sequential", "grade_activity", "attempts", "reset_attempts",
-            "set_activity_files", "refresh_mastery", "parse_ai_activities", "AUTO_QUIZ", "save_review", "reviews", "review_prompt"]
+            "set_activity_files", "refresh_mastery", "parse_ai_activities", "AUTO_QUIZ", "save_review", "reviews", "review_prompt", "make_teacher_token", "verify_teacher_token", "teacher_salt"]
 _missing = [n for n in _NEED_CR if not hasattr(cr, n)]
 if _missing:      # app.py và classroom.py phải cùng một bản: báo rõ thay vì để app sập khó hiểu
     st.error("Hai tệp của app đang lệch phiên bản: **classroom.py** trên máy chủ còn là bản cũ (thiếu: " + ", ".join(_missing[:3]) + "…). "
@@ -86,15 +86,49 @@ except Exception as _e:
 _SECRET = str(st.secrets.get("APP_SECRET", "") or st.secrets.get("TEACHER_CODE", "") or st.secrets.get("GEMINI_API_KEY", ""))
 _TEACHER_CODE = str(st.secrets.get("TEACHER_CODE", "") or "")
 st.session_state.setdefault("auth", None)
+
+
+def _ls_write(tok):
+    """Ghi (hoặc xóa nếu tok rỗng) mã ký ghi nhớ đăng nhập vào bộ nhớ trình duyệt của thiết bị này."""
+    body = ("L.setItem('molsnap_tk'," + json.dumps(tok) + ")") if tok else "L.removeItem('molsnap_tk')"
+    components.html("<script>try{const L=window.parent.localStorage;" + body + "}catch(e){}</script>", height=0)
+
+
+def _flush_token_push():
+    t = st.session_state.pop("_tk_push", None)
+    if t is not None:
+        _ls_write(t)
+
+
 if st.session_state["auth"] is None and not st.session_state.get("_tk_tried"):
     st.session_state["_tk_tried"] = True
+    _tk, _v, _tv = None, None, False
     try:
         _tk = st.query_params.get("tk")
         _v = cr.verify_token(_SECRET, _tk) if _tk else None
+        _tv = bool(_tk) and not _v and cr.verify_teacher_token(_SECRET, _tk, _TEACHER_CODE)
     except Exception:
-        _v = None
+        pass
     if _v:
         st.session_state["auth"] = cr.make_auth(cr.STUDENT, _v[0], _v[1])
+    elif _tv:
+        st.session_state["auth"] = cr.make_auth(cr.TEACHER)
+        try:
+            st.query_params.pop("tk", None)           # mã giáo viên không để lại trên địa chỉ trang
+        except Exception:
+            pass
+    elif _tk:
+        st.session_state["_tk_push"] = ""             # mã hỏng/hết hạn: xóa khỏi máy
+if st.session_state["auth"] is None and not st.session_state.get("_ls_read"):
+    st.session_state["_ls_read"] = True
+    try:
+        _has_tk = bool(st.query_params.get("tk"))
+    except Exception:
+        _has_tk = True
+    if not _has_tk:      # vào trang mới: nếu máy này đã lưu mã ký thì chuyển tới địa chỉ có ?tk=… để đăng nhập tự động
+        components.html("<script>try{const t=window.parent.localStorage.getItem('molsnap_tk');const u=new URL(window.parent.location.href);"
+                        "if(t&&!u.searchParams.get('tk')){u.searchParams.set('tk',t);window.parent.location.replace(u.toString());}}catch(e){}</script>", height=0)
+_flush_token_push()
 
 RULES = """Bạn là giáo viên Hóa hữu cơ Việt Nam kiêm chuyên gia nhận dạng công thức. Quy ước trong SGK Việt Nam: công thức khai triển/thu gọn (CH3-CH2-OH, CH3COOH), công thức khung (mỗi đầu mút/đỉnh là C, H gắn vào C không vẽ), vòng benzen vẽ lục giác với 3 liên kết đôi xen kẽ hoặc có vòng tròn bên trong, C6H5- hoặc Ph là phenyl, nhóm chức như -OH, -CHO, -COOH, -COO-, -CO-, -NH2, -NO2, -C≡N, -X. Đếm cẩn thận số C, vị trí nhánh và nhóm thế trên vòng (o-, m-, p-). Danh pháp dùng cách đọc tiếng Việt theo SGK (metan, etanol, propan-2-ol, axit etanoic, etanal, benzen, phenol, anilin, toluen, etyl axetat...), kèm tên thường gọi nếu có."""
 
@@ -2314,6 +2348,7 @@ def _docx_text(data):
         xml = zipfile.ZipFile(BytesIO(data)).read("word/document.xml").decode("utf-8", "ignore")
     except Exception:
         return ""
+    xml = re.sub(r"<wp:(posOffset|align|pctPosHOffset|pctPosVOffset|pctWidth|pctHeight)>[^<]*</wp:\1>", "", xml)   # toạ độ hình vẽ, không phải chữ
     xml = re.sub(r"</w:p>", "\n", xml)
     xml = re.sub(r"<w:tab/>", "\t", xml)
     return html.unescape(re.sub(r"<[^>]+>", "", xml)).strip()
@@ -2416,7 +2451,7 @@ def _split_br(blocks):
         if b.startswith("<p") and re.search(r"<br\s*/?>", b):
             inner = re.sub(r"^<p[^>]*>|</p>$", "", b)
             segs = [x for x in re.split(r"<br\s*/?>", inner) if _plain(x)]
-            if any(re.match(r"(?:Câu\s+\d+|[a-hA-H]\s*[\).]|PHẦN\s+)", _plain(x), re.I) for x in segs):
+            if any(re.match(r"(?:Câu\s+\d+|[a-hA-H]\s*[\).]|PHẦN\s+|(?:I{1,3}|IV)\s*\.\s*(?:Câu\s+trắc|Tự\s*luận))", _plain(x), re.I) for x in segs):
                 out += [f"<p>{x}</p>" for x in segs]
                 continue
         out.append(b)
@@ -2577,7 +2612,7 @@ def tidy_exam(blocks, student=False):
             continue
         flush()
         t = _plain(x)
-        if x.startswith("<p") and (re.match(r"(?i)PHẦN\s+(I{1,3}|[123])\b", t) or re.match(r"^[-–—\s]*HẾT\b", t, re.I)):
+        if x.startswith("<p") and (cr.part_head(t) or re.match(r"^[-–—\s]*HẾT\b", t, re.I)):
             x = re.sub(r"^<p\b[^>]*>", '<p class="sec">', x, 1)
         elif x.startswith("<p>") and re.match(r"Câu\s+\d+\s*[.:]", t):
             x = re.sub(r"^<p>(Câu\s+\d+\s*[.:]?)", r"<p><strong>\1</strong>", x, 1)
@@ -2588,10 +2623,10 @@ def tidy_exam(blocks, student=False):
 
 def exam_plan(blocks, sh):
     """Gắn ô trả lời vào đúng chỗ trong đề. Trả về [[html, [ô...]], ...]; câu của phiếu không gắn được xếp ở cuối (html = _LEFT). None nếu không gắn được câu nào."""
-    names = {"I": "mc", "II": "tf", "III": "sa", "1": "mc", "2": "tf", "3": "sa"}
+    names = cr.PART_NAMES
     plan, section, cur, last, placed_items = [], None, None, None, set()
     placed = set()
-    counter = {"mc": 0, "tf": 0, "sa": 0}
+    counter = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}
 
     def flush():
         nonlocal cur, last, placed_items
@@ -2609,10 +2644,10 @@ def exam_plan(blocks, sh):
 
     for b in _split_br(blocks):
         t = _plain(b)
-        mp = re.match(r"(?i)PHẦN\s+(I{1,3}|[123])\b", t)
+        mp = cr.part_head(t)
         if mp:
             flush()
-            section = names.get(mp.group(1).upper())
+            section = names.get(mp.upper())
             plan.append([b, []])
             continue
         if re.match(r"^[-–—\s]*HẾT\b", t, re.I):
@@ -2624,7 +2659,7 @@ def exam_plan(blocks, sh):
             flush()
             i = counter[section]                       # theo thứ tự trong phần (đề có thể đánh số nối tiếp 19, 20, …)
             counter[section] += 1
-            if i < len(sh[section]):
+            if i < len(sh.get(section, [])):
                 cur = (section, i)
         plan.append([b, []])
         if cur is not None:
@@ -2640,8 +2675,8 @@ def exam_plan(blocks, sh):
     if not placed:
         return None
     miss = []
-    for k in ("mc", "tf", "sa"):
-        for i in range(len(sh[k])):
+    for k in ("mc", "tf", "sa", "tl"):
+        for i in range(len(sh.get(k, []))):
             if (k, i) in placed:
                 continue
             if k == "tf":
@@ -2819,25 +2854,33 @@ def upload_ui(aid, kind, key, label, multiple, act=None):
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
-def _analyze_docx(data):
+def _analyze_docx_v(data, ver):
     return cr.analyze_docx(data)
 
 
+def _analyze_docx(data):
+    return _analyze_docx_v(data, cr.PARSER_VER)
+
+
 @st.cache_data(show_spinner=False, max_entries=20)
-def _analyze_key_file(name, data):
+def _analyze_key_file_v(name, data, ver):
     try:
         return cr.analyze_key_file(name, data)
     except cr.Denied as e:
         return {"error": str(e)}
 
 
+def _analyze_key_file(name, data):
+    return _analyze_key_file_v(name, data, cr.PARSER_VER)
+
+
 def merge_analyses(infos):
     """Gộp kết quả phân tích nhiều file Word (đề + file đáp án nếu có): số câu từng phần và đáp án đọc được."""
-    struct, key = {"mc": 0, "tf": 0, "sa": 0}, {"mc": {}, "tf": {}, "sa": {}}
+    struct, key = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}, {"mc": {}, "tf": {}, "sa": {}, "tl": {}}
     for it in infos:
         for k in struct:
-            struct[k] = max(struct[k], it["struct"][k])
-            for n, v in it["key"][k].items():
+            struct[k] = max(struct[k], it["struct"].get(k, 0))
+            for n, v in it["key"].get(k, {}).items():
                 key[k].setdefault(n, v)
     return struct, key
 
@@ -2848,7 +2891,66 @@ def key_summary(cfg):
     return got, tot
 
 
-def sheet_editor_ui(prefix, detected=None, existing=None):
+def _key_image_bytes(fid):
+    """Nội dung ảnh đáp án mẫu. Ảnh không đổi nên nhớ trong phiên: mỗi lần đọc tệp là 2 lượt gọi Google Sheets, không đọc lại mỗi lần chạy lại trang."""
+    ck = f"_keyimg_{fid}"
+    if ck not in st.session_state:
+        st.session_state[ck] = cr.read_file(cur_auth(), fid)[1]
+    return st.session_state[ck]
+
+
+def _format_chem_keys(keys):
+    """Nút 'Định dạng công thức': đổi chữ trong các ô đáp án mẫu sang chỉ số dưới/trên."""
+    for k in keys:
+        if isinstance(st.session_state.get(k), str):
+            st.session_state[k] = cr.format_chem(st.session_state[k])
+
+
+def _essay_key_images_ui(aid, i, key):
+    """Ảnh đáp án mẫu cho câu tự luận thứ i (chỉ giáo viên thấy). Ảnh đã lưu hiện ra kèm nút xóa; ảnh mới chọn được trả về để lưu cùng phiếu."""
+    tag = f"tl{i}"
+    if aid:
+        try:
+            saved = [m for m in cr.list_files(cur_auth(), aid, kind=cr.KEYF) if m["student"] == tag]
+        except (OSError, cr.Denied):
+            saved = []
+        for m in saved:
+            c1, c2 = st.columns([5, 1], vertical_alignment="center")
+            try:
+                c1.image(_key_image_bytes(m["id"]), caption=m["name"], width=320)
+            except (OSError, cr.Denied):
+                c1.caption("📷 " + m["name"])
+            if c2.button(tx("Xóa ảnh", "Remove"), key=f"{key}_del_{m['id']}"):
+                try:
+                    cr.delete_file(cur_auth(), m["id"])
+                    st.rerun()
+                except OSError:
+                    st.error(hs.last_error)
+    ups = st.file_uploader(tx(f"📷 Ảnh đáp án mẫu câu {i + 1} (không bắt buộc, học sinh không thấy)", f"📷 Model-answer photo(s) for Q{i + 1} (optional, hidden from students)"),
+                           type=sorted(cr.IMG_EXT), accept_multiple_files=True, key=f"{key}_{st.session_state.get('_keyimg_n', 0)}",
+                           help=tx(f"Tối đa {cr.KEY_IMG_MAX} ảnh mỗi câu, png/jpg (ảnh lớn tự nén). Ảnh được lưu khi bấm {'Lưu phiếu' if aid else 'Giao bài'}.",
+                                   f"Up to {cr.KEY_IMG_MAX} photos per question, png/jpg (large ones are auto-compressed). Saved when you press {'Save sheet' if aid else 'Assign'}."))
+    return list(ups or [])
+
+
+def save_essay_key_images(aid, cfg):
+    """Lưu các ảnh đáp án mẫu tự luận trong cấu hình phiếu (cfg['_tl_imgs']). Trả về số ảnh đã lưu."""
+    n = 0
+    for i, fl in sorted((cfg.get("_tl_imgs") or {}).items()):
+        if i >= len(cfg.get("tl", [])):
+            continue
+        for f in fl[:cr.KEY_IMG_MAX]:
+            try:
+                cr.add_file(cur_auth(), aid, cr.KEYF, f.name, f.type, f.getvalue(), _now().strftime("%Y-%m-%d %H:%M"), student=f"tl{i}")
+                n += 1
+            except cr.Denied as e:
+                st.error(f"{f.name}: {e}")
+    if n:
+        st.session_state["_keyimg_n"] = st.session_state.get("_keyimg_n", 0) + 1
+    return n
+
+
+def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
     """Nhập cấu trúc và đáp án phiếu trả lời: phần I chọn 1 đáp án, phần II đúng/sai, phần III trả lời ngắn. Trả về cấu hình (dict)."""
     ex = existing or {}
     d = detected or {}
@@ -2860,12 +2962,15 @@ def sheet_editor_ui(prefix, detected=None, existing=None):
         if info.get("error"):
             st.error(info["error"])
         else:
-            struct = {k: (len(ex.get(k, [])) or info["struct"][k] or (d.get(k, 0) if not ex else 0)) for k in ("mc", "tf", "sa")}
+            struct = {k: (len(ex.get(k, [])) or info["struct"].get(k, 0) or (d.get(k, 0) if not ex else 0)) for k in ("mc", "tf", "sa", "tl")}
             new = cr.cfg_from_key(info["key"], struct)
-            if any(new["mc"] + new["tf"] + new["sa"]):
+            if any(new["mc"] + new["tf"] + new["sa"] + new["tl"]):
                 merged = {k: [(new[k][i] if i < len(new[k]) and new[k][i] else (ex.get(k, [])[i] if i < len(ex.get(k, [])) else ""))
                               for i in range(max(len(new[k]), len(ex.get(k, []))))] for k in ("mc", "tf", "sa")}
                 merged["show_key"] = ex.get("show_key", True)
+                old_tl = ex.get("tl", [])
+                merged["tl"] = [(new["tl"][i] if i < len(new["tl"]) and new["tl"][i] else (old_tl[i] if i < len(old_tl) else ""))
+                                for i in range(max(len(new["tl"]), len(old_tl)))]
                 ex = merged
                 got, tot = key_summary(merged)
                 st.success(tx(f"✅ Đã điền đáp án từ file: phần I {got['mc']}/{tot['mc']}, phần II {got['tf']}/{tot['tf']}, phần III {got['sa']}/{tot['sa']} câu. Kiểm tra lại rồi lưu.",
@@ -2875,10 +2980,13 @@ def sheet_editor_ui(prefix, detected=None, existing=None):
         with st.expander(tx("🔎 Xem app đọc phần đáp án của file này thế nào", "🔎 See how the app read this file's key section")):
             st.code(cr.key_debug(kf.name, kf.getvalue()), language=None)
     prefix = f"{prefix}_{abs(hash(json.dumps(ex, sort_keys=True, ensure_ascii=False))) % 10**8}"
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     n_mc = int(c1.number_input(tx("Phần I: số câu (chọn 1 đáp án)", "Part I: questions (single choice)"), 0, 60, len(ex["mc"]) if ex else d.get("mc") or 18, key=f"{prefix}_nmc"))
     n_tf = int(c2.number_input(tx("Phần II: số câu (đúng/sai)", "Part II: questions (true/false)"), 0, 20, len(ex["tf"]) if ex else d.get("tf") or 4, key=f"{prefix}_ntf"))
     n_sa = int(c3.number_input(tx("Phần III: số câu (trả lời ngắn)", "Part III: questions (short answer)"), 0, 40, len(ex["sa"]) if ex else d.get("sa") or 6, key=f"{prefix}_nsa"))
+    n_tl = int(c4.number_input(tx("Phần IV: số câu tự luận", "Part IV: essay questions"), 0, cr.TL_MAX, len(ex.get("tl", [])) if ex else d.get("tl") or 0, key=f"{prefix}_ntl",
+                               help=tx("Đề có tự luận thì học sinh có ô gõ bài làm ngay dưới câu hỏi. Đề không có tự luận thì để 0, không hiện gì. Tự luận do giáo viên chấm, không tự chấm.",
+                                       "If the test has essay questions, students get a text box right under each one. Leave 0 if there are none. Essays are graded by the teacher.")))
     st.caption(tx("Điền đáp án để hệ thống tự chấm (để trống nếu chưa có thì câu đó không tính điểm). Học sinh không nhìn thấy đáp án.",
                   "Enter the answer key so answers are auto-graded (blank = not graded). Students never see the key."))
     show_key = st.checkbox(tx("Cho học sinh xem đáp án đúng sau khi nộp bài", "Show the correct answers to students after they submit"),
@@ -2902,7 +3010,17 @@ def sheet_editor_ui(prefix, detected=None, existing=None):
         for i in range(n_sa):
             sa.append(cols[i % 3].text_input(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["sa"][i] if i < len(ex.get("sa", [])) else "",
                                              key=f"{prefix}_sa{i}", max_chars=60))
-    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "show_key": show_key}
+    tl, tl_imgs = [], {}
+    if n_tl:
+        with st.expander(tx(f"Phần IV: đáp án mẫu / gợi ý chấm cho {n_tl} câu tự luận (không bắt buộc, học sinh không thấy trước khi nộp)", f"Part IV: model answer / grading notes for {n_tl} essay question(s) (optional)")):
+            for i in range(n_tl):
+                tl.append(st.text_area(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["tl"][i] if i < len(ex.get("tl", [])) else "", key=f"{prefix}_tl{i}", max_chars=cr.TL_KEY_CHARS, height=150))
+                tl_imgs[i] = _essay_key_images_ui(aid, i, f"{prefix}_tli{i}")
+            st.button(tx("✨ Định dạng công thức hóa học (chỉ số dưới/trên)", "✨ Format chemical formulas (sub/superscripts)"), key=f"{prefix}_fmtchem",
+                      on_click=_format_chem_keys, args=([f"{prefix}_tl{j}" for j in range(n_tl)],),
+                      help=tx("Đổi H2O thành H₂O, Fe3+ thành Fe³⁺, SO42- thành SO₄²⁻… Hệ số đứng trước (2HCl) và đơn vị (cm3) được giữ nguyên. Khi lưu, phiếu cũng tự đổi như vậy.",
+                              "Turns H2O into H₂O, Fe3+ into Fe³⁺, SO42- into SO₄²⁻… Leading coefficients and units are kept. The sheet is formatted the same way when saved."))
+    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key, "_tl_imgs": tl_imgs}
 
 
 _EXAM_CSS = """<style>
@@ -2980,6 +3098,12 @@ def _review_ui(a, sh, plan, last, key):
             if key and ok is False and i < len(key["tf"]) and j < len(key["tf"][i]):
                 extra = f" · {tx('đáp án đúng', 'correct')}: **{tx('Đúng', 'True') if key['tf'][i][j] == 'Đ' else tx('Sai', 'False')}**"
             st.markdown(f"{'✅' if ok else '❌' if ok is False else '▫️'} " + tx(f"Câu {i + 1} ý {LET[j]}): bạn chọn **{gs}**", f"Q{i + 1} {LET[j]}): you chose **{gs}**") + extra)
+        elif k == "tl":
+            g = (ans.get("tl") or [])[i] if i < len(ans.get("tl") or []) else ""
+            st.markdown("✍️ " + tx(f"Câu {i + 1} (tự luận, giáo viên chấm): bài làm của bạn", f"Q{i + 1} (essay, graded by your teacher): your answer"))
+            st.text(g or "—")
+            if key and i < len(key.get("tl", [])) and key["tl"][i]:
+                st.caption(tx("Gợi ý của giáo viên: ", "Teacher's note: ") + key["tl"][i])
         else:
             g = (ans.get("sa") or [])[i] if i < len(ans.get("sa") or []) else ""
             ok = det.get("sa", [])[i] if i < len(det.get("sa", [])) else None
@@ -3003,6 +3127,8 @@ def _review_ui(a, sh, plan, last, key):
             slot(("tf", i, j))
     for i in range(len(sh["sa"])):
         slot(("sa", i))
+    for i in range(len(sh.get("tl", []))):
+        slot(("tl", i))
 
 
 def _exam_timer(aid, remaining):
@@ -3024,6 +3150,20 @@ tick();
 </script>""", height=54)
 
 
+def essay_upload_ui(aid):
+    """Học sinh nộp bài tự luận bằng ảnh chụp bài viết tay hoặc file Word/PDF (dùng thay cho ô gõ hoặc kèm theo)."""
+    st.markdown("**📎 " + tx("Nộp bài tự luận bằng ảnh / tệp", "Submit the essay part as a photo / file") + "**")
+    st.caption(tx("Làm tự luận ra giấy rồi chụp ảnh, hoặc soạn file Word/PDF, rồi tải lên tại đây. Có thể dùng thay cho ô gõ bài hoặc nộp kèm. Chọn tệp rồi bấm Tải lên.",
+                  "Write the essay on paper and take a photo, or make a Word/PDF file, then upload it here instead of (or besides) typing. Choose the file, then press Upload."))
+    try:
+        mine_f = cr.list_files(cur_auth(), aid, kind=cr.SUBF)
+    except (OSError, cr.Denied):
+        mine_f = []
+    if mine_f:
+        file_rows_ui(mine_f, f"esf_{aid}", can_delete=True)
+    upload_ui(aid, cr.SUBF, f"esu_{aid}", tx("Chọn ảnh hoặc tệp bài tự luận (ảnh, PDF, Word…)", "Choose your essay photo or file (photo, PDF, Word…)"), True)
+
+
 def answer_sheet_ui(a, atts=()):
     """Học sinh làm bài: các ô chọn A–D, Đúng/Sai, nhập đáp án nằm ngay trong đề (nếu ghép được), không thì dùng phiếu rời. Chấm tự động."""
     au = cur_auth()
@@ -3041,15 +3181,18 @@ def answer_sheet_ui(a, atts=()):
         wrong = {"mc": [i + 1 for i, v in enumerate(det.get("mc", [])) if v is False],
                  "tf": [i + 1 for i, v in enumerate(det.get("tf", [])) if v and not all(v)],
                  "sa": [i + 1 for i, v in enumerate(det.get("sa", [])) if v is False]}
-        st.success(tx(f"Lần nộp gần nhất ({last['ts']}): **{last['score']:g}/{last['max']:g} điểm** · đã nộp {len(mine)} lần.",
-                      f"Latest attempt ({last['ts']}): **{last['score']:g}/{last['max']:g}** · {len(mine)} attempt(s)."))
+        st.success((tx(f"Lần nộp gần nhất ({last['ts']}): **{last['score']:g}/{last['max']:g} điểm** · đã nộp {len(mine)} lần.",
+                       f"Latest attempt ({last['ts']}): **{last['score']:g}/{last['max']:g}** · {len(mine)} attempt(s).") if last["max"]
+                    else tx(f"Lần nộp gần nhất ({last['ts']}): đã nộp, chờ giáo viên chấm · đã nộp {len(mine)} lần.", f"Latest attempt ({last['ts']}): submitted, waiting for your teacher · {len(mine)} attempt(s)."))
+                   + (tx(" Phần tự luận do giáo viên chấm riêng.", " Essays are graded separately by your teacher.") if sh.get("tl") and last["max"] else ""))
         names = {"mc": tx("Phần I", "Part I"), "tf": tx("Phần II", "Part II"), "sa": tx("Phần III", "Part III")}
         bad = [f"{names[k]}: " + ", ".join(map(str, v)) for k, v in wrong.items() if v]
         if bad:
             st.caption(tx("Câu cần xem lại — ", "Review these — ") + " · ".join(bad))
     n = len(mine)
     aid = a["id"]
-    mc, tf, sa = {}, {}, {}
+    mc, tf, sa, tl = {}, {}, {}, {}
+    ess_files = []
 
     def widget(w):
         k = w[0]
@@ -3059,6 +3202,9 @@ def answer_sheet_ui(a, atts=()):
             v = st.radio(tx(f"✅ Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"✅ Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
                          index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}")
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
+        elif k == "tl":
+            tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
+                                    height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây, hoặc tải ảnh/tệp bài làm ở mục \"Nộp bài tự luận bằng ảnh / tệp\" bên dưới đề.", "Type your answer here, or upload a photo/file in the essay upload section below the test."))
         else:
             sa[w[1]] = st.text_input(tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
 
@@ -3069,6 +3215,8 @@ def answer_sheet_ui(a, atts=()):
         if st.button(tx("🔁 Làm lại bài", "🔁 Retake"), key=f"redo_{aid}"):
             st.session_state[f"_redo_{aid}"] = True
             st.rerun()
+        if sh.get("tl"):
+            essay_upload_ui(aid)
         return
     mins, t0, expired = int(a.get("mins") or 0), None, False
     if not mins:
@@ -3137,11 +3285,20 @@ def answer_sheet_ui(a, atts=()):
                 for i in range(len(sh["sa"])):
                     with cols[i % 3]:
                         widget(("sa", i))
+            if sh.get("tl"):
+                st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
+                for i in range(len(sh["tl"])):
+                    widget(("tl", i))
+        if sh.get("tl"):
+            st.markdown("**📎 " + tx("Nộp bài tự luận bằng ảnh / tệp (không bắt buộc)", "Submit the essay part as a photo / file (optional)") + "**")
+            ess_files = st.file_uploader(tx("Chụp ảnh bài viết tay hoặc chọn file Word/PDF. Tệp được lưu khi em bấm Nộp bài.", "Photo of your handwritten answer, or a Word/PDF file. Saved when you press Submit."),
+                                         type=sorted(cr.ALLOWED_EXT), accept_multiple_files=True, key=f"sef_{aid}_{n}")
         go = st.form_submit_button(tx("📨 Nộp bài", "📨 Submit"), type="primary")
     if go:
         ans = {"mc": [mc.get(i) or "" for i in range(len(sh["mc"]))],
                "tf": [[tf.get((i, j)) for j in range(len(items))] for i, items in enumerate(sh["tf"])],
-               "sa": [sa.get(i, "") for i in range(len(sh["sa"]))]}
+               "sa": [sa.get(i, "") for i in range(len(sh["sa"]))],
+               "tl": [tl.get(i, "") for i in range(len(sh.get("tl", [])))]}
         miss = cr.missing_parts(sh, ans)
         if (miss["mc"] or miss["tf"] or miss["sa"]) and not (mins and t0 and time.time() >= t0 + mins * 60 - 3):
             st.error(tx("⚠️ Em chưa làm đủ các ô nên chưa nộp được. Còn thiếu: ", "⚠️ Some answers are still empty, so it can't be submitted yet. Missing: ")
@@ -3149,8 +3306,16 @@ def answer_sheet_ui(a, atts=()):
             return
         try:
             g = cr.submit_sheet(au, aid, ans, _now().strftime("%Y-%m-%d %H:%M"))
+            bad_f = []
+            for f_ in (ess_files or [])[:cr.MAX_ATT] if sh.get("tl") else []:
+                try:
+                    cr.add_file(au, aid, cr.SUBF, f_.name, f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
+                except (cr.Denied, OSError) as e:
+                    bad_f.append(f"{f_.name}: {e}")
             st.session_state[f"_redo_{aid}"] = False
-            st.session_state["_toast"] = tx(f"Đã nộp: {g['score']:g}/{g['max']:g} điểm.", f"Submitted: {g['score']:g}/{g['max']:g}.")
+            st.session_state["_toast"] = (tx(f"Đã nộp: {g['score']:g}/{g['max']:g} điểm (chưa tính phần tự luận, giáo viên sẽ chấm).", f"Submitted: {g['score']:g}/{g['max']:g} (essay not included, your teacher will grade it).") if g["max"] and sh.get("tl")
+                                          else tx(f"Đã nộp: {g['score']:g}/{g['max']:g} điểm.", f"Submitted: {g['score']:g}/{g['max']:g}.") if g["max"]
+                                          else tx("Đã nộp bài, giáo viên sẽ chấm.", "Submitted, your teacher will grade it.")) + (tx(" Tệp chưa tải được: ", " Not uploaded: ") + "; ".join(bad_f) if bad_f else "")
             st.rerun()
         except (OSError, cr.Denied) as e:
             st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
@@ -3200,6 +3365,34 @@ def sheet_results_ui(a):
         if qrows:
             st.markdown("**" + tx("Câu hay sai (sắp theo tỉ lệ sai)", "Most missed questions") + "**")
             st.dataframe(sorted(qrows, key=lambda r: -list(r.values())[2])[:12], use_container_width=True, hide_index=True)
+        if sh.get("tl"):
+            st.markdown("**" + tx("✍️ Bài tự luận của học sinh (lần nộp gần nhất, giáo viên chấm)", "✍️ Students' essay answers (latest attempt, graded by you)") + "**")
+            key_imgs = {}
+            try:
+                for m in cr.list_files(cur_auth(), a["id"], kind=cr.KEYF):
+                    key_imgs.setdefault(int(m["student"][2:]), []).append(m)
+            except (OSError, cr.Denied, ValueError):
+                pass
+            for k, v in sorted(last.items()):
+                tls = (v.get("answers") or {}).get("tl") or []
+                with st.expander(k.rsplit(" [", 1)[0] + (" · " + v["ts"] if v.get("ts") else ""), expanded=False):
+                    try:
+                        sfiles = cr.list_files(cur_auth(), a["id"], kind=cr.SUBF, student=k)
+                    except (OSError, cr.Denied):
+                        sfiles = []
+                    if sfiles:
+                        st.markdown("📎 " + tx("Tệp bài tự luận học sinh đã tải lên", "Files the student uploaded"))
+                        file_rows_ui(sfiles, f"tlf_{a['id']}_{hs.slug(k)}")
+                    for i in range(len(sh["tl"])):
+                        st.markdown(tx(f"**Câu {i + 1}**", f"**Q{i + 1}**"))
+                        st.text((tls[i] if i < len(tls) else "") or tx("(để trống)", "(blank)"))
+                        if sh["tl"][i]:
+                            st.caption(tx("Gợi ý chấm: ", "Grading note: ") + sh["tl"][i])
+                        for m in key_imgs.get(i, []):
+                            try:
+                                st.image(_key_image_bytes(m["id"]), caption=tx("Ảnh đáp án mẫu", "Model-answer photo"), width=320)
+                            except (OSError, cr.Denied):
+                                pass
 
 
 _AUTO_LABEL = {cr.AUTO_NONE: "Học sinh tự bấm xong", cr.AUTO_SHEET: "Nộp phiếu trả lời (tự chấm)", cr.AUTO_FILE: "Nộp tệp (giáo viên chấm)", cr.AUTO_QUIZ: "Làm trắc nghiệm trong app (tự chấm)"}
@@ -4936,12 +5129,19 @@ def sync_student():
 
 
 def _set_token(on, au=None):
-    """Nhớ (hoặc quên) đăng nhập của học sinh trong địa chỉ trang để tải lại vẫn còn."""
+    """Nhớ (hoặc quên) đăng nhập: học sinh giữ trong địa chỉ trang để tải lại vẫn còn; cả học sinh và giáo viên được lưu mã ký vào trình duyệt để lần sau vào tự đăng nhập (nếu bật Ghi nhớ)."""
+    ss = st.session_state
     try:
         if on and cr.is_student(au):
-            st.query_params["tk"] = cr.make_token(_SECRET, au["cls"], au["name"])
+            tok = cr.make_token(_SECRET, au["cls"], au["name"])
+            st.query_params["tk"] = tok
+            ss["_tk_push"] = tok if ss.get("remember", True) else ""
+        elif on and cr.is_teacher(au):
+            who = ss.get("_tch_who")
+            ss["_tk_push"] = cr.make_teacher_token(_SECRET, *who) if who and ss.get("remember", True) else ""
         else:
             st.query_params.pop("tk", None)
+            ss["_tk_push"] = ""
     except Exception:
         pass
 
@@ -5032,9 +5232,13 @@ def submit_teacher_auth(code):
     if ss.get("lg_fail", 0) >= 5:
         return tx("Nhập sai quá nhiều lần. Hãy tải lại trang.", "Too many wrong attempts. Reload the page.")
     ok = bool(_TEACHER_CODE) and cr.check_teacher_code(code, _TEACHER_CODE)
+    ss["_tch_who"] = ("*", hashlib.sha256(_TEACHER_CODE.encode()).hexdigest()[:8]) if ok else None
     if not ok:
         try:
-            ok = cr.login_teacher(code) is not None
+            nm_ = cr.login_teacher(code)
+            ok = nm_ is not None
+            if ok:
+                ss["_tch_who"] = (nm_, cr.teacher_salt(nm_))
         except OSError:
             return tx("Không kết nối được nơi lưu dữ liệu: ", "Cannot reach the data store: ") + hs.last_error
     if not ok:
@@ -5058,6 +5262,11 @@ def submit_teacher_register(name, code, code2, invite):
         return tx("Không kết nối được nơi lưu dữ liệu: ", "Cannot reach the data store: ") + hs.last_error
     if stt != "new":
         return tx(*_TCH_ERR[stt])
+    try:
+        nm_ = cr.login_teacher(code)
+        ss["_tch_who"] = (nm_, cr.teacher_salt(nm_)) if nm_ else None
+    except OSError:
+        ss["_tch_who"] = None
     finish_login(cr.make_auth(cr.TEACHER), tx(f"Đã tạo mã và đăng nhập giáo viên. Hãy ghi nhớ mã: {code.strip()}", f"Teacher code created and logged in. Remember your code: {code.strip()}"))
     return ""
 
@@ -7028,7 +7237,7 @@ def teacher_assign_ui():
                              help=tx(f"Tối đa {cr.MAX_ATT} tệp, mỗi tệp {cr.MAX_FILE // 1000} KB (ảnh png/jpg tự nén). Bài giao gồm tệp đề và/hoặc phiếu trả lời.",
                                      f"Up to {cr.MAX_ATT} files, {cr.MAX_FILE // 1000} KB each (png/jpg auto-compressed). An assignment is the exam file and/or the answer sheet."))
     new_acts = ai_activities_block(files)
-    use_sheet = st.checkbox(tx("📝 Cho học sinh làm bài trực tuyến trên đề (trắc nghiệm / đúng-sai / trả lời ngắn, tự chấm)", "📝 Let students take the test online (multiple choice / true-false / short answer, auto-graded)"), value=True, key="ta_sheet_on")
+    use_sheet = st.checkbox(tx("📝 Cho học sinh làm bài trực tuyến trên đề (trắc nghiệm / đúng-sai / trả lời ngắn tự chấm; tự luận có ô gõ bài làm, giáo viên chấm)", "📝 Let students take the test online (multiple choice / true-false / short answer auto-graded; essays get a text box, graded by you)"), value=True, key="ta_sheet_on")
     sheet_cfg, infos = None, {}
     for f in files or []:
         if cr.ext_of(f.name) == "docx":
@@ -7050,7 +7259,7 @@ def teacher_assign_ui():
                     st.warning(tx("Đáp án đang được đánh dấu (gạch chân/màu) trong đề nên học sinh có thể thấy khi tải file. Khi làm bài trực tuyến, app đã ẩn dấu này.", "The key is marked (underline/colour) inside the exam; students could see it in the downloaded file."))
             else:
                 st.info(tx("Chưa tìm thấy đáp án trong file, hãy nhập tay bên dưới (hoặc tải thêm file đáp án .docx).", "No answer key found in the file; enter it below or upload a separate key file (.docx)."))
-        sheet_cfg = sheet_editor_ui("ta_sh", detected=struct, existing=prefill)
+        sheet_cfg = sheet_editor_ui(f"ta_sh{st.session_state.get('_ta_n', 0)}", detected=struct, existing=prefill)
     if st.button(tx("Giao bài", "Assign"), type="primary", key="ta_go"):
         qs = []
         guessed = 0
@@ -7097,6 +7306,7 @@ def teacher_assign_ui():
                     if use_sheet and sheet_cfg:
                         try:
                             cr.set_sheet(cur_auth(), aid, sheet_cfg)
+                            save_essay_key_images(aid, sheet_cfg)
                         except cr.Denied as e:
                             st.error(tx("Đã giao bài nhưng chưa lưu được phiếu: ", "Assigned, but the sheet was not saved: ") + str(e))
                     st.session_state["_ta_n"] = st.session_state.get("_ta_n", 0) + 1
@@ -7169,10 +7379,11 @@ def teacher_assign_ui():
         except OSError:
             ex_sheet = None
         with st.expander(tx("📝 Phiếu trả lời" + (" (đã có)" if ex_sheet else " (chưa có)"), "📝 Answer sheet" + (" (set)" if ex_sheet else " (none)"))):
-            cfg = sheet_editor_ui(f"tsh_{a['id']}", existing=ex_sheet)
+            cfg = sheet_editor_ui(f"tsh_{a['id']}", existing=ex_sheet, aid=a["id"])
             if st.button(tx("💾 Lưu phiếu", "💾 Save sheet"), key=f"tsh_save_{a['id']}", type="primary"):
                 try:
                     cr.set_sheet(cur_auth(), a["id"], cfg)
+                    save_essay_key_images(a["id"], cfg)
                     st.session_state["_toast"] = tx("Đã lưu phiếu trả lời.", "Sheet saved.")
                     st.rerun()
                 except (OSError, cr.Denied) as e:
@@ -8303,6 +8514,51 @@ MATCH_HOME_CSS = MATCH_HOME_CSS.replace("__HEROIMG__", _img_uri("hero_art.png"))
 BASE_CSS += MATCH_BASE_CSS
 HOME_CSS += MATCH_HOME_CSS
 
+# ===== Lớp chỉnh màu cho dễ nhìn (nằm cuối cùng nên thắng các quy tắc cũ) =====
+# Mục tiêu: bớt chói/neon, chữ phụ đủ tương phản, hộp thông báo phân biệt màu theo loại.
+BASE_CSS += """
+:root{--mut:#4d7480}
+.tb-bc{color:#4d7480}
+"""
+DARK_CSS += """
+/* nền dịu hơn: bớt xanh neon, giữ tông xanh đen */
+.stApp{background:radial-gradient(60rem 28rem at 78% -8%,rgba(40,140,160,.16),transparent 62%),linear-gradient(160deg,#0c1f29 0%,#102a36 55%,#0c222c 100%)!important}
+/* chữ: sáng vừa phải, chữ phụ không bị mờ */
+.block-container [data-testid="stMarkdownContainer"]>:is(p,ul,ol,blockquote),.block-container [data-testid="stMarkdownContainer"]>:is(ul,ol) li{color:#e3eef4!important}
+.block-container [data-testid="stWidgetLabel"] *{color:#d6e7ef!important}
+.block-container [data-testid="stCaptionContainer"],.block-container [data-testid="stCaptionContainer"] *{color:#b9d4df!important;opacity:1!important}
+.block-container ::placeholder{color:#8db3c1!important;-webkit-text-fill-color:#8db3c1!important;opacity:1}
+.ph span,.thead p,.irow em,.kind{color:#b9d4df!important}
+/* bỏ ánh sáng neon, thay bằng đổ bóng nhẹ */
+.block-container :is(.st-key-pl,.st-key-pr,.st-key-panel,.stepper,.rescard,.verify,.stp.on,.thead .tic,.thead .el){box-shadow:0 .35rem 1.1rem rgba(0,0,0,.28)!important}
+.block-container :is(.st-key-pl,.st-key-pr){border-color:rgba(130,195,210,.38)!important;background:linear-gradient(180deg,rgba(18,52,68,.82),rgba(11,36,48,.86))!important}
+.block-container :is(.stepper,.rescard,.verify,.etile,.stp){border-color:rgba(130,195,210,.34)!important}
+.block-container [data-testid="stFileUploaderDropzone"]{border:2px dashed rgba(140,205,215,.62)!important;background:rgba(10,38,52,.7)!important}
+.block-container :is([data-baseweb="input"],[data-baseweb="textarea"],[data-baseweb="select"]>div){border-color:rgba(130,195,210,.42)!important}
+.block-container :is(button[kind="secondary"],[data-testid="stBaseButton-secondary"]){border-color:rgba(130,195,210,.55)!important}
+/* nút chính: xanh ngọc đậm, chữ trắng đạt tương phản */
+.block-container :is(button[kind="primary"],[data-testid="stBaseButton-primary"]){background:linear-gradient(90deg,#0c8f96 0%,#0b7fa0 100%)!important;box-shadow:0 .3rem .9rem rgba(0,0,0,.3)!important}
+.block-container :is(button[kind="primary"],[data-testid="stBaseButton-primary"]):hover{background:linear-gradient(90deg,#0fa2a9 0%,#0d90b5 100%)!important}
+/* hộp thông báo: mỗi loại một màu, chữ sáng */
+.block-container [data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]){background:rgba(46,160,105,.18)!important;border:1px solid rgba(90,200,150,.55)!important}
+.block-container [data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]){background:rgba(225,170,50,.17)!important;border:1px solid rgba(240,195,90,.55)!important}
+.block-container [data-testid="stAlert"]:has([data-testid="stAlertContentError"]){background:rgba(225,90,90,.17)!important;border:1px solid rgba(240,130,130,.55)!important}
+.block-container [data-testid="stAlert"]:has([data-testid="stAlertContentInfo"]){background:rgba(70,150,200,.17)!important;border:1px solid rgba(120,180,225,.5)!important}
+/* ô nhập: Streamlit mới không còn data-baseweb nên tô lại theo data-testid, để ô có khung rõ trên nền tối */
+.block-container :is([data-testid="stTextInputRootElement"],[data-testid="stNumberInputContainer"],[data-testid="stDateInputField"],[data-testid="stTextAreaRootElement"],[data-testid="stSelectbox"] [role="group"]){background:#15394a!important;border:1px solid rgba(160,210,225,.55)!important;border-radius:.8rem!important;box-shadow:none!important}
+.block-container :is([data-testid="stTextInputRootElement"],[data-testid="stNumberInputContainer"],[data-testid="stTextAreaRootElement"],[data-testid="stSelectbox"] [role="group"]):focus-within,.block-container [data-testid="stDateInputField"]:focus-within{border-color:#5fd0e0!important;box-shadow:0 0 0 2px rgba(95,208,224,.28)!important}
+.block-container :is([data-testid="stTextInputField"],[data-testid="stNumberInputField"],[data-testid="stTextArea"] textarea,[data-testid="stSelectbox"] input){background:transparent!important;color:#f2f9fc!important;-webkit-text-fill-color:#f2f9fc!important;font-size:1rem!important}
+.block-container :is([data-testid="stTextInputField"],[data-testid="stNumberInputField"],[data-testid="stTextArea"] textarea,[data-testid="stSelectbox"] input)::placeholder{color:#93b9c7!important;-webkit-text-fill-color:#93b9c7!important;opacity:1}
+.block-container [data-testid="stDateInputField"] :is(span,input){color:#f2f9fc!important;-webkit-text-fill-color:#f2f9fc!important;font-size:1rem}
+.block-container [data-testid="stDateInputField"][data-disabled="true"],.block-container [data-testid="stNumberInputContainer"]:has(input:disabled){opacity:.6}
+.block-container :is([data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]){background:#235468!important;color:#f2f9fc!important;border:0!important}
+.block-container :is([data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]) svg,.block-container :is([data-testid="stDateInputField"],[data-testid="stSelectbox"]) svg{fill:#d6eaf2!important;color:#d6eaf2!important}
+.block-container [data-testid="stWidgetLabel"] p{font-size:1rem!important}
+.block-container .st-key-panel:not(:has(.st-key-pl)){background:linear-gradient(180deg,#14394b,#102f3f)!important;border:1px solid rgba(150,205,220,.38)!important}
+.block-container [data-testid="stCheckbox"] label *{font-size:1rem}
+.block-container [data-testid="stAlert"] :is(p,span,div,li,strong,b,em,code,a){color:#f0f7fa!important}
+"""
+
 
 def _stat_card(ic, label, value, cls="", extra=""):
     return (f'<div class="stat"><div class="si {cls}">{icon_svg(ic, "currentColor", 28, 1.7)}</div>'
@@ -8536,6 +8792,7 @@ def _start_practice(name):
 
 
 def _auth_form():
+    st.checkbox(tx("Ghi nhớ đăng nhập trên thiết bị này (không dùng máy chung)", "Remember me on this device (not on shared computers)"), key="remember", value=True)
     """Nội dung hộp thoại: chọn vai trò, đăng ký lần đầu / đăng nhập lại, hiện-ẩn PIN, kiểm tra dữ liệu."""
     role = st.radio(tx("Bạn là", "I am a"), [cr.STUDENT, cr.TEACHER], horizontal=True, key="au_role",
                     format_func=lambda r: tx("🎓 Học sinh", "🎓 Student") if r == cr.STUDENT else tx("👩‍🏫 Giáo viên", "👩‍🏫 Teacher"))
@@ -8596,17 +8853,20 @@ def _auth_form():
 
 
 if hasattr(st, "dialog"):
-    @st.dialog("🔐 Tài khoản · Account")
     def auth_dialog():
-        _auth_form()
+        # tiêu đề tạo lúc mở hộp thoại để theo đúng ngôn ngữ đang chọn (Việt / Việt – Anh / English)
+        st.dialog("🔐 " + tx("Tài khoản", "Account"))(_auth_form)()
 else:   # bản Streamlit cũ chưa có st.dialog: hiện ngay trong thanh bên
     def auth_dialog():
-        with st.sidebar.expander("🔐 Tài khoản · Account", expanded=True):
+        with st.sidebar.expander("🔐 " + tx("Tài khoản", "Account"), expanded=True):
             _auth_form()
 
 
-@st.dialog("👤 Hồ sơ của tôi · My profile", width="large")
 def profile_dialog():
+    st.dialog("👤 " + tx("Hồ sơ của tôi", "My profile"), width="large")(_profile_body)()
+
+
+def _profile_body():
     au = cur_auth()
     if not cr.is_student(au):
         st.info(tx("Cần đăng nhập học sinh.", "Student login required."))
@@ -8718,7 +8978,7 @@ with st.sidebar:
                  label_visibility="collapsed", format_func=str)
     st.markdown(f'<div class="dna"><img src="{_img_uri("side_hex.png")}"></div>', unsafe_allow_html=True)
     _ACCT_SLOT = st.container(key="sbacct")   # điền ở cuối trang để số liệu phản ánh cả bài vừa nộp
-    st.selectbox("🌐 Ngôn ngữ · Language", i18n.LANGS, format_func=i18n.LANG_NAMES.get, key="lang", on_change=on_lang)
+    st.selectbox("🌐 " + {"vi": "Ngôn ngữ", "en": "Language"}.get(i18n.lang(), "Ngôn ngữ · Language"), i18n.LANGS, format_func=i18n.LANG_NAMES.get, key="lang", on_change=on_lang)
 
 # Trên điện thoại: tự đóng thanh bên sau khi chọn một mục (mã chạy trong trang chính để không bị hủy khi làm mới)
 components.html("""<script>
@@ -8790,3 +9050,4 @@ if _toast:
     st.toast(_toast)
 with _ACCT_SLOT:
     sidebar_account()
+_flush_token_push()

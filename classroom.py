@@ -44,6 +44,9 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
+PARSER_VER = 6          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
+TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
+TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
 DATA_H = ["id_tep", "stt", "du_lieu_base64"]
 MAX_FILE = 1_000_000          # byte; tệp nằm trong ô Google Sheets nên giữ nhỏ
@@ -53,6 +56,8 @@ ALLOWED_EXT = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
 IMG_EXT = {"png", "jpg", "jpeg"}
 MAX_IMG_RAW = 20_000_000      # ảnh gốc tối đa 20 MB, sẽ được nén xuống dưới MAX_FILE
 ATT, SUBF = "att", "sub"      # tệp giáo viên đính kèm / tệp học sinh nộp
+KEYF = "key"                  # ảnh đáp án mẫu tự luận (giáo viên tải lên, học sinh không thấy); cột học_sinh lưu "tl<số câu>"
+KEY_IMG_MAX = 5               # số ảnh đáp án mẫu tối đa cho mỗi câu tự luận
 TOKEN_DAYS = 14
 PIN_ROUNDS = 120_000
 PRACTICE = "practice"        # phân loại bài giao: luyện tập (có gợi ý) / kiểm tra
@@ -671,12 +676,12 @@ def _file_meta(r):
 def _can_see(auth, m):
     if is_teacher(auth):
         return True
-    if not is_student(auth) or m["code"] != auth["cls"]:
+    if not is_student(auth) or m["code"] != auth["cls"] or m["kind"] == KEYF:
         return False
     return m["kind"] == ATT or hs.slug(m["student"]) == hs.slug(auth["key"])
 
 
-def add_file(auth, aid, kind, name, mime, data, now):
+def add_file(auth, aid, kind, name, mime, data, now, student=None):
     """Giáo viên đính kèm đề (kind=att) hoặc học sinh nộp bài làm (kind=sub). Trả về id tệp."""
     if kind == ATT:
         _need_teacher(auth)
@@ -686,6 +691,18 @@ def add_file(auth, aid, kind, name, mime, data, now):
             raise Denied("Không tìm thấy bài giao.")
         if sum(1 for r in hs.tbl_read("files", FILE_H, force=True) if _pad(r)[1] == aid and _pad(r)[4] == ATT) >= MAX_ATT:
             raise Denied(f"Mỗi bài chỉ đính kèm tối đa {MAX_ATT} tệp.")
+    elif kind == KEYF:
+        _need_teacher(auth)
+        asg = next((a for a in _all_asg() if a[0] == aid), None)
+        if not asg:
+            raise Denied("Không tìm thấy bài giao.")
+        code, who = asg[1], (student or "")
+        if not re.fullmatch(r"tl\d{1,2}", who):
+            raise Denied("Thiếu số câu tự luận cho ảnh đáp án.")
+        if ext_of(name) not in IMG_EXT:
+            raise Denied("Ảnh đáp án chỉ nhận png, jpg, jpeg.")
+        if sum(1 for r in hs.tbl_read("files", FILE_H, force=True) if _pad(r)[1] == aid and _pad(r)[4] == KEYF and _pad(r)[3] == who) >= KEY_IMG_MAX:
+            raise Denied(f"Mỗi câu chỉ đính kèm tối đa {KEY_IMG_MAX} ảnh đáp án.")
     elif kind == SUBF:
         if not is_student(auth):
             raise Denied("Cần đăng nhập học sinh để nộp tệp.")
@@ -764,22 +781,44 @@ def docx_text(data):
         xml = zipfile.ZipFile(BytesIO(data)).read("word/document.xml").decode("utf-8", "ignore")
     except Exception:
         return ""
+    xml = re.sub(r"<wp:(posOffset|align|pctPosHOffset|pctPosVOffset|pctWidth|pctHeight)>[^<]*</wp:\1>", "", xml)   # toạ độ hình vẽ, không phải chữ
     xml = re.sub(r"</w:p>", "\n", xml)
     xml = re.sub(r"<w:tab/>", "\t", xml)
     import html as _h
     return _h.unescape(re.sub(r"<[^>]+>", "", xml)).strip()
 
 
+PART_NAMES = {"I": "mc", "II": "tf", "III": "sa", "IV": "tl", "1": "mc", "2": "tf", "3": "sa", "4": "tl"}
+_PART_HEAD = re.compile(r"(?i)^\s*(?:PHẦN\s+(IV|I{1,3}|[1-4])\b|(IV|I{1,3})\s*[.:)]\s*(?=\W*(?:Câu\s+trắc|Trắc\s+nghiệm|Tự\s*luận|Phần\s+tự)))")
+_ESSAY_HEAD = re.compile(r"(?i)^\s*(?:PHẦN\s+)?TỰ\s*LUẬN\b")
+
+
+def part_head(t):
+    """Nhận tiêu đề phần của đề: 'PHẦN I', 'I. Câu trắc nghiệm…', 'II. Câu trắc nghiệm đúng - sai', 'IV. Tự luận'… -> 'I'/'II'/'III'/'IV' (hoặc '1'-'4'); không phải tiêu đề -> None."""
+    t = t or ""
+    m = _PART_HEAD.match(t)
+    if m:
+        return (m.group(1) or m.group(2)).upper()
+    if _ESSAY_HEAD.match(t) and len(t) <= 40:
+        return "IV"
+    return None
+
+
 def detect_structure(text):
-    """Đoán số câu mỗi phần từ đề: {'mc': n, 'tf': n, 'sa': n} (0 nếu không thấy)."""
-    parts = re.split(r"(?im)^\s*PHẦN\s+(I{1,3}|IV)\b", text)
-    out = {"mc": 0, "tf": 0, "sa": 0}
-    names = {"I": "mc", "II": "tf", "III": "sa"}
-    for i in range(1, len(parts) - 1, 2):
-        k = names.get(parts[i].upper())
-        if k:
-            nums = {int(n) for n in re.findall(r"(?m)^\s*Câu\s+(\d+)\s*[.:]", parts[i + 1])}
-            out[k] = max(out[k], len(nums))
+    """Đoán số câu mỗi phần từ đề: {'mc': n, 'tf': n, 'sa': n, 'tl': n} (0 nếu không thấy). tl = phần tự luận."""
+    out = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}
+    cur, nums = None, {}
+    for ln in text.splitlines():
+        p = part_head(ln)
+        if p:
+            cur = PART_NAMES.get(p)
+            continue
+        if cur:
+            m = re.match(r"\s*Câu\s+(\d+)\s*[.:]", ln)
+            if m:
+                nums.setdefault(cur, set()).add(int(m.group(1)))
+    for k, v in nums.items():
+        out[k] = len(v)
     return out
 
 
@@ -797,13 +836,14 @@ def clean_sheet(cfg):
     mc = [x if x in "ABCD" and x else "" for x in mc]
     tf = ["".join("Đ" if b else "S" for b in _tf_bools(x) if b is not None) for x in cfg.get("tf", [])]
     sa = [(x or "").strip()[:60] for x in cfg.get("sa", [])]
-    if len(mc) > 60 or len(tf) > 20 or len(sa) > 40:
+    tl = [format_chem((x or "").strip())[:TL_KEY_CHARS] for x in cfg.get("tl", [])]         # tự luận: giữ đáp án mẫu/gợi ý chấm (không bắt buộc), chỉ giáo viên xem
+    if len(mc) > 60 or len(tf) > 20 or len(sa) > 40 or len(tl) > TL_MAX:
         raise Denied("Phiếu có quá nhiều câu.")
-    if not (mc or tf or sa):
+    if not (mc or tf or sa or tl):
         raise Denied("Phiếu cần có ít nhất một câu.")
     if any(len(x) > 8 for x in tf):
         raise Denied("Mỗi câu đúng/sai tối đa 8 ý.")
-    return {"mc": mc, "tf": tf, "sa": sa, "n_tf_items": [len(x) or 4 for x in tf], "show_key": bool(cfg.get("show_key", True))}
+    return {"mc": mc, "tf": tf, "sa": sa, "tl": tl, "n_tf_items": [len(x) or 4 for x in tf], "show_key": bool(cfg.get("show_key", True))}
 
 
 def _num(x):
@@ -907,7 +947,7 @@ def get_sheet(auth, aid, force=False):
     if not is_student(auth) or auth["cls"] != code:
         raise Denied("Không có quyền xem phiếu này.")
     return {"mc": ["?"] * len(cfg["mc"]), "tf": ["?" * n for n in cfg.get("n_tf_items", [4] * len(cfg["tf"]))],
-            "sa": ["?"] * len(cfg["sa"])}
+            "sa": ["?"] * len(cfg["sa"]), "tl": ["?"] * len(cfg.get("tl", []))}
 
 
 def sheet_review(auth, aid):
@@ -922,7 +962,7 @@ def sheet_review(auth, aid):
         return None
     if not sheet_results(auth, aid, force=True):
         return None
-    return {"mc": cfg["mc"], "tf": cfg["tf"], "sa": cfg["sa"]}
+    return {"mc": cfg["mc"], "tf": cfg["tf"], "sa": cfg["sa"], "tl": cfg.get("tl", [])}
 
 
 def asg_minutes(aid):
@@ -1000,6 +1040,8 @@ def submit_sheet(auth, aid, ans, now):
     clean = {"mc": [str(x or "")[:1].upper() for x in (ans.get("mc") or [])][:len(cfg["mc"])],
              "tf": [[(None if b is None else bool(b)) for b in row][:8] for row in (ans.get("tf") or [])][:len(cfg["tf"])],
              "sa": [str(x or "").strip()[:60] for x in (ans.get("sa") or [])][:len(cfg["sa"])]}
+    if cfg.get("tl"):
+        clean["tl"] = [str(x or "").strip()[:TL_CHARS] for x in (ans.get("tl") or [])][:len(cfg["tl"])]
     mins, expired = asg_minutes(aid), False
     if mins:
         t0 = get_start(auth, aid)
@@ -1208,6 +1250,22 @@ def _key_marker(els):
     return None
 
 
+_KEY_TITLE_PART = ((re.compile(r"(?i)^\s*(?:Câu\s+)?trắc\s+nghiệm\s+(?:nhiều\s+lựa\s+chọn|khách\s+quan|\d+\s+lựa\s+chọn|chọn)"), "mc"),
+                   (re.compile(r"(?i)^\s*(?:Câu\s+)?(?:trắc\s+nghiệm\s+)?đúng\s*[-–/]?\s*sai"), "tf"),
+                   (re.compile(r"(?i)^\s*(?:Câu\s+)?(?:trắc\s+nghiệm\s+)?trả\s+lời\s+ngắn"), "sa"))
+
+
+def _key_title_part(t):
+    """Tiêu đề phần không đánh số ('Câu trắc nghiệm trả lời ngắn', 'Đúng - sai'…) -> 'mc'/'tf'/'sa' (None nếu không phải tiêu đề)."""
+    t = (t or "").strip()
+    if not t or len(t) > 80 or re.match(r"(?i)câu\s+\d", t):
+        return None
+    for rx, name in _KEY_TITLE_PART:
+        if rx.match(t):
+            return name
+    return None
+
+
 def _norm_tf_val(v):
     return v.upper() in ("Đ", "ĐÚNG", "T", "D")
 
@@ -1266,15 +1324,46 @@ def _parse_table_groups(rows):
 def _parse_key_region(region, struct_hint=None):
     """Đọc đáp án từ phần đáp án (bảng và dòng chữ)."""
     mc, tf, sa = {}, {}, {}
+    tfd_tab = {}
     lines = []
+    part = None                                                # phần đang đọc (theo tiêu đề 'Phần III: …' đứng trước bảng)
     for e in region:
+        if e[0] == "p" and e[1]:
+            ph = part_head(e[1])
+            if ph:
+                part = PART_NAMES.get(ph.upper())
+                if part == "tl":
+                    continue
+            elif _key_title_part(e[1]):
+                part = _key_title_part(e[1])
+        if part == "tl":                                       # thang điểm tự luận: không phải đáp án tự chấm
+            continue
         if e[0] == "t":
             rows = [[c.strip() for c in r] for r in e[1] if any(c.strip() for c in r)]
             used = False
             for a, b in zip(rows, rows[1:]):                      # hàng số câu + hàng đáp án (bảng ngang)
-                na = [c for c in a[1:] if c]
-                nb = [c for c in b[1:] if c]
-                if len(na) >= 2 and len(na) == len(nb) and all(re.fullmatch(r"\d{1,2}", re.sub(r"\D", "", c) or "x") and re.search(r"\d", c) for c in na):
+                if len(a) == len(b) and len(a) >= 3 and sum(bool(re.fullmatch(r"\d{1,2}[a-d]", c.strip(), re.I)) for c in a) >= 2:
+                    # bảng đúng/sai theo ý ("1a 1b 1c 1d 2a …") có thể nối tiếp các ô trả lời ngắn ("1 2 3 4") ở cùng hàng
+                    seen_tf = False
+                    for ref, val in zip(a, b):
+                        ref, val = ref.strip(), val.strip()
+                        m_i = re.fullmatch(r"(\d{1,2})([a-d])", ref, re.I)
+                        if m_i:
+                            v = val.upper()
+                            if v in ("Đ", "ĐÚNG", "D", "T", "TRUE"):
+                                tfd_tab.setdefault(int(m_i.group(1)), {})[m_i.group(2).lower()] = True
+                                seen_tf = used = True
+                            elif v in ("S", "SAI", "F", "FALSE"):
+                                tfd_tab.setdefault(int(m_i.group(1)), {})[m_i.group(2).lower()] = False
+                                seen_tf = used = True
+                        elif seen_tf and re.fullmatch(r"\d{1,2}", ref) and val:
+                            sa[int(ref)] = val[:40]
+                            used = True
+                    continue
+                first_is_q = bool(a) and bool(re.fullmatch(r"(?:Câu\s*)?\d{1,2}", a[0].strip(), re.I)) and bool(b) and bool(b[0].strip())
+                na = [c for c in (a if first_is_q else a[1:]) if c]
+                nb = [c for c in (b if first_is_q else b[1:]) if c]
+                if len(na) >= 1 and len(na) == len(nb) and all(re.fullmatch(r"\d{1,2}", re.sub(r"\D", "", c) or "x") and re.search(r"\d", c) for c in na):
                     nums = [int(re.sub(r"\D", "", x)) for x in na]
                     if all(re.fullmatch(r"[A-D]", c.strip().upper()) for c in nb):
                         mc.update({n: y.strip().upper() for n, y in zip(nums, nb)})
@@ -1282,7 +1371,7 @@ def _parse_key_region(region, struct_hint=None):
                     elif all(_TF_COMPACT.fullmatch(c.strip()) for c in nb):
                         tf.update({n: re.sub(r"[^ĐS]", "", y) for n, y in zip(nums, nb)})
                         used = True
-                    elif len(na) >= 3 and all(re.fullmatch(r"-?\d[\d.,]*\s*\S{0,6}", c.strip()) for c in nb) and not all(re.fullmatch(r"\d{1,2}", c) for c in nb):
+                    elif len(na) >= (2 if part == "sa" else 3) and all(re.fullmatch(r"-?\d[\d.,]*\s*\S{0,6}", c.strip()) for c in nb) and (part == "sa" or (part is None and (mc or tf)) or not all(re.fullmatch(r"\d{1,2}", c) for c in nb)):
                         sa.update({n: y.strip()[:40] for n, y in zip(nums, nb)})
                         used = True
             if not used:
@@ -1345,7 +1434,7 @@ def _parse_key_region(region, struct_hint=None):
         m2 = re.match(r"(?:Câu\s*)?(\d{1,2})\s*[:.\-–]?\s*(-?\d[\d.,]*\s*[^\s\d]{0,8})\s*$", ln, re.I)
         if m2:
             sa[int(m2.group(1))] = m2.group(2).strip()
-    for n, d in tfd.items():
+    for n, d in list(tfd.items()) + list(tfd_tab.items()):
         if all(L in d for L in "abcd"[:max(2, len(d))]) and len(d) >= 2:
             tf[n] = "".join("Đ" if d[L] else "S" for L in sorted(d))
     return mc, tf, sa
@@ -1359,9 +1448,9 @@ def _parse_inline(els):
         if e[0] != "p" or not e[1]:
             continue
         t = e[1]
-        mp = re.match(r"(?i)PHẦN\s+(I{1,3})\b", t)
+        mp = part_head(t)
         if mp:
-            part = {"I": "mc", "II": "tf", "III": "sa"}.get(mp.group(1).upper())
+            part = {"I": "mc", "II": "tf", "III": "sa", "IV": "tl"}.get(mp.upper())
             continue
         mq = re.match(r"Câu\s+(\d+)\s*[.:]", t)
         if mq:
@@ -1393,9 +1482,9 @@ def _parse_format(els):
         if e[0] != "p" or not e[1]:
             continue
         t = e[1]
-        mp = re.match(r"(?i)PHẦN\s+(I{1,3})\b", t)
+        mp = part_head(t)
         if mp:
-            part = mp.group(1).upper()
+            part = mp.upper()
             continue
         mq = re.match(r"Câu\s+(\d+)\s*[.:]", t)
         if mq:
@@ -1415,11 +1504,87 @@ def _parse_format(els):
     return mc
 
 
+TL_KEY_CHARS = 1500        # độ dài tối đa đáp án mẫu / gợi ý chấm mỗi câu tự luận
+
+
+def _clean_cell(t):
+    return re.sub(r"[\u200b\u200c\u200d\ufeff]", "", t or "").strip()
+
+
+_SUB = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
+_SUP = str.maketrans("0123456789+-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
+_METALS = {"Li", "Na", "K", "Mg", "Ca", "Ba", "Al", "Zn", "Fe", "Cu", "Ag", "Cr", "Mn", "Ni", "Pb", "Sn", "Co", "Hg", "Au", "Pt", "Sr", "Be", "Cd"}
+_CHARGE = re.compile(r"(?P<head>[A-Z][a-z]?|[)\]])(?P<d>\d*)(?P<s>[+-])(?![A-Za-z0-9(\[])")
+_INDEX = re.compile(r"(?P<el>[A-Z][a-z]?|[)\]])(?P<n>\d+)")
+
+
+def format_chem(text):
+    """Đổi công thức hóa học gõ thường sang chỉ số dưới/trên: H2O -> H₂O, (NH4)2CO3 -> (NH₄)₂CO₃, Fe3+ -> Fe³⁺, SO42- -> SO₄²⁻, NH4+ -> NH₄⁺.
+    Hệ số đứng trước (2HCl) và đơn vị (cm3) được giữ nguyên."""
+    def charge(m):
+        head, d, sg = m.group("head"), m.group("d"), m.group("s")
+        if not d:
+            return head + sg.translate(_SUP)
+        if len(d) >= 2:
+            return head + d[:-1].translate(_SUB) + (d[-1] + sg).translate(_SUP)
+        if head in _METALS or head in ")]":                   # Fe3+, Al3+, [Cu(NH3)4]2+: số là điện tích
+            return head + (d + sg).translate(_SUP)
+        return head + d.translate(_SUB) + sg.translate(_SUP)  # NH4+, NO3-: số là chỉ số, dấu là điện tích
+    t = _CHARGE.sub(charge, text or "")
+    return _INDEX.sub(lambda m: m.group("el") + m.group("n").translate(_SUB), t)
+
+
+def extract_essay_key(region):
+    """Đáp án mẫu / hướng dẫn chấm tự luận trong phần đáp án: {số câu: chữ}. Đọc bảng (cột 'Hướng dẫn chấm' hoặc 'Đáp án', gộp các ý 2.1, 2.2…) hoặc các dòng 'Câu N: …' sau tiêu đề Tự luận."""
+    out, inside, cur = {}, False, None
+    def add(n, txt):
+        txt = re.sub(r"\s+", " ", _clean_cell(txt))
+        if txt:
+            out[n] = (out.get(n, "") + (" " if out.get(n) else "") + txt)
+    for e in region:
+        if e[0] == "p":
+            t = e[1]
+            ph = part_head(t) if t else None
+            if ph:
+                inside = PART_NAMES.get(ph.upper()) == "tl"
+                cur = None
+                continue
+            if not inside or not t:
+                continue
+            m = re.match(r"(?i)^Câu\s*(\d{1,2})\s*[.:)\-–]?\s*(.*)$", t)
+            if m:
+                cur = int(m.group(1))
+                add(cur, m.group(2))
+            elif cur is not None:
+                add(cur, t)
+        elif e[0] == "t" and inside:
+            rows = [[_clean_cell(c) for c in r] for r in e[1] if any(_clean_cell(c) for c in r)]
+            col = None
+            for r in rows[:2]:
+                for j, c in enumerate(r):
+                    if re.search(r"(?i)hướng\s*dẫn|đáp\s*án|lời\s*giải", c):
+                        col = j
+                        break
+                if col is not None:
+                    break
+            for r in rows:
+                m = re.match(r"^(?:Câu\s*)?(\d{1,2})(?:\.(\d+))?\s*(?:\(.*)?$", r[0].strip(), re.I) if r else None
+                if not m:
+                    continue
+                j = col if col is not None else (2 if len(r) >= 4 else len(r) - 1)
+                if j >= len(r) or j == 0:
+                    continue
+                txt = r[j]
+                if txt:
+                    add(int(m.group(1)), (f"[{m.group(1)}.{m.group(2)}] " if m.group(2) else "") + txt)
+    return {n: format_chem(v)[:TL_KEY_CHARS] for n, v in out.items()}
+
+
 def extract_key_els(els):
     """Tìm đáp án trong danh sách phần tử (Word hoặc văn bản từ PDF)."""
     km = _key_marker(els)
     has_q = any(e[0] == "p" and re.match(r"Câu\s+\d+\s*[.:]", e[1]) for e in els)
-    res = {"mc": {}, "tf": {}, "sa": {}, "marker": km, "src": []}
+    res = {"mc": {}, "tf": {}, "sa": {}, "tl": {}, "marker": km, "src": []}
     layers = []
     if km is not None:
         layers.append(("bảng/danh sách đáp án cuối đề", _parse_key_region(els[km + 1:])))
@@ -1427,6 +1592,9 @@ def extract_key_els(els):
         layers.append(("file đáp án", _parse_key_region(els)))
     layers.append(("dòng đáp án dưới từng câu", _parse_inline(els[:km] if km is not None else els)))
     layers.append(("đáp án đánh dấu trong đề", (_parse_format(els[:km] if km is not None else els), {}, {})))
+    res["tl"] = extract_essay_key(els[km + 1:] if km is not None else els) if (km is not None or not has_q) else {}
+    if res["tl"]:
+        res["src"].append("đáp án tự luận")
     for name, (mc, tf, sa) in layers:
         got = False
         for k, d in (("mc", mc), ("tf", tf), ("sa", sa)):
@@ -1462,6 +1630,24 @@ def pdf_text(data):
         raise Denied("Không đọc được file PDF này.")
 
 
+def essay_count(els):
+    """Số câu tự luận: các 'Câu N' sau tiêu đề phần IV / Tự luận (đề hoặc bảng thang điểm trong file đáp án)."""
+    inside, nums = False, set()
+    for e in els:
+        cells = [e[1]] if e[0] == "p" else [c for r in e[1] for c in r]
+        for c in cells:
+            c = (c or "").strip()
+            ph = part_head(c) if e[0] == "p" else None
+            if ph:
+                inside = PART_NAMES.get(ph.upper()) == "tl"
+                continue
+            if inside:
+                m = re.match(r"Câu\s*(\d+)", c, re.I)
+                if m:
+                    nums.add(int(m.group(1)))
+    return len(nums)
+
+
 def analyze_key_file(name, data):
     """Đọc đáp án từ file .docx / .pdf / .txt: {'struct', 'key', 'src'}."""
     ext = ext_of(name)
@@ -1492,7 +1678,9 @@ def analyze_key_file(name, data):
             if len(pairs) >= 3:
                 r["mc"] = {int(n): L for n, L in pairs}
                 r["src"].append("danh sách đáp án trong PDF")
-    return {"struct": detect_structure(text), "key": {k: r[k] for k in ("mc", "tf", "sa")}, "src": r["src"]}
+    st_ = detect_structure(text)
+    st_["tl"] = max(st_["tl"], essay_count(els))
+    return {"struct": st_, "key": {k: r[k] for k in ("mc", "tf", "sa", "tl")}, "src": r["src"]}
 
 
 def key_only(data):
@@ -1542,6 +1730,9 @@ def cfg_from_key(key, struct):
         else:
             n = max(d, default=0)
         out[k] = [d.get(i, "") for i in range(1, n + 1)]
+    tlk = key.get("tl", {}) or {}
+    ntl = int(struct.get("tl", 0) or 0) or max(tlk, default=0)
+    out["tl"] = [tlk.get(i, "") for i in range(1, ntl + 1)]         # tự luận không tự chấm: chỉ là đáp án mẫu/gợi ý chấm để giáo viên xem
     return out
 
 
@@ -1577,7 +1768,9 @@ def key_debug(name, data, limit=70):
 def analyze_docx(data):
     """Phân tích một file Word đề: số câu từng phần, đáp án có sẵn, file chỉ-đáp-án, bản học sinh đã cắt đáp án."""
     key = extract_key(data)
-    return {"struct": detect_structure(docx_text(data)), "key": {k: key[k] for k in ("mc", "tf", "sa")}, "src": key["src"],
+    st_ = detect_structure(docx_text(data))
+    st_["tl"] = max(st_["tl"], essay_count(docx_elements(data)[0]))
+    return {"struct": st_, "key": {k: key[k] for k in ("mc", "tf", "sa", "tl")}, "src": key["src"],
             "key_only": key_only(data), "has_marker": key["marker"] is not None,
             "stripped": strip_key_docx(data) if key["marker"] is not None else None}
 
@@ -1938,3 +2131,38 @@ def reviews(auth, aid, n, student=None):
             continue
         out.append({"student": x[2], "fid": x[3], "ts": x[4], **({} if is_student(auth) else {"diem": _f(x[5], 0)}), **{k: v for k, v in d.items() if k != "diem"}})
     return sorted(out, key=lambda r: r["ts"], reverse=True)
+
+
+# ---------------- Ghi nhớ đăng nhập giáo viên trên thiết bị (mã ký, không chứa mã giáo viên) ----------------
+TEACHER_TOKEN_DAYS = 30
+
+
+def teacher_salt(name):
+    for r in _teacher_rows():
+        if r[0] == name:
+            return r[1][:8]
+    return ""
+
+
+def make_teacher_token(key, who, salt, ts=None):
+    """who = '*' (mã chung trong Secrets) hoặc tên giáo viên có mã riêng; salt gắn với mã hiện tại nên đổi mã thì mã ký cũ hết hiệu lực."""
+    payload = f"TCH|{who}|{int(ts or time.time())}|{salt}|v1"
+    sig = hmac.new(str(key).encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
+    return base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=") + "." + sig
+
+
+def verify_teacher_token(key, token, shared_code="", now=None):
+    """True nếu mã ký hợp lệ, chưa quá hạn và mã giáo viên tương ứng còn nguyên."""
+    try:
+        b, sig = str(token).split(".", 1)
+        payload = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode()
+        if not hmac.compare_digest(sig, hmac.new(str(key).encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]):
+            return False
+        tag, who, ts, salt, ver = payload.split("|")
+        if tag != "TCH" or ver != "v1" or (now or time.time()) - int(ts) > TEACHER_TOKEN_DAYS * 86400:
+            return False
+        if who == "*":
+            return bool(shared_code) and salt == hashlib.sha256(str(shared_code).encode()).hexdigest()[:8]
+        return bool(salt) and salt == teacher_salt(who)
+    except Exception:
+        return False
