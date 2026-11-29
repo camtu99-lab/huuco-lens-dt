@@ -44,7 +44,7 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
-PARSER_VER = 6          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
+PARSER_VER = 7          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
 TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
 TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
@@ -1341,7 +1341,21 @@ def _parse_key_region(region, struct_hint=None):
         if e[0] == "t":
             rows = [[c.strip() for c in r] for r in e[1] if any(c.strip() for c in r)]
             used = False
-            for a, b in zip(rows, rows[1:]):                      # hàng số câu + hàng đáp án (bảng ngang)
+            # bảng đúng/sai xoay ngang: tiêu đề 'Mã đề | Câu 1 | Câu 2 …', mỗi hàng là một ý a, b, c, d
+            qcols = [(j, int(re.sub(r"\D", "", c))) for j, c in enumerate(rows[0]) if j > 0 and re.fullmatch(r"(?:Câu\s*)?\d{1,2}", c.strip(), re.I)] if rows else []
+            body = [r for r in rows[1:] if r and re.fullmatch(r"[a-d]\s*[).]?", r[0].strip(), re.I)]
+            if qcols and len(body) >= 2:
+                for r in body:
+                    letter = r[0].strip()[0].lower()
+                    for j, q in qcols:
+                        v = r[j].strip().upper() if j < len(r) else ""
+                        if v in ("Đ", "ĐÚNG", "D", "T", "TRUE"):
+                            tfd_tab.setdefault(q, {})[letter] = True
+                            used = True
+                        elif v in ("S", "SAI", "F", "FALSE"):
+                            tfd_tab.setdefault(q, {})[letter] = False
+                            used = True
+            for a, b in ([] if used else zip(rows, rows[1:])):    # hàng số câu + hàng đáp án (bảng ngang)
                 if len(a) == len(b) and len(a) >= 3 and sum(bool(re.fullmatch(r"\d{1,2}[a-d]", c.strip(), re.I)) for c in a) >= 2:
                     # bảng đúng/sai theo ý ("1a 1b 1c 1d 2a …") có thể nối tiếp các ô trả lời ngắn ("1 2 3 4") ở cùng hàng
                     seen_tf = False
