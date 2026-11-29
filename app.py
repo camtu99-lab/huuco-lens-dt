@@ -2891,6 +2891,13 @@ def key_summary(cfg):
     return got, tot
 
 
+def _format_chem_keys(keys):
+    """Nút 'Định dạng công thức': đổi chữ trong các ô đáp án mẫu sang chỉ số dưới/trên."""
+    for k in keys:
+        if isinstance(st.session_state.get(k), str):
+            st.session_state[k] = cr.format_chem(st.session_state[k])
+
+
 def _essay_key_images_ui(aid, i, key):
     """Ảnh đáp án mẫu cho câu tự luận thứ i (chỉ giáo viên thấy). Ảnh đã lưu hiện ra kèm nút xóa; ảnh mới chọn được trả về để lưu cùng phiếu."""
     tag = f"tl{i}"
@@ -3001,6 +3008,10 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
             for i in range(n_tl):
                 tl.append(st.text_area(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["tl"][i] if i < len(ex.get("tl", [])) else "", key=f"{prefix}_tl{i}", max_chars=cr.TL_KEY_CHARS, height=150))
                 tl_imgs[i] = _essay_key_images_ui(aid, i, f"{prefix}_tli{i}")
+            st.button(tx("✨ Định dạng công thức hóa học (chỉ số dưới/trên)", "✨ Format chemical formulas (sub/superscripts)"), key=f"{prefix}_fmtchem",
+                      on_click=_format_chem_keys, args=([f"{prefix}_tl{j}" for j in range(n_tl)],),
+                      help=tx("Đổi H2O thành H₂O, Fe3+ thành Fe³⁺, SO42- thành SO₄²⁻… Hệ số đứng trước (2HCl) và đơn vị (cm3) được giữ nguyên. Khi lưu, phiếu cũng tự đổi như vậy.",
+                              "Turns H2O into H₂O, Fe3+ into Fe³⁺, SO42- into SO₄²⁻… Leading coefficients and units are kept. The sheet is formatted the same way when saved."))
     return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key, "_tl_imgs": tl_imgs}
 
 

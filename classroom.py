@@ -44,7 +44,7 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
-PARSER_VER = 5          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
+PARSER_VER = 6          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
 TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
 TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
@@ -836,7 +836,7 @@ def clean_sheet(cfg):
     mc = [x if x in "ABCD" and x else "" for x in mc]
     tf = ["".join("Đ" if b else "S" for b in _tf_bools(x) if b is not None) for x in cfg.get("tf", [])]
     sa = [(x or "").strip()[:60] for x in cfg.get("sa", [])]
-    tl = [(x or "").strip()[:TL_KEY_CHARS] for x in cfg.get("tl", [])]         # tự luận: giữ đáp án mẫu/gợi ý chấm (không bắt buộc), chỉ giáo viên xem
+    tl = [format_chem((x or "").strip())[:TL_KEY_CHARS] for x in cfg.get("tl", [])]         # tự luận: giữ đáp án mẫu/gợi ý chấm (không bắt buộc), chỉ giáo viên xem
     if len(mc) > 60 or len(tf) > 20 or len(sa) > 40 or len(tl) > TL_MAX:
         raise Denied("Phiếu có quá nhiều câu.")
     if not (mc or tf or sa or tl):
@@ -1511,6 +1511,29 @@ def _clean_cell(t):
     return re.sub(r"[\u200b\u200c\u200d\ufeff]", "", t or "").strip()
 
 
+_SUB = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
+_SUP = str.maketrans("0123456789+-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
+_METALS = {"Li", "Na", "K", "Mg", "Ca", "Ba", "Al", "Zn", "Fe", "Cu", "Ag", "Cr", "Mn", "Ni", "Pb", "Sn", "Co", "Hg", "Au", "Pt", "Sr", "Be", "Cd"}
+_CHARGE = re.compile(r"(?P<head>[A-Z][a-z]?|[)\]])(?P<d>\d*)(?P<s>[+-])(?![A-Za-z0-9(\[])")
+_INDEX = re.compile(r"(?P<el>[A-Z][a-z]?|[)\]])(?P<n>\d+)")
+
+
+def format_chem(text):
+    """Đổi công thức hóa học gõ thường sang chỉ số dưới/trên: H2O -> H₂O, (NH4)2CO3 -> (NH₄)₂CO₃, Fe3+ -> Fe³⁺, SO42- -> SO₄²⁻, NH4+ -> NH₄⁺.
+    Hệ số đứng trước (2HCl) và đơn vị (cm3) được giữ nguyên."""
+    def charge(m):
+        head, d, sg = m.group("head"), m.group("d"), m.group("s")
+        if not d:
+            return head + sg.translate(_SUP)
+        if len(d) >= 2:
+            return head + d[:-1].translate(_SUB) + (d[-1] + sg).translate(_SUP)
+        if head in _METALS or head in ")]":                   # Fe3+, Al3+, [Cu(NH3)4]2+: số là điện tích
+            return head + (d + sg).translate(_SUP)
+        return head + d.translate(_SUB) + sg.translate(_SUP)  # NH4+, NO3-: số là chỉ số, dấu là điện tích
+    t = _CHARGE.sub(charge, text or "")
+    return _INDEX.sub(lambda m: m.group("el") + m.group("n").translate(_SUB), t)
+
+
 def extract_essay_key(region):
     """Đáp án mẫu / hướng dẫn chấm tự luận trong phần đáp án: {số câu: chữ}. Đọc bảng (cột 'Hướng dẫn chấm' hoặc 'Đáp án', gộp các ý 2.1, 2.2…) hoặc các dòng 'Câu N: …' sau tiêu đề Tự luận."""
     out, inside, cur = {}, False, None
@@ -1554,7 +1577,7 @@ def extract_essay_key(region):
                 txt = r[j]
                 if txt:
                     add(int(m.group(1)), (f"[{m.group(1)}.{m.group(2)}] " if m.group(2) else "") + txt)
-    return {n: v[:TL_KEY_CHARS] for n, v in out.items()}
+    return {n: format_chem(v)[:TL_KEY_CHARS] for n, v in out.items()}
 
 
 def extract_key_els(els):
