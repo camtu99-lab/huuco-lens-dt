@@ -1295,7 +1295,16 @@ def _parse_key_region(region, struct_hint=None):
     mc, tf, sa = {}, {}, {}
     tfd_tab = {}
     lines = []
+    part = None                                                # phần đang đọc (theo tiêu đề 'Phần III: …' đứng trước bảng)
     for e in region:
+        if e[0] == "p" and e[1]:
+            ph = part_head(e[1])
+            if ph:
+                part = PART_NAMES.get(ph.upper())
+                if part == "tl":
+                    continue
+        if part == "tl":                                       # thang điểm tự luận: không phải đáp án tự chấm
+            continue
         if e[0] == "t":
             rows = [[c.strip() for c in r] for r in e[1] if any(c.strip() for c in r)]
             used = False
@@ -1329,7 +1338,7 @@ def _parse_key_region(region, struct_hint=None):
                     elif all(_TF_COMPACT.fullmatch(c.strip()) for c in nb):
                         tf.update({n: re.sub(r"[^ĐS]", "", y) for n, y in zip(nums, nb)})
                         used = True
-                    elif len(na) >= 3 and all(re.fullmatch(r"-?\d[\d.,]*\s*\S{0,6}", c.strip()) for c in nb) and not all(re.fullmatch(r"\d{1,2}", c) for c in nb):
+                    elif len(na) >= (2 if part == "sa" else 3) and all(re.fullmatch(r"-?\d[\d.,]*\s*\S{0,6}", c.strip()) for c in nb) and (part == "sa" or not all(re.fullmatch(r"\d{1,2}", c) for c in nb)):
                         sa.update({n: y.strip()[:40] for n, y in zip(nums, nb)})
                         used = True
             if not used:
@@ -1509,6 +1518,24 @@ def pdf_text(data):
         raise Denied("Không đọc được file PDF này.")
 
 
+def essay_count(els):
+    """Số câu tự luận: các 'Câu N' sau tiêu đề phần IV / Tự luận (đề hoặc bảng thang điểm trong file đáp án)."""
+    inside, nums = False, set()
+    for e in els:
+        cells = [e[1]] if e[0] == "p" else [c for r in e[1] for c in r]
+        for c in cells:
+            c = (c or "").strip()
+            ph = part_head(c) if e[0] == "p" else None
+            if ph:
+                inside = PART_NAMES.get(ph.upper()) == "tl"
+                continue
+            if inside:
+                m = re.match(r"Câu\s*(\d+)", c, re.I)
+                if m:
+                    nums.add(int(m.group(1)))
+    return len(nums)
+
+
 def analyze_key_file(name, data):
     """Đọc đáp án từ file .docx / .pdf / .txt: {'struct', 'key', 'src'}."""
     ext = ext_of(name)
@@ -1539,7 +1566,9 @@ def analyze_key_file(name, data):
             if len(pairs) >= 3:
                 r["mc"] = {int(n): L for n, L in pairs}
                 r["src"].append("danh sách đáp án trong PDF")
-    return {"struct": detect_structure(text), "key": {k: r[k] for k in ("mc", "tf", "sa")}, "src": r["src"]}
+    st_ = detect_structure(text)
+    st_["tl"] = max(st_["tl"], essay_count(els))
+    return {"struct": st_, "key": {k: r[k] for k in ("mc", "tf", "sa")}, "src": r["src"]}
 
 
 def key_only(data):
@@ -1625,7 +1654,9 @@ def key_debug(name, data, limit=70):
 def analyze_docx(data):
     """Phân tích một file Word đề: số câu từng phần, đáp án có sẵn, file chỉ-đáp-án, bản học sinh đã cắt đáp án."""
     key = extract_key(data)
-    return {"struct": detect_structure(docx_text(data)), "key": {k: key[k] for k in ("mc", "tf", "sa")}, "src": key["src"],
+    st_ = detect_structure(docx_text(data))
+    st_["tl"] = max(st_["tl"], essay_count(docx_elements(data)[0]))
+    return {"struct": st_, "key": {k: key[k] for k in ("mc", "tf", "sa")}, "src": key["src"],
             "key_only": key_only(data), "has_marker": key["marker"] is not None,
             "stripped": strip_key_docx(data) if key["marker"] is not None else None}
 
