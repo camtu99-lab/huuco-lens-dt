@@ -8354,6 +8354,39 @@ MATCH_HOME_CSS = MATCH_HOME_CSS.replace("__HEROIMG__", _img_uri("hero_art.png"))
 BASE_CSS += MATCH_BASE_CSS
 HOME_CSS += MATCH_HOME_CSS
 
+# ===== Lớp chỉnh màu cho dễ nhìn (nằm cuối cùng nên thắng các quy tắc cũ) =====
+# Mục tiêu: bớt chói/neon, chữ phụ đủ tương phản, hộp thông báo phân biệt màu theo loại.
+BASE_CSS += """
+:root{--mut:#4d7480}
+.tb-bc{color:#4d7480}
+"""
+DARK_CSS += """
+/* nền dịu hơn: bớt xanh neon, giữ tông xanh đen */
+.stApp{background:radial-gradient(60rem 28rem at 78% -8%,rgba(40,140,160,.16),transparent 62%),linear-gradient(160deg,#0c1f29 0%,#102a36 55%,#0c222c 100%)!important}
+/* chữ: sáng vừa phải, chữ phụ không bị mờ */
+.block-container [data-testid="stMarkdownContainer"]>:is(p,ul,ol,blockquote),.block-container [data-testid="stMarkdownContainer"]>:is(ul,ol) li{color:#e3eef4!important}
+.block-container [data-testid="stWidgetLabel"] *{color:#d6e7ef!important}
+.block-container [data-testid="stCaptionContainer"],.block-container [data-testid="stCaptionContainer"] *{color:#b9d4df!important;opacity:1!important}
+.block-container ::placeholder{color:#8db3c1!important;-webkit-text-fill-color:#8db3c1!important;opacity:1}
+.ph span,.thead p,.irow em,.kind{color:#b9d4df!important}
+/* bỏ ánh sáng neon, thay bằng đổ bóng nhẹ */
+.block-container :is(.st-key-pl,.st-key-pr,.st-key-panel,.stepper,.rescard,.verify,.stp.on,.thead .tic,.thead .el){box-shadow:0 .35rem 1.1rem rgba(0,0,0,.28)!important}
+.block-container :is(.st-key-pl,.st-key-pr){border-color:rgba(130,195,210,.38)!important;background:linear-gradient(180deg,rgba(18,52,68,.82),rgba(11,36,48,.86))!important}
+.block-container :is(.stepper,.rescard,.verify,.etile,.stp){border-color:rgba(130,195,210,.34)!important}
+.block-container [data-testid="stFileUploaderDropzone"]{border:2px dashed rgba(140,205,215,.62)!important;background:rgba(10,38,52,.7)!important}
+.block-container :is([data-baseweb="input"],[data-baseweb="textarea"],[data-baseweb="select"]>div){border-color:rgba(130,195,210,.42)!important}
+.block-container :is(button[kind="secondary"],[data-testid="stBaseButton-secondary"]){border-color:rgba(130,195,210,.55)!important}
+/* nút chính: xanh ngọc đậm, chữ trắng đạt tương phản */
+.block-container :is(button[kind="primary"],[data-testid="stBaseButton-primary"]){background:linear-gradient(90deg,#0c8f96 0%,#0b7fa0 100%)!important;box-shadow:0 .3rem .9rem rgba(0,0,0,.3)!important}
+.block-container :is(button[kind="primary"],[data-testid="stBaseButton-primary"]):hover{background:linear-gradient(90deg,#0fa2a9 0%,#0d90b5 100%)!important}
+/* hộp thông báo: mỗi loại một màu, chữ sáng */
+.block-container [data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]){background:rgba(46,160,105,.18)!important;border:1px solid rgba(90,200,150,.55)!important}
+.block-container [data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]){background:rgba(225,170,50,.17)!important;border:1px solid rgba(240,195,90,.55)!important}
+.block-container [data-testid="stAlert"]:has([data-testid="stAlertContentError"]){background:rgba(225,90,90,.17)!important;border:1px solid rgba(240,130,130,.55)!important}
+.block-container [data-testid="stAlert"]:has([data-testid="stAlertContentInfo"]){background:rgba(70,150,200,.17)!important;border:1px solid rgba(120,180,225,.5)!important}
+.block-container [data-testid="stAlert"] :is(p,span,div,li,strong,b,em,code,a){color:#f0f7fa!important}
+"""
+
 
 def _stat_card(ic, label, value, cls="", extra=""):
     return (f'<div class="stat"><div class="si {cls}">{icon_svg(ic, "currentColor", 28, 1.7)}</div>'
