@@ -1250,6 +1250,22 @@ def _key_marker(els):
     return None
 
 
+_KEY_TITLE_PART = ((re.compile(r"(?i)^\s*(?:Câu\s+)?trắc\s+nghiệm\s+(?:nhiều\s+lựa\s+chọn|khách\s+quan|\d+\s+lựa\s+chọn|chọn)"), "mc"),
+                   (re.compile(r"(?i)^\s*(?:Câu\s+)?(?:trắc\s+nghiệm\s+)?đúng\s*[-–/]?\s*sai"), "tf"),
+                   (re.compile(r"(?i)^\s*(?:Câu\s+)?(?:trắc\s+nghiệm\s+)?trả\s+lời\s+ngắn"), "sa"))
+
+
+def _key_title_part(t):
+    """Tiêu đề phần không đánh số ('Câu trắc nghiệm trả lời ngắn', 'Đúng - sai'…) -> 'mc'/'tf'/'sa' (None nếu không phải tiêu đề)."""
+    t = (t or "").strip()
+    if not t or len(t) > 80 or re.match(r"(?i)câu\s+\d", t):
+        return None
+    for rx, name in _KEY_TITLE_PART:
+        if rx.match(t):
+            return name
+    return None
+
+
 def _norm_tf_val(v):
     return v.upper() in ("Đ", "ĐÚNG", "T", "D")
 
@@ -1318,6 +1334,8 @@ def _parse_key_region(region, struct_hint=None):
                 part = PART_NAMES.get(ph.upper())
                 if part == "tl":
                     continue
+            elif _key_title_part(e[1]):
+                part = _key_title_part(e[1])
         if part == "tl":                                       # thang điểm tự luận: không phải đáp án tự chấm
             continue
         if e[0] == "t":
@@ -1345,7 +1363,7 @@ def _parse_key_region(region, struct_hint=None):
                 first_is_q = bool(a) and bool(re.fullmatch(r"(?:Câu\s*)?\d{1,2}", a[0].strip(), re.I)) and bool(b) and bool(b[0].strip())
                 na = [c for c in (a if first_is_q else a[1:]) if c]
                 nb = [c for c in (b if first_is_q else b[1:]) if c]
-                if len(na) >= 2 and len(na) == len(nb) and all(re.fullmatch(r"\d{1,2}", re.sub(r"\D", "", c) or "x") and re.search(r"\d", c) for c in na):
+                if len(na) >= 1 and len(na) == len(nb) and all(re.fullmatch(r"\d{1,2}", re.sub(r"\D", "", c) or "x") and re.search(r"\d", c) for c in na):
                     nums = [int(re.sub(r"\D", "", x)) for x in na]
                     if all(re.fullmatch(r"[A-D]", c.strip().upper()) for c in nb):
                         mc.update({n: y.strip().upper() for n, y in zip(nums, nb)})
