@@ -1938,3 +1938,38 @@ def reviews(auth, aid, n, student=None):
             continue
         out.append({"student": x[2], "fid": x[3], "ts": x[4], **({} if is_student(auth) else {"diem": _f(x[5], 0)}), **{k: v for k, v in d.items() if k != "diem"}})
     return sorted(out, key=lambda r: r["ts"], reverse=True)
+
+
+# ---------------- Ghi nhớ đăng nhập giáo viên trên thiết bị (mã ký, không chứa mã giáo viên) ----------------
+TEACHER_TOKEN_DAYS = 30
+
+
+def teacher_salt(name):
+    for r in _teacher_rows():
+        if r[0] == name:
+            return r[1][:8]
+    return ""
+
+
+def make_teacher_token(key, who, salt, ts=None):
+    """who = '*' (mã chung trong Secrets) hoặc tên giáo viên có mã riêng; salt gắn với mã hiện tại nên đổi mã thì mã ký cũ hết hiệu lực."""
+    payload = f"TCH|{who}|{int(ts or time.time())}|{salt}|v1"
+    sig = hmac.new(str(key).encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
+    return base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=") + "." + sig
+
+
+def verify_teacher_token(key, token, shared_code="", now=None):
+    """True nếu mã ký hợp lệ, chưa quá hạn và mã giáo viên tương ứng còn nguyên."""
+    try:
+        b, sig = str(token).split(".", 1)
+        payload = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode()
+        if not hmac.compare_digest(sig, hmac.new(str(key).encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]):
+            return False
+        tag, who, ts, salt, ver = payload.split("|")
+        if tag != "TCH" or ver != "v1" or (now or time.time()) - int(ts) > TEACHER_TOKEN_DAYS * 86400:
+            return False
+        if who == "*":
+            return bool(shared_code) and salt == hashlib.sha256(str(shared_code).encode()).hexdigest()[:8]
+        return bool(salt) and salt == teacher_salt(who)
+    except Exception:
+        return False

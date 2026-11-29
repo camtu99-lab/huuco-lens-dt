@@ -42,7 +42,7 @@ APP_ICON = st.secrets.get("APP_ICON", "🧪")
 
 st.set_page_config(page_title=APP_NAME, page_icon=APP_ICON, layout="wide", initial_sidebar_state="auto")
 _NEED_CR = ["activity_submission_files", "submit_activity_file", "submit_quiz", "set_questions", "activity_states", "is_sequential", "grade_activity", "attempts", "reset_attempts",
-            "set_activity_files", "refresh_mastery", "parse_ai_activities", "AUTO_QUIZ", "save_review", "reviews", "review_prompt"]
+            "set_activity_files", "refresh_mastery", "parse_ai_activities", "AUTO_QUIZ", "save_review", "reviews", "review_prompt", "make_teacher_token", "verify_teacher_token", "teacher_salt"]
 _missing = [n for n in _NEED_CR if not hasattr(cr, n)]
 if _missing:      # app.py và classroom.py phải cùng một bản: báo rõ thay vì để app sập khó hiểu
     st.error("Hai tệp của app đang lệch phiên bản: **classroom.py** trên máy chủ còn là bản cũ (thiếu: " + ", ".join(_missing[:3]) + "…). "
@@ -86,15 +86,49 @@ except Exception as _e:
 _SECRET = str(st.secrets.get("APP_SECRET", "") or st.secrets.get("TEACHER_CODE", "") or st.secrets.get("GEMINI_API_KEY", ""))
 _TEACHER_CODE = str(st.secrets.get("TEACHER_CODE", "") or "")
 st.session_state.setdefault("auth", None)
+
+
+def _ls_write(tok):
+    """Ghi (hoặc xóa nếu tok rỗng) mã ký ghi nhớ đăng nhập vào bộ nhớ trình duyệt của thiết bị này."""
+    body = ("L.setItem('molsnap_tk'," + json.dumps(tok) + ")") if tok else "L.removeItem('molsnap_tk')"
+    components.html("<script>try{const L=window.parent.localStorage;" + body + "}catch(e){}</script>", height=0)
+
+
+def _flush_token_push():
+    t = st.session_state.pop("_tk_push", None)
+    if t is not None:
+        _ls_write(t)
+
+
 if st.session_state["auth"] is None and not st.session_state.get("_tk_tried"):
     st.session_state["_tk_tried"] = True
+    _tk, _v, _tv = None, None, False
     try:
         _tk = st.query_params.get("tk")
         _v = cr.verify_token(_SECRET, _tk) if _tk else None
+        _tv = bool(_tk) and not _v and cr.verify_teacher_token(_SECRET, _tk, _TEACHER_CODE)
     except Exception:
-        _v = None
+        pass
     if _v:
         st.session_state["auth"] = cr.make_auth(cr.STUDENT, _v[0], _v[1])
+    elif _tv:
+        st.session_state["auth"] = cr.make_auth(cr.TEACHER)
+        try:
+            st.query_params.pop("tk", None)           # mã giáo viên không để lại trên địa chỉ trang
+        except Exception:
+            pass
+    elif _tk:
+        st.session_state["_tk_push"] = ""             # mã hỏng/hết hạn: xóa khỏi máy
+if st.session_state["auth"] is None and not st.session_state.get("_ls_read"):
+    st.session_state["_ls_read"] = True
+    try:
+        _has_tk = bool(st.query_params.get("tk"))
+    except Exception:
+        _has_tk = True
+    if not _has_tk:      # vào trang mới: nếu máy này đã lưu mã ký thì chuyển tới địa chỉ có ?tk=… để đăng nhập tự động
+        components.html("<script>try{const t=window.parent.localStorage.getItem('molsnap_tk');const u=new URL(window.parent.location.href);"
+                        "if(t&&!u.searchParams.get('tk')){u.searchParams.set('tk',t);window.parent.location.replace(u.toString());}}catch(e){}</script>", height=0)
+_flush_token_push()
 
 RULES = """Bạn là giáo viên Hóa hữu cơ Việt Nam kiêm chuyên gia nhận dạng công thức. Quy ước trong SGK Việt Nam: công thức khai triển/thu gọn (CH3-CH2-OH, CH3COOH), công thức khung (mỗi đầu mút/đỉnh là C, H gắn vào C không vẽ), vòng benzen vẽ lục giác với 3 liên kết đôi xen kẽ hoặc có vòng tròn bên trong, C6H5- hoặc Ph là phenyl, nhóm chức như -OH, -CHO, -COOH, -COO-, -CO-, -NH2, -NO2, -C≡N, -X. Đếm cẩn thận số C, vị trí nhánh và nhóm thế trên vòng (o-, m-, p-). Danh pháp dùng cách đọc tiếng Việt theo SGK (metan, etanol, propan-2-ol, axit etanoic, etanal, benzen, phenol, anilin, toluen, etyl axetat...), kèm tên thường gọi nếu có."""
 
@@ -4936,12 +4970,19 @@ def sync_student():
 
 
 def _set_token(on, au=None):
-    """Nhớ (hoặc quên) đăng nhập của học sinh trong địa chỉ trang để tải lại vẫn còn."""
+    """Nhớ (hoặc quên) đăng nhập: học sinh giữ trong địa chỉ trang để tải lại vẫn còn; cả học sinh và giáo viên được lưu mã ký vào trình duyệt để lần sau vào tự đăng nhập (nếu bật Ghi nhớ)."""
+    ss = st.session_state
     try:
         if on and cr.is_student(au):
-            st.query_params["tk"] = cr.make_token(_SECRET, au["cls"], au["name"])
+            tok = cr.make_token(_SECRET, au["cls"], au["name"])
+            st.query_params["tk"] = tok
+            ss["_tk_push"] = tok if ss.get("remember", True) else ""
+        elif on and cr.is_teacher(au):
+            who = ss.get("_tch_who")
+            ss["_tk_push"] = cr.make_teacher_token(_SECRET, *who) if who and ss.get("remember", True) else ""
         else:
             st.query_params.pop("tk", None)
+            ss["_tk_push"] = ""
     except Exception:
         pass
 
@@ -5032,9 +5073,13 @@ def submit_teacher_auth(code):
     if ss.get("lg_fail", 0) >= 5:
         return tx("Nhập sai quá nhiều lần. Hãy tải lại trang.", "Too many wrong attempts. Reload the page.")
     ok = bool(_TEACHER_CODE) and cr.check_teacher_code(code, _TEACHER_CODE)
+    ss["_tch_who"] = ("*", hashlib.sha256(_TEACHER_CODE.encode()).hexdigest()[:8]) if ok else None
     if not ok:
         try:
-            ok = cr.login_teacher(code) is not None
+            nm_ = cr.login_teacher(code)
+            ok = nm_ is not None
+            if ok:
+                ss["_tch_who"] = (nm_, cr.teacher_salt(nm_))
         except OSError:
             return tx("Không kết nối được nơi lưu dữ liệu: ", "Cannot reach the data store: ") + hs.last_error
     if not ok:
@@ -5058,6 +5103,11 @@ def submit_teacher_register(name, code, code2, invite):
         return tx("Không kết nối được nơi lưu dữ liệu: ", "Cannot reach the data store: ") + hs.last_error
     if stt != "new":
         return tx(*_TCH_ERR[stt])
+    try:
+        nm_ = cr.login_teacher(code)
+        ss["_tch_who"] = (nm_, cr.teacher_salt(nm_)) if nm_ else None
+    except OSError:
+        ss["_tch_who"] = None
     finish_login(cr.make_auth(cr.TEACHER), tx(f"Đã tạo mã và đăng nhập giáo viên. Hãy ghi nhớ mã: {code.strip()}", f"Teacher code created and logged in. Remember your code: {code.strip()}"))
     return ""
 
@@ -8536,6 +8586,7 @@ def _start_practice(name):
 
 
 def _auth_form():
+    st.checkbox(tx("Ghi nhớ đăng nhập trên thiết bị này (không dùng máy chung)", "Remember me on this device (not on shared computers)"), key="remember", value=True)
     """Nội dung hộp thoại: chọn vai trò, đăng ký lần đầu / đăng nhập lại, hiện-ẩn PIN, kiểm tra dữ liệu."""
     role = st.radio(tx("Bạn là", "I am a"), [cr.STUDENT, cr.TEACHER], horizontal=True, key="au_role",
                     format_func=lambda r: tx("🎓 Học sinh", "🎓 Student") if r == cr.STUDENT else tx("👩‍🏫 Giáo viên", "👩‍🏫 Teacher"))
@@ -8790,3 +8841,4 @@ if _toast:
     st.toast(_toast)
 with _ACCT_SLOT:
     sidebar_account()
+_flush_token_push()
