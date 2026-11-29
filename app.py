@@ -2348,6 +2348,7 @@ def _docx_text(data):
         xml = zipfile.ZipFile(BytesIO(data)).read("word/document.xml").decode("utf-8", "ignore")
     except Exception:
         return ""
+    xml = re.sub(r"<wp:(posOffset|align|pctPosHOffset|pctPosVOffset|pctWidth|pctHeight)>[^<]*</wp:\1>", "", xml)   # toạ độ hình vẽ, không phải chữ
     xml = re.sub(r"</w:p>", "\n", xml)
     xml = re.sub(r"<w:tab/>", "\t", xml)
     return html.unescape(re.sub(r"<[^>]+>", "", xml)).strip()

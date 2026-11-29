@@ -764,6 +764,7 @@ def docx_text(data):
         xml = zipfile.ZipFile(BytesIO(data)).read("word/document.xml").decode("utf-8", "ignore")
     except Exception:
         return ""
+    xml = re.sub(r"<wp:(posOffset|align|pctPosHOffset|pctPosVOffset|pctWidth|pctHeight)>[^<]*</wp:\1>", "", xml)   # toạ độ hình vẽ, không phải chữ
     xml = re.sub(r"</w:p>", "\n", xml)
     xml = re.sub(r"<w:tab/>", "\t", xml)
     import html as _h
@@ -1266,14 +1267,34 @@ def _parse_table_groups(rows):
 def _parse_key_region(region, struct_hint=None):
     """Đọc đáp án từ phần đáp án (bảng và dòng chữ)."""
     mc, tf, sa = {}, {}, {}
+    tfd_tab = {}
     lines = []
     for e in region:
         if e[0] == "t":
             rows = [[c.strip() for c in r] for r in e[1] if any(c.strip() for c in r)]
             used = False
             for a, b in zip(rows, rows[1:]):                      # hàng số câu + hàng đáp án (bảng ngang)
-                na = [c for c in a[1:] if c]
-                nb = [c for c in b[1:] if c]
+                if len(a) == len(b) and len(a) >= 3 and sum(bool(re.fullmatch(r"\d{1,2}[a-d]", c.strip(), re.I)) for c in a) >= 2:
+                    # bảng đúng/sai theo ý ("1a 1b 1c 1d 2a …") có thể nối tiếp các ô trả lời ngắn ("1 2 3 4") ở cùng hàng
+                    seen_tf = False
+                    for ref, val in zip(a, b):
+                        ref, val = ref.strip(), val.strip()
+                        m_i = re.fullmatch(r"(\d{1,2})([a-d])", ref, re.I)
+                        if m_i:
+                            v = val.upper()
+                            if v in ("Đ", "ĐÚNG", "D", "T", "TRUE"):
+                                tfd_tab.setdefault(int(m_i.group(1)), {})[m_i.group(2).lower()] = True
+                                seen_tf = used = True
+                            elif v in ("S", "SAI", "F", "FALSE"):
+                                tfd_tab.setdefault(int(m_i.group(1)), {})[m_i.group(2).lower()] = False
+                                seen_tf = used = True
+                        elif seen_tf and re.fullmatch(r"\d{1,2}", ref) and val:
+                            sa[int(ref)] = val[:40]
+                            used = True
+                    continue
+                first_is_q = bool(a) and bool(re.fullmatch(r"(?:Câu\s*)?\d{1,2}", a[0].strip(), re.I)) and bool(b) and bool(b[0].strip())
+                na = [c for c in (a if first_is_q else a[1:]) if c]
+                nb = [c for c in (b if first_is_q else b[1:]) if c]
                 if len(na) >= 2 and len(na) == len(nb) and all(re.fullmatch(r"\d{1,2}", re.sub(r"\D", "", c) or "x") and re.search(r"\d", c) for c in na):
                     nums = [int(re.sub(r"\D", "", x)) for x in na]
                     if all(re.fullmatch(r"[A-D]", c.strip().upper()) for c in nb):
@@ -1345,7 +1366,7 @@ def _parse_key_region(region, struct_hint=None):
         m2 = re.match(r"(?:Câu\s*)?(\d{1,2})\s*[:.\-–]?\s*(-?\d[\d.,]*\s*[^\s\d]{0,8})\s*$", ln, re.I)
         if m2:
             sa[int(m2.group(1))] = m2.group(2).strip()
-    for n, d in tfd.items():
+    for n, d in list(tfd.items()) + list(tfd_tab.items()):
         if all(L in d for L in "abcd"[:max(2, len(d))]) and len(d) >= 2:
             tf[n] = "".join("Đ" if d[L] else "S" for L in sorted(d))
     return mc, tf, sa
