@@ -3419,7 +3419,7 @@ def student_activities_ui(a):
         lock = seq and blocked
         linked = cr.activity_files(a["id"], x["n"])
         if linked and not lock:
-            file_rows_ui([m for m in atts if m["id"] in linked], f"saf_{a['id']}_{x['n']}")
+            file_rows_ui([m for m in atts if m["id"] in linked], f"saf_{a['id']}_{x['n']}", compact=True)
         if x["auto"] == cr.AUTO_FILE and not lock:
             with st.expander(tx("📤 Nộp bài làm cho hoạt động này (chọn tệp rồi bấm Nộp bài)"), expanded=c["st"] in ("chua", "lai")):
                 try:
@@ -7161,7 +7161,7 @@ def teacher_assign_ui():
         except OSError:
             atts = []
         with st.expander(tx(f"📎 Tệp đính kèm ({len(atts)})", f"📎 Attached files ({len(atts)})")):
-            file_rows_ui(atts, f"ta_{a['id']}", can_delete=True)
+            file_rows_ui(atts, f"ta_{a['id']}", can_delete=True, compact=len(atts) == 1)
             if len(atts) < cr.MAX_ATT:
                 upload_ui(a["id"], cr.ATT, f"tau_{a['id']}", tx("Thêm tệp đính kèm", "Add attachment"), True)
         try:
