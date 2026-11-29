@@ -3084,6 +3084,20 @@ tick();
 </script>""", height=54)
 
 
+def essay_upload_ui(aid):
+    """Học sinh nộp bài tự luận bằng ảnh chụp bài viết tay hoặc file Word/PDF (dùng thay cho ô gõ hoặc kèm theo)."""
+    st.markdown("**📎 " + tx("Nộp bài tự luận bằng ảnh / tệp", "Submit the essay part as a photo / file") + "**")
+    st.caption(tx("Làm tự luận ra giấy rồi chụp ảnh, hoặc soạn file Word/PDF, rồi tải lên tại đây. Có thể dùng thay cho ô gõ bài hoặc nộp kèm. Chọn tệp rồi bấm Tải lên.",
+                  "Write the essay on paper and take a photo, or make a Word/PDF file, then upload it here instead of (or besides) typing. Choose the file, then press Upload."))
+    try:
+        mine_f = cr.list_files(cur_auth(), aid, kind=cr.SUBF)
+    except (OSError, cr.Denied):
+        mine_f = []
+    if mine_f:
+        file_rows_ui(mine_f, f"esf_{aid}", can_delete=True)
+    upload_ui(aid, cr.SUBF, f"esu_{aid}", tx("Chọn ảnh hoặc tệp bài tự luận (ảnh, PDF, Word…)", "Choose your essay photo or file (photo, PDF, Word…)"), True)
+
+
 def answer_sheet_ui(a, atts=()):
     """Học sinh làm bài: các ô chọn A–D, Đúng/Sai, nhập đáp án nằm ngay trong đề (nếu ghép được), không thì dùng phiếu rời. Chấm tự động."""
     au = cur_auth()
@@ -3112,6 +3126,7 @@ def answer_sheet_ui(a, atts=()):
     n = len(mine)
     aid = a["id"]
     mc, tf, sa, tl = {}, {}, {}, {}
+    ess_files = []
 
     def widget(w):
         k = w[0]
@@ -3123,7 +3138,7 @@ def answer_sheet_ui(a, atts=()):
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
         elif k == "tl":
             tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
-                                    height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây. Công thức viết thường như H2O, CO2, 1s2 2s2 2p6…", "Type your answer here."))
+                                    height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây, hoặc tải ảnh/tệp bài làm ở mục \"Nộp bài tự luận bằng ảnh / tệp\" bên dưới đề.", "Type your answer here, or upload a photo/file in the essay upload section below the test."))
         else:
             sa[w[1]] = st.text_input(tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
 
@@ -3134,6 +3149,8 @@ def answer_sheet_ui(a, atts=()):
         if st.button(tx("🔁 Làm lại bài", "🔁 Retake"), key=f"redo_{aid}"):
             st.session_state[f"_redo_{aid}"] = True
             st.rerun()
+        if sh.get("tl"):
+            essay_upload_ui(aid)
         return
     mins, t0, expired = int(a.get("mins") or 0), None, False
     if not mins:
@@ -3206,6 +3223,10 @@ def answer_sheet_ui(a, atts=()):
                 st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
                 for i in range(len(sh["tl"])):
                     widget(("tl", i))
+        if sh.get("tl"):
+            st.markdown("**📎 " + tx("Nộp bài tự luận bằng ảnh / tệp (không bắt buộc)", "Submit the essay part as a photo / file (optional)") + "**")
+            ess_files = st.file_uploader(tx("Chụp ảnh bài viết tay hoặc chọn file Word/PDF. Tệp được lưu khi em bấm Nộp bài.", "Photo of your handwritten answer, or a Word/PDF file. Saved when you press Submit."),
+                                         type=sorted(cr.ALLOWED_EXT), accept_multiple_files=True, key=f"sef_{aid}_{n}")
         go = st.form_submit_button(tx("📨 Nộp bài", "📨 Submit"), type="primary")
     if go:
         ans = {"mc": [mc.get(i) or "" for i in range(len(sh["mc"]))],
@@ -3219,10 +3240,16 @@ def answer_sheet_ui(a, atts=()):
             return
         try:
             g = cr.submit_sheet(au, aid, ans, _now().strftime("%Y-%m-%d %H:%M"))
+            bad_f = []
+            for f_ in (ess_files or [])[:cr.MAX_ATT] if sh.get("tl") else []:
+                try:
+                    cr.add_file(au, aid, cr.SUBF, f_.name, f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
+                except (cr.Denied, OSError) as e:
+                    bad_f.append(f"{f_.name}: {e}")
             st.session_state[f"_redo_{aid}"] = False
             st.session_state["_toast"] = (tx(f"Đã nộp: {g['score']:g}/{g['max']:g} điểm (chưa tính phần tự luận, giáo viên sẽ chấm).", f"Submitted: {g['score']:g}/{g['max']:g} (essay not included, your teacher will grade it).") if g["max"] and sh.get("tl")
                                           else tx(f"Đã nộp: {g['score']:g}/{g['max']:g} điểm.", f"Submitted: {g['score']:g}/{g['max']:g}.") if g["max"]
-                                          else tx("Đã nộp bài, giáo viên sẽ chấm.", "Submitted, your teacher will grade it."))
+                                          else tx("Đã nộp bài, giáo viên sẽ chấm.", "Submitted, your teacher will grade it.")) + (tx(" Tệp chưa tải được: ", " Not uploaded: ") + "; ".join(bad_f) if bad_f else "")
             st.rerun()
         except (OSError, cr.Denied) as e:
             st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
@@ -3277,6 +3304,13 @@ def sheet_results_ui(a):
             for k, v in sorted(last.items()):
                 tls = (v.get("answers") or {}).get("tl") or []
                 with st.expander(k.rsplit(" [", 1)[0] + (" · " + v["ts"] if v.get("ts") else ""), expanded=False):
+                    try:
+                        sfiles = cr.list_files(cur_auth(), a["id"], kind=cr.SUBF, student=k)
+                    except (OSError, cr.Denied):
+                        sfiles = []
+                    if sfiles:
+                        st.markdown("📎 " + tx("Tệp bài tự luận học sinh đã tải lên", "Files the student uploaded"))
+                        file_rows_ui(sfiles, f"tlf_{a['id']}_{hs.slug(k)}")
                     for i in range(len(sh["tl"])):
                         st.markdown(tx(f"**Câu {i + 1}**", f"**Q{i + 1}**"))
                         st.text((tls[i] if i < len(tls) else "") or tx("(để trống)", "(blank)"))
