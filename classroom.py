@@ -44,6 +44,8 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
+TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
+TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
 DATA_H = ["id_tep", "stt", "du_lieu_base64"]
 MAX_FILE = 1_000_000          # byte; tệp nằm trong ô Google Sheets nên giữ nhỏ
@@ -771,16 +773,37 @@ def docx_text(data):
     return _h.unescape(re.sub(r"<[^>]+>", "", xml)).strip()
 
 
+PART_NAMES = {"I": "mc", "II": "tf", "III": "sa", "IV": "tl", "1": "mc", "2": "tf", "3": "sa", "4": "tl"}
+_PART_HEAD = re.compile(r"(?i)^\s*(?:PHẦN\s+(IV|I{1,3}|[1-4])\b|(IV|I{1,3})\s*[.:)]\s*(?=\W*(?:Câu\s+trắc|Trắc\s+nghiệm|Tự\s*luận|Phần\s+tự)))")
+_ESSAY_HEAD = re.compile(r"(?i)^\s*(?:PHẦN\s+)?TỰ\s*LUẬN\b")
+
+
+def part_head(t):
+    """Nhận tiêu đề phần của đề: 'PHẦN I', 'I. Câu trắc nghiệm…', 'II. Câu trắc nghiệm đúng - sai', 'IV. Tự luận'… -> 'I'/'II'/'III'/'IV' (hoặc '1'-'4'); không phải tiêu đề -> None."""
+    t = t or ""
+    m = _PART_HEAD.match(t)
+    if m:
+        return (m.group(1) or m.group(2)).upper()
+    if _ESSAY_HEAD.match(t) and len(t) <= 40:
+        return "IV"
+    return None
+
+
 def detect_structure(text):
-    """Đoán số câu mỗi phần từ đề: {'mc': n, 'tf': n, 'sa': n} (0 nếu không thấy)."""
-    parts = re.split(r"(?im)^\s*PHẦN\s+(I{1,3}|IV)\b", text)
-    out = {"mc": 0, "tf": 0, "sa": 0}
-    names = {"I": "mc", "II": "tf", "III": "sa"}
-    for i in range(1, len(parts) - 1, 2):
-        k = names.get(parts[i].upper())
-        if k:
-            nums = {int(n) for n in re.findall(r"(?m)^\s*Câu\s+(\d+)\s*[.:]", parts[i + 1])}
-            out[k] = max(out[k], len(nums))
+    """Đoán số câu mỗi phần từ đề: {'mc': n, 'tf': n, 'sa': n, 'tl': n} (0 nếu không thấy). tl = phần tự luận."""
+    out = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}
+    cur, nums = None, {}
+    for ln in text.splitlines():
+        p = part_head(ln)
+        if p:
+            cur = PART_NAMES.get(p)
+            continue
+        if cur:
+            m = re.match(r"\s*Câu\s+(\d+)\s*[.:]", ln)
+            if m:
+                nums.setdefault(cur, set()).add(int(m.group(1)))
+    for k, v in nums.items():
+        out[k] = len(v)
     return out
 
 
@@ -798,13 +821,14 @@ def clean_sheet(cfg):
     mc = [x if x in "ABCD" and x else "" for x in mc]
     tf = ["".join("Đ" if b else "S" for b in _tf_bools(x) if b is not None) for x in cfg.get("tf", [])]
     sa = [(x or "").strip()[:60] for x in cfg.get("sa", [])]
-    if len(mc) > 60 or len(tf) > 20 or len(sa) > 40:
+    tl = [(x or "").strip()[:500] for x in cfg.get("tl", [])]         # tự luận: giữ đáp án mẫu/gợi ý chấm (không bắt buộc), chỉ giáo viên xem
+    if len(mc) > 60 or len(tf) > 20 or len(sa) > 40 or len(tl) > TL_MAX:
         raise Denied("Phiếu có quá nhiều câu.")
-    if not (mc or tf or sa):
+    if not (mc or tf or sa or tl):
         raise Denied("Phiếu cần có ít nhất một câu.")
     if any(len(x) > 8 for x in tf):
         raise Denied("Mỗi câu đúng/sai tối đa 8 ý.")
-    return {"mc": mc, "tf": tf, "sa": sa, "n_tf_items": [len(x) or 4 for x in tf], "show_key": bool(cfg.get("show_key", True))}
+    return {"mc": mc, "tf": tf, "sa": sa, "tl": tl, "n_tf_items": [len(x) or 4 for x in tf], "show_key": bool(cfg.get("show_key", True))}
 
 
 def _num(x):
@@ -908,7 +932,7 @@ def get_sheet(auth, aid, force=False):
     if not is_student(auth) or auth["cls"] != code:
         raise Denied("Không có quyền xem phiếu này.")
     return {"mc": ["?"] * len(cfg["mc"]), "tf": ["?" * n for n in cfg.get("n_tf_items", [4] * len(cfg["tf"]))],
-            "sa": ["?"] * len(cfg["sa"])}
+            "sa": ["?"] * len(cfg["sa"]), "tl": ["?"] * len(cfg.get("tl", []))}
 
 
 def sheet_review(auth, aid):
@@ -923,7 +947,7 @@ def sheet_review(auth, aid):
         return None
     if not sheet_results(auth, aid, force=True):
         return None
-    return {"mc": cfg["mc"], "tf": cfg["tf"], "sa": cfg["sa"]}
+    return {"mc": cfg["mc"], "tf": cfg["tf"], "sa": cfg["sa"], "tl": cfg.get("tl", [])}
 
 
 def asg_minutes(aid):
@@ -1001,6 +1025,8 @@ def submit_sheet(auth, aid, ans, now):
     clean = {"mc": [str(x or "")[:1].upper() for x in (ans.get("mc") or [])][:len(cfg["mc"])],
              "tf": [[(None if b is None else bool(b)) for b in row][:8] for row in (ans.get("tf") or [])][:len(cfg["tf"])],
              "sa": [str(x or "").strip()[:60] for x in (ans.get("sa") or [])][:len(cfg["sa"])]}
+    if cfg.get("tl"):
+        clean["tl"] = [str(x or "").strip()[:TL_CHARS] for x in (ans.get("tl") or [])][:len(cfg["tl"])]
     mins, expired = asg_minutes(aid), False
     if mins:
         t0 = get_start(auth, aid)
@@ -1380,9 +1406,9 @@ def _parse_inline(els):
         if e[0] != "p" or not e[1]:
             continue
         t = e[1]
-        mp = re.match(r"(?i)PHẦN\s+(I{1,3})\b", t)
+        mp = part_head(t)
         if mp:
-            part = {"I": "mc", "II": "tf", "III": "sa"}.get(mp.group(1).upper())
+            part = {"I": "mc", "II": "tf", "III": "sa", "IV": "tl"}.get(mp.upper())
             continue
         mq = re.match(r"Câu\s+(\d+)\s*[.:]", t)
         if mq:
@@ -1414,9 +1440,9 @@ def _parse_format(els):
         if e[0] != "p" or not e[1]:
             continue
         t = e[1]
-        mp = re.match(r"(?i)PHẦN\s+(I{1,3})\b", t)
+        mp = part_head(t)
         if mp:
-            part = mp.group(1).upper()
+            part = mp.upper()
             continue
         mq = re.match(r"Câu\s+(\d+)\s*[.:]", t)
         if mq:
@@ -1563,6 +1589,7 @@ def cfg_from_key(key, struct):
         else:
             n = max(d, default=0)
         out[k] = [d.get(i, "") for i in range(1, n + 1)]
+    out["tl"] = [""] * int(struct.get("tl", 0) or 0)                 # tự luận không có đáp án tự chấm, chỉ cần số câu
     return out
 
 

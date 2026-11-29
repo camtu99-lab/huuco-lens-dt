@@ -2451,7 +2451,7 @@ def _split_br(blocks):
         if b.startswith("<p") and re.search(r"<br\s*/?>", b):
             inner = re.sub(r"^<p[^>]*>|</p>$", "", b)
             segs = [x for x in re.split(r"<br\s*/?>", inner) if _plain(x)]
-            if any(re.match(r"(?:Câu\s+\d+|[a-hA-H]\s*[\).]|PHẦN\s+)", _plain(x), re.I) for x in segs):
+            if any(re.match(r"(?:Câu\s+\d+|[a-hA-H]\s*[\).]|PHẦN\s+|(?:I{1,3}|IV)\s*\.\s*(?:Câu\s+trắc|Tự\s*luận))", _plain(x), re.I) for x in segs):
                 out += [f"<p>{x}</p>" for x in segs]
                 continue
         out.append(b)
@@ -2612,7 +2612,7 @@ def tidy_exam(blocks, student=False):
             continue
         flush()
         t = _plain(x)
-        if x.startswith("<p") and (re.match(r"(?i)PHẦN\s+(I{1,3}|[123])\b", t) or re.match(r"^[-–—\s]*HẾT\b", t, re.I)):
+        if x.startswith("<p") and (cr.part_head(t) or re.match(r"^[-–—\s]*HẾT\b", t, re.I)):
             x = re.sub(r"^<p\b[^>]*>", '<p class="sec">', x, 1)
         elif x.startswith("<p>") and re.match(r"Câu\s+\d+\s*[.:]", t):
             x = re.sub(r"^<p>(Câu\s+\d+\s*[.:]?)", r"<p><strong>\1</strong>", x, 1)
@@ -2623,10 +2623,10 @@ def tidy_exam(blocks, student=False):
 
 def exam_plan(blocks, sh):
     """Gắn ô trả lời vào đúng chỗ trong đề. Trả về [[html, [ô...]], ...]; câu của phiếu không gắn được xếp ở cuối (html = _LEFT). None nếu không gắn được câu nào."""
-    names = {"I": "mc", "II": "tf", "III": "sa", "1": "mc", "2": "tf", "3": "sa"}
+    names = cr.PART_NAMES
     plan, section, cur, last, placed_items = [], None, None, None, set()
     placed = set()
-    counter = {"mc": 0, "tf": 0, "sa": 0}
+    counter = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}
 
     def flush():
         nonlocal cur, last, placed_items
@@ -2644,10 +2644,10 @@ def exam_plan(blocks, sh):
 
     for b in _split_br(blocks):
         t = _plain(b)
-        mp = re.match(r"(?i)PHẦN\s+(I{1,3}|[123])\b", t)
+        mp = cr.part_head(t)
         if mp:
             flush()
-            section = names.get(mp.group(1).upper())
+            section = names.get(mp.upper())
             plan.append([b, []])
             continue
         if re.match(r"^[-–—\s]*HẾT\b", t, re.I):
@@ -2659,7 +2659,7 @@ def exam_plan(blocks, sh):
             flush()
             i = counter[section]                       # theo thứ tự trong phần (đề có thể đánh số nối tiếp 19, 20, …)
             counter[section] += 1
-            if i < len(sh[section]):
+            if i < len(sh.get(section, [])):
                 cur = (section, i)
         plan.append([b, []])
         if cur is not None:
@@ -2675,8 +2675,8 @@ def exam_plan(blocks, sh):
     if not placed:
         return None
     miss = []
-    for k in ("mc", "tf", "sa"):
-        for i in range(len(sh[k])):
+    for k in ("mc", "tf", "sa", "tl"):
+        for i in range(len(sh.get(k, []))):
             if (k, i) in placed:
                 continue
             if k == "tf":
@@ -2868,11 +2868,11 @@ def _analyze_key_file(name, data):
 
 def merge_analyses(infos):
     """Gộp kết quả phân tích nhiều file Word (đề + file đáp án nếu có): số câu từng phần và đáp án đọc được."""
-    struct, key = {"mc": 0, "tf": 0, "sa": 0}, {"mc": {}, "tf": {}, "sa": {}}
+    struct, key = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}, {"mc": {}, "tf": {}, "sa": {}}
     for it in infos:
         for k in struct:
-            struct[k] = max(struct[k], it["struct"][k])
-            for n, v in it["key"][k].items():
+            struct[k] = max(struct[k], it["struct"].get(k, 0))
+            for n, v in it["key"].get(k, {}).items():
                 key[k].setdefault(n, v)
     return struct, key
 
@@ -2895,12 +2895,13 @@ def sheet_editor_ui(prefix, detected=None, existing=None):
         if info.get("error"):
             st.error(info["error"])
         else:
-            struct = {k: (len(ex.get(k, [])) or info["struct"][k] or (d.get(k, 0) if not ex else 0)) for k in ("mc", "tf", "sa")}
+            struct = {k: (len(ex.get(k, [])) or info["struct"].get(k, 0) or (d.get(k, 0) if not ex else 0)) for k in ("mc", "tf", "sa", "tl")}
             new = cr.cfg_from_key(info["key"], struct)
             if any(new["mc"] + new["tf"] + new["sa"]):
                 merged = {k: [(new[k][i] if i < len(new[k]) and new[k][i] else (ex.get(k, [])[i] if i < len(ex.get(k, [])) else ""))
                               for i in range(max(len(new[k]), len(ex.get(k, []))))] for k in ("mc", "tf", "sa")}
                 merged["show_key"] = ex.get("show_key", True)
+                merged["tl"] = ex.get("tl") or new.get("tl", [])
                 ex = merged
                 got, tot = key_summary(merged)
                 st.success(tx(f"✅ Đã điền đáp án từ file: phần I {got['mc']}/{tot['mc']}, phần II {got['tf']}/{tot['tf']}, phần III {got['sa']}/{tot['sa']} câu. Kiểm tra lại rồi lưu.",
@@ -2910,10 +2911,13 @@ def sheet_editor_ui(prefix, detected=None, existing=None):
         with st.expander(tx("🔎 Xem app đọc phần đáp án của file này thế nào", "🔎 See how the app read this file's key section")):
             st.code(cr.key_debug(kf.name, kf.getvalue()), language=None)
     prefix = f"{prefix}_{abs(hash(json.dumps(ex, sort_keys=True, ensure_ascii=False))) % 10**8}"
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     n_mc = int(c1.number_input(tx("Phần I: số câu (chọn 1 đáp án)", "Part I: questions (single choice)"), 0, 60, len(ex["mc"]) if ex else d.get("mc") or 18, key=f"{prefix}_nmc"))
     n_tf = int(c2.number_input(tx("Phần II: số câu (đúng/sai)", "Part II: questions (true/false)"), 0, 20, len(ex["tf"]) if ex else d.get("tf") or 4, key=f"{prefix}_ntf"))
     n_sa = int(c3.number_input(tx("Phần III: số câu (trả lời ngắn)", "Part III: questions (short answer)"), 0, 40, len(ex["sa"]) if ex else d.get("sa") or 6, key=f"{prefix}_nsa"))
+    n_tl = int(c4.number_input(tx("Phần IV: số câu tự luận", "Part IV: essay questions"), 0, cr.TL_MAX, len(ex.get("tl", [])) if ex else d.get("tl") or 0, key=f"{prefix}_ntl",
+                               help=tx("Đề có tự luận thì học sinh có ô gõ bài làm ngay dưới câu hỏi. Đề không có tự luận thì để 0, không hiện gì. Tự luận do giáo viên chấm, không tự chấm.",
+                                       "If the test has essay questions, students get a text box right under each one. Leave 0 if there are none. Essays are graded by the teacher.")))
     st.caption(tx("Điền đáp án để hệ thống tự chấm (để trống nếu chưa có thì câu đó không tính điểm). Học sinh không nhìn thấy đáp án.",
                   "Enter the answer key so answers are auto-graded (blank = not graded). Students never see the key."))
     show_key = st.checkbox(tx("Cho học sinh xem đáp án đúng sau khi nộp bài", "Show the correct answers to students after they submit"),
@@ -2937,7 +2941,12 @@ def sheet_editor_ui(prefix, detected=None, existing=None):
         for i in range(n_sa):
             sa.append(cols[i % 3].text_input(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["sa"][i] if i < len(ex.get("sa", [])) else "",
                                              key=f"{prefix}_sa{i}", max_chars=60))
-    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "show_key": show_key}
+    tl = []
+    if n_tl:
+        with st.expander(tx(f"Phần IV: đáp án mẫu / gợi ý chấm cho {n_tl} câu tự luận (không bắt buộc, học sinh không thấy trước khi nộp)", f"Part IV: model answer / grading notes for {n_tl} essay question(s) (optional)")):
+            for i in range(n_tl):
+                tl.append(st.text_area(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["tl"][i] if i < len(ex.get("tl", [])) else "", key=f"{prefix}_tl{i}", max_chars=500, height=90))
+    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key}
 
 
 _EXAM_CSS = """<style>
@@ -3015,6 +3024,12 @@ def _review_ui(a, sh, plan, last, key):
             if key and ok is False and i < len(key["tf"]) and j < len(key["tf"][i]):
                 extra = f" · {tx('đáp án đúng', 'correct')}: **{tx('Đúng', 'True') if key['tf'][i][j] == 'Đ' else tx('Sai', 'False')}**"
             st.markdown(f"{'✅' if ok else '❌' if ok is False else '▫️'} " + tx(f"Câu {i + 1} ý {LET[j]}): bạn chọn **{gs}**", f"Q{i + 1} {LET[j]}): you chose **{gs}**") + extra)
+        elif k == "tl":
+            g = (ans.get("tl") or [])[i] if i < len(ans.get("tl") or []) else ""
+            st.markdown("✍️ " + tx(f"Câu {i + 1} (tự luận, giáo viên chấm): bài làm của bạn", f"Q{i + 1} (essay, graded by your teacher): your answer"))
+            st.text(g or "—")
+            if key and i < len(key.get("tl", [])) and key["tl"][i]:
+                st.caption(tx("Gợi ý của giáo viên: ", "Teacher's note: ") + key["tl"][i])
         else:
             g = (ans.get("sa") or [])[i] if i < len(ans.get("sa") or []) else ""
             ok = det.get("sa", [])[i] if i < len(det.get("sa", [])) else None
@@ -3038,6 +3053,8 @@ def _review_ui(a, sh, plan, last, key):
             slot(("tf", i, j))
     for i in range(len(sh["sa"])):
         slot(("sa", i))
+    for i in range(len(sh.get("tl", []))):
+        slot(("tl", i))
 
 
 def _exam_timer(aid, remaining):
@@ -3076,15 +3093,17 @@ def answer_sheet_ui(a, atts=()):
         wrong = {"mc": [i + 1 for i, v in enumerate(det.get("mc", [])) if v is False],
                  "tf": [i + 1 for i, v in enumerate(det.get("tf", [])) if v and not all(v)],
                  "sa": [i + 1 for i, v in enumerate(det.get("sa", [])) if v is False]}
-        st.success(tx(f"Lần nộp gần nhất ({last['ts']}): **{last['score']:g}/{last['max']:g} điểm** · đã nộp {len(mine)} lần.",
-                      f"Latest attempt ({last['ts']}): **{last['score']:g}/{last['max']:g}** · {len(mine)} attempt(s)."))
+        st.success((tx(f"Lần nộp gần nhất ({last['ts']}): **{last['score']:g}/{last['max']:g} điểm** · đã nộp {len(mine)} lần.",
+                       f"Latest attempt ({last['ts']}): **{last['score']:g}/{last['max']:g}** · {len(mine)} attempt(s).") if last["max"]
+                    else tx(f"Lần nộp gần nhất ({last['ts']}): đã nộp, chờ giáo viên chấm · đã nộp {len(mine)} lần.", f"Latest attempt ({last['ts']}): submitted, waiting for your teacher · {len(mine)} attempt(s)."))
+                   + (tx(" Phần tự luận do giáo viên chấm riêng.", " Essays are graded separately by your teacher.") if sh.get("tl") and last["max"] else ""))
         names = {"mc": tx("Phần I", "Part I"), "tf": tx("Phần II", "Part II"), "sa": tx("Phần III", "Part III")}
         bad = [f"{names[k]}: " + ", ".join(map(str, v)) for k, v in wrong.items() if v]
         if bad:
             st.caption(tx("Câu cần xem lại — ", "Review these — ") + " · ".join(bad))
     n = len(mine)
     aid = a["id"]
-    mc, tf, sa = {}, {}, {}
+    mc, tf, sa, tl = {}, {}, {}, {}
 
     def widget(w):
         k = w[0]
@@ -3094,6 +3113,9 @@ def answer_sheet_ui(a, atts=()):
             v = st.radio(tx(f"✅ Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"✅ Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
                          index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}")
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
+        elif k == "tl":
+            tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
+                                    height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây. Công thức viết thường như H2O, CO2, 1s2 2s2 2p6…", "Type your answer here."))
         else:
             sa[w[1]] = st.text_input(tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
 
@@ -3172,11 +3194,16 @@ def answer_sheet_ui(a, atts=()):
                 for i in range(len(sh["sa"])):
                     with cols[i % 3]:
                         widget(("sa", i))
+            if sh.get("tl"):
+                st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
+                for i in range(len(sh["tl"])):
+                    widget(("tl", i))
         go = st.form_submit_button(tx("📨 Nộp bài", "📨 Submit"), type="primary")
     if go:
         ans = {"mc": [mc.get(i) or "" for i in range(len(sh["mc"]))],
                "tf": [[tf.get((i, j)) for j in range(len(items))] for i, items in enumerate(sh["tf"])],
-               "sa": [sa.get(i, "") for i in range(len(sh["sa"]))]}
+               "sa": [sa.get(i, "") for i in range(len(sh["sa"]))],
+               "tl": [tl.get(i, "") for i in range(len(sh.get("tl", [])))]}
         miss = cr.missing_parts(sh, ans)
         if (miss["mc"] or miss["tf"] or miss["sa"]) and not (mins and t0 and time.time() >= t0 + mins * 60 - 3):
             st.error(tx("⚠️ Em chưa làm đủ các ô nên chưa nộp được. Còn thiếu: ", "⚠️ Some answers are still empty, so it can't be submitted yet. Missing: ")
@@ -3185,7 +3212,9 @@ def answer_sheet_ui(a, atts=()):
         try:
             g = cr.submit_sheet(au, aid, ans, _now().strftime("%Y-%m-%d %H:%M"))
             st.session_state[f"_redo_{aid}"] = False
-            st.session_state["_toast"] = tx(f"Đã nộp: {g['score']:g}/{g['max']:g} điểm.", f"Submitted: {g['score']:g}/{g['max']:g}.")
+            st.session_state["_toast"] = (tx(f"Đã nộp: {g['score']:g}/{g['max']:g} điểm (chưa tính phần tự luận, giáo viên sẽ chấm).", f"Submitted: {g['score']:g}/{g['max']:g} (essay not included, your teacher will grade it).") if g["max"] and sh.get("tl")
+                                          else tx(f"Đã nộp: {g['score']:g}/{g['max']:g} điểm.", f"Submitted: {g['score']:g}/{g['max']:g}.") if g["max"]
+                                          else tx("Đã nộp bài, giáo viên sẽ chấm.", "Submitted, your teacher will grade it."))
             st.rerun()
         except (OSError, cr.Denied) as e:
             st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
@@ -3235,6 +3264,16 @@ def sheet_results_ui(a):
         if qrows:
             st.markdown("**" + tx("Câu hay sai (sắp theo tỉ lệ sai)", "Most missed questions") + "**")
             st.dataframe(sorted(qrows, key=lambda r: -list(r.values())[2])[:12], use_container_width=True, hide_index=True)
+        if sh.get("tl"):
+            st.markdown("**" + tx("✍️ Bài tự luận của học sinh (lần nộp gần nhất, giáo viên chấm)", "✍️ Students' essay answers (latest attempt, graded by you)") + "**")
+            for k, v in sorted(last.items()):
+                tls = (v.get("answers") or {}).get("tl") or []
+                with st.expander(k.rsplit(" [", 1)[0] + (" · " + v["ts"] if v.get("ts") else ""), expanded=False):
+                    for i in range(len(sh["tl"])):
+                        st.markdown(tx(f"**Câu {i + 1}**", f"**Q{i + 1}**"))
+                        st.text((tls[i] if i < len(tls) else "") or tx("(để trống)", "(blank)"))
+                        if sh["tl"][i]:
+                            st.caption(tx("Gợi ý chấm: ", "Grading note: ") + sh["tl"][i])
 
 
 _AUTO_LABEL = {cr.AUTO_NONE: "Học sinh tự bấm xong", cr.AUTO_SHEET: "Nộp phiếu trả lời (tự chấm)", cr.AUTO_FILE: "Nộp tệp (giáo viên chấm)", cr.AUTO_QUIZ: "Làm trắc nghiệm trong app (tự chấm)"}
@@ -7079,7 +7118,7 @@ def teacher_assign_ui():
                              help=tx(f"Tối đa {cr.MAX_ATT} tệp, mỗi tệp {cr.MAX_FILE // 1000} KB (ảnh png/jpg tự nén). Bài giao gồm tệp đề và/hoặc phiếu trả lời.",
                                      f"Up to {cr.MAX_ATT} files, {cr.MAX_FILE // 1000} KB each (png/jpg auto-compressed). An assignment is the exam file and/or the answer sheet."))
     new_acts = ai_activities_block(files)
-    use_sheet = st.checkbox(tx("📝 Cho học sinh làm bài trực tuyến trên đề (trắc nghiệm / đúng-sai / trả lời ngắn, tự chấm)", "📝 Let students take the test online (multiple choice / true-false / short answer, auto-graded)"), value=True, key="ta_sheet_on")
+    use_sheet = st.checkbox(tx("📝 Cho học sinh làm bài trực tuyến trên đề (trắc nghiệm / đúng-sai / trả lời ngắn tự chấm; tự luận có ô gõ bài làm, giáo viên chấm)", "📝 Let students take the test online (multiple choice / true-false / short answer auto-graded; essays get a text box, graded by you)"), value=True, key="ta_sheet_on")
     sheet_cfg, infos = None, {}
     for f in files or []:
         if cr.ext_of(f.name) == "docx":
@@ -8384,6 +8423,18 @@ DARK_CSS += """
 .block-container [data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]){background:rgba(225,170,50,.17)!important;border:1px solid rgba(240,195,90,.55)!important}
 .block-container [data-testid="stAlert"]:has([data-testid="stAlertContentError"]){background:rgba(225,90,90,.17)!important;border:1px solid rgba(240,130,130,.55)!important}
 .block-container [data-testid="stAlert"]:has([data-testid="stAlertContentInfo"]){background:rgba(70,150,200,.17)!important;border:1px solid rgba(120,180,225,.5)!important}
+/* ô nhập: Streamlit mới không còn data-baseweb nên tô lại theo data-testid, để ô có khung rõ trên nền tối */
+.block-container :is([data-testid="stTextInputRootElement"],[data-testid="stNumberInputContainer"],[data-testid="stDateInputField"],[data-testid="stTextAreaRootElement"],[data-testid="stSelectbox"] [role="group"]){background:#15394a!important;border:1px solid rgba(160,210,225,.55)!important;border-radius:.8rem!important;box-shadow:none!important}
+.block-container :is([data-testid="stTextInputRootElement"],[data-testid="stNumberInputContainer"],[data-testid="stTextAreaRootElement"],[data-testid="stSelectbox"] [role="group"]):focus-within,.block-container [data-testid="stDateInputField"]:focus-within{border-color:#5fd0e0!important;box-shadow:0 0 0 2px rgba(95,208,224,.28)!important}
+.block-container :is([data-testid="stTextInputField"],[data-testid="stNumberInputField"],[data-testid="stTextArea"] textarea,[data-testid="stSelectbox"] input){background:transparent!important;color:#f2f9fc!important;-webkit-text-fill-color:#f2f9fc!important;font-size:1rem!important}
+.block-container :is([data-testid="stTextInputField"],[data-testid="stNumberInputField"],[data-testid="stTextArea"] textarea,[data-testid="stSelectbox"] input)::placeholder{color:#93b9c7!important;-webkit-text-fill-color:#93b9c7!important;opacity:1}
+.block-container [data-testid="stDateInputField"] :is(span,input){color:#f2f9fc!important;-webkit-text-fill-color:#f2f9fc!important;font-size:1rem}
+.block-container [data-testid="stDateInputField"][data-disabled="true"],.block-container [data-testid="stNumberInputContainer"]:has(input:disabled){opacity:.6}
+.block-container :is([data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]){background:#235468!important;color:#f2f9fc!important;border:0!important}
+.block-container :is([data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]) svg,.block-container :is([data-testid="stDateInputField"],[data-testid="stSelectbox"]) svg{fill:#d6eaf2!important;color:#d6eaf2!important}
+.block-container [data-testid="stWidgetLabel"] p{font-size:1rem!important}
+.block-container .st-key-panel:not(:has(.st-key-pl)){background:linear-gradient(180deg,#14394b,#102f3f)!important;border:1px solid rgba(150,205,220,.38)!important}
+.block-container [data-testid="stCheckbox"] label *{font-size:1rem}
 .block-container [data-testid="stAlert"] :is(p,span,div,li,strong,b,em,code,a){color:#f0f7fa!important}
 """
 
