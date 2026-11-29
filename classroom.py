@@ -44,6 +44,7 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
+PARSER_VER = 3          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
 TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
 TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]

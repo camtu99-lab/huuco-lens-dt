@@ -2854,16 +2854,24 @@ def upload_ui(aid, kind, key, label, multiple, act=None):
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
-def _analyze_docx(data):
+def _analyze_docx_v(data, ver):
     return cr.analyze_docx(data)
 
 
+def _analyze_docx(data):
+    return _analyze_docx_v(data, cr.PARSER_VER)
+
+
 @st.cache_data(show_spinner=False, max_entries=20)
-def _analyze_key_file(name, data):
+def _analyze_key_file_v(name, data, ver):
     try:
         return cr.analyze_key_file(name, data)
     except cr.Denied as e:
         return {"error": str(e)}
+
+
+def _analyze_key_file(name, data):
+    return _analyze_key_file_v(name, data, cr.PARSER_VER)
 
 
 def merge_analyses(infos):
