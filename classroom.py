@@ -44,7 +44,7 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
-PARSER_VER = 3          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
+PARSER_VER = 4          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
 TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
 TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
@@ -1371,7 +1371,7 @@ def _parse_key_region(region, struct_hint=None):
                     elif all(_TF_COMPACT.fullmatch(c.strip()) for c in nb):
                         tf.update({n: re.sub(r"[^ĐS]", "", y) for n, y in zip(nums, nb)})
                         used = True
-                    elif len(na) >= (2 if part == "sa" else 3) and all(re.fullmatch(r"-?\d[\d.,]*\s*\S{0,6}", c.strip()) for c in nb) and (part == "sa" or not all(re.fullmatch(r"\d{1,2}", c) for c in nb)):
+                    elif len(na) >= (2 if part == "sa" else 3) and all(re.fullmatch(r"-?\d[\d.,]*\s*\S{0,6}", c.strip()) for c in nb) and (part == "sa" or (part is None and (mc or tf)) or not all(re.fullmatch(r"\d{1,2}", c) for c in nb)):
                         sa.update({n: y.strip()[:40] for n, y in zip(nums, nb)})
                         used = True
             if not used:

@@ -7238,7 +7238,7 @@ def teacher_assign_ui():
                     st.warning(tx("Đáp án đang được đánh dấu (gạch chân/màu) trong đề nên học sinh có thể thấy khi tải file. Khi làm bài trực tuyến, app đã ẩn dấu này.", "The key is marked (underline/colour) inside the exam; students could see it in the downloaded file."))
             else:
                 st.info(tx("Chưa tìm thấy đáp án trong file, hãy nhập tay bên dưới (hoặc tải thêm file đáp án .docx).", "No answer key found in the file; enter it below or upload a separate key file (.docx)."))
-        sheet_cfg = sheet_editor_ui("ta_sh", detected=struct, existing=prefill)
+        sheet_cfg = sheet_editor_ui(f"ta_sh{st.session_state.get('_ta_n', 0)}", detected=struct, existing=prefill)
     if st.button(tx("Giao bài", "Assign"), type="primary", key="ta_go"):
         qs = []
         guessed = 0
