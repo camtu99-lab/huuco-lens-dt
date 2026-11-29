@@ -84,3 +84,9 @@ Học sinh luôn thấy **nguyên đề** (Phần I, II, III, từng câu hỏi)
 - **Tài liệu riêng từng hoạt động:** đính kèm tệp cho bài, rồi ở mục "🧩 Hoạt động" chọn tệp thuộc hoạt động nào.
 - **AI cho học sinh:** nút "🤖 AI phân tích lỗi và gợi ý ôn tập" chỉ dùng bài làm thật của em; bài luyện thêm do AI tạo chưa được duyệt nên không tính vào tiến độ hay thành thạo.
 - **Báo cáo Excel (.xlsx):** 3 sheet (ma trận có màu, thành thạo theo chủ đề, lịch sử làm bài). Mức thành thạo được lưu vào bảng riêng mỗi lần học sinh nộp bài. Cần thư viện openpyxl (đã thêm vào requirements.txt).
+
+### Ghi nhớ đăng nhập
+- Trong hộp thoại đăng nhập có ô **"Ghi nhớ đăng nhập trên thiết bị này"** (mặc định bật). Bật thì lần sau mở app trên cùng điện thoại/máy tính và cùng trình duyệt, app tự đăng nhập, không cần nhập lại PIN hay mã giáo viên.
+- Học sinh nhớ 14 ngày, giáo viên nhớ 30 ngày. Quá hạn thì đăng nhập lại một lần.
+- Bấm **Đăng xuất** thì xóa ghi nhớ trên máy đó. Đổi PIN (học sinh) hoặc đổi mã giáo viên thì ghi nhớ cũ tự hết hiệu lực.
+- Không bật ghi nhớ trên máy dùng chung (máy tính phòng học, tiệm net). Trình duyệt ẩn danh hoặc xóa dữ liệu duyệt web sẽ mất ghi nhớ.
