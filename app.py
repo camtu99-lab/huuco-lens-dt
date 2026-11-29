@@ -2899,6 +2899,52 @@ def _key_image_bytes(fid):
     return st.session_state[ck]
 
 
+def _ai_fill_key(name, data, struct, new):
+    """Khi bộ đọc theo mẫu còn thiếu câu so với đề, nhờ AI đọc phần đáp án của file để điền các câu còn trống (chỉ điền chỗ trống, kiểm tra chặt dạng đáp án).
+    Trả về (số câu AI điền, lỗi nếu có)."""
+    need = {k: sum(1 for i in range(struct.get(k, 0)) if i >= len(new[k]) or not new[k][i]) for k in ("mc", "tf", "sa")}
+    if not any(need.values()):
+        return 0, None
+    text = cr.key_debug(name, data, limit=400)
+    if text.startswith("(Không thấy") or len(text.strip()) < 10:
+        return 0, None
+    prompt = ("Dưới đây là phần ĐÁP ÁN của một đề thi Hóa học THPT, chép từ file (các bảng được ghi mỗi hàng một dòng, các ô cách nhau bằng ' | '). "
+              "Hãy trích đúng đáp án có trong văn bản, TUYỆT ĐỐI không tự giải bài và không đoán câu không có đáp án.\n"
+              "- Phần I (trắc nghiệm nhiều lựa chọn): mỗi câu một chữ A, B, C hoặc D.\n"
+              "- Phần II (đúng/sai): mỗi câu có các ý a, b, c, d; viết thành chuỗi Đ/S theo đúng thứ tự a,b,c,d (ví dụ ĐSĐS). "
+              "Chú ý bảng có thể xoay: cột là câu và hàng là ý a,b,c,d, hoặc hàng là câu và cột là ý; phải đọc đúng ý nào thuộc câu nào.\n"
+              "- Phần III (trả lời ngắn): đáp án là số hoặc chữ ngắn, giữ nguyên như trong văn bản.\n"
+              f"Đề có {struct.get('mc', 0)} câu phần I, {struct.get('tf', 0)} câu phần II, {struct.get('sa', 0)} câu phần III.\n"
+              'Chỉ trả về JSON dạng {"mc": {"1": "A"}, "tf": {"1": "ĐSĐS"}, "sa": {"1": "668"}}; phần nào không có thì để {}.\n\nVĂN BẢN:\n' + text[:9000])
+    try:
+        res = ask_ai([prompt], temperature=0, lang_note=False)
+    except Exception as e:                                   # không có khóa AI, hết lượt… thì bỏ qua, vẫn dùng kết quả đọc theo mẫu
+        return 0, str(type(e).__name__)
+    filled = 0
+    for k, rx in (("mc", r"[A-D]"), ("tf", r"[ĐS]{2,8}"), ("sa", r".{1,40}")):
+        got = res.get(k) if isinstance(res, dict) else None
+        if not isinstance(got, dict):
+            continue
+        for qs, v in got.items():
+            try:
+                q = int(str(qs).strip())
+            except ValueError:
+                continue
+            v = str(v).strip()
+            if k == "mc":
+                v = v.upper()
+            if k == "tf":
+                v = re.sub(r"[^ĐS]", "", v.upper().replace("D", "Đ").replace("T", "Đ").replace("F", "S"))
+            if not (1 <= q <= struct.get(k, 0)) or not re.fullmatch(rx, v):
+                continue
+            while len(new[k]) < q:
+                new[k].append("")
+            if not new[k][q - 1]:
+                new[k][q - 1] = v
+                filled += 1
+    return filled, None
+
+
 def _format_chem_keys(keys):
     """Nút 'Định dạng công thức': đổi chữ trong các ô đáp án mẫu sang chỉ số dưới/trên."""
     for k in keys:
@@ -2964,6 +3010,10 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
         else:
             struct = {k: (len(ex.get(k, [])) or info["struct"].get(k, 0) or (d.get(k, 0) if not ex else 0)) for k in ("mc", "tf", "sa", "tl")}
             new = cr.cfg_from_key(info["key"], struct)
+            ai_n, ai_err = _ai_fill_key(kf.name, kf.getvalue(), struct, new)
+            if ai_n:
+                st.info(tx(f"🤖 Bộ đọc theo mẫu còn thiếu câu nên AI đã đọc bổ sung {ai_n} câu. Hãy kiểm tra kỹ các câu này với file gốc trước khi lưu.",
+                           f"🤖 The pattern reader missed some answers, so AI filled {ai_n} more. Please check them against the original file before saving."))
             if any(new["mc"] + new["tf"] + new["sa"] + new["tl"]):
                 merged = {k: [(new[k][i] if i < len(new[k]) and new[k][i] else (ex.get(k, [])[i] if i < len(ex.get(k, [])) else ""))
                               for i in range(max(len(new[k]), len(ex.get(k, []))))] for k in ("mc", "tf", "sa")}
