@@ -2876,7 +2876,7 @@ def _analyze_key_file(name, data):
 
 def merge_analyses(infos):
     """Gộp kết quả phân tích nhiều file Word (đề + file đáp án nếu có): số câu từng phần và đáp án đọc được."""
-    struct, key = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}, {"mc": {}, "tf": {}, "sa": {}}
+    struct, key = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}, {"mc": {}, "tf": {}, "sa": {}, "tl": {}}
     for it in infos:
         for k in struct:
             struct[k] = max(struct[k], it["struct"].get(k, 0))
@@ -2949,11 +2949,13 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
         else:
             struct = {k: (len(ex.get(k, [])) or info["struct"].get(k, 0) or (d.get(k, 0) if not ex else 0)) for k in ("mc", "tf", "sa", "tl")}
             new = cr.cfg_from_key(info["key"], struct)
-            if any(new["mc"] + new["tf"] + new["sa"]):
+            if any(new["mc"] + new["tf"] + new["sa"] + new["tl"]):
                 merged = {k: [(new[k][i] if i < len(new[k]) and new[k][i] else (ex.get(k, [])[i] if i < len(ex.get(k, [])) else ""))
                               for i in range(max(len(new[k]), len(ex.get(k, []))))] for k in ("mc", "tf", "sa")}
                 merged["show_key"] = ex.get("show_key", True)
-                merged["tl"] = ex.get("tl") or new.get("tl", [])
+                old_tl = ex.get("tl", [])
+                merged["tl"] = [(new["tl"][i] if i < len(new["tl"]) and new["tl"][i] else (old_tl[i] if i < len(old_tl) else ""))
+                                for i in range(max(len(new["tl"]), len(old_tl)))]
                 ex = merged
                 got, tot = key_summary(merged)
                 st.success(tx(f"✅ Đã điền đáp án từ file: phần I {got['mc']}/{tot['mc']}, phần II {got['tf']}/{tot['tf']}, phần III {got['sa']}/{tot['sa']} câu. Kiểm tra lại rồi lưu.",
@@ -2997,7 +2999,7 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
     if n_tl:
         with st.expander(tx(f"Phần IV: đáp án mẫu / gợi ý chấm cho {n_tl} câu tự luận (không bắt buộc, học sinh không thấy trước khi nộp)", f"Part IV: model answer / grading notes for {n_tl} essay question(s) (optional)")):
             for i in range(n_tl):
-                tl.append(st.text_area(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["tl"][i] if i < len(ex.get("tl", [])) else "", key=f"{prefix}_tl{i}", max_chars=500, height=90))
+                tl.append(st.text_area(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["tl"][i] if i < len(ex.get("tl", [])) else "", key=f"{prefix}_tl{i}", max_chars=cr.TL_KEY_CHARS, height=150))
                 tl_imgs[i] = _essay_key_images_ui(aid, i, f"{prefix}_tli{i}")
     return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key, "_tl_imgs": tl_imgs}
 

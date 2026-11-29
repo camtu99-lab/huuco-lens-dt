@@ -44,7 +44,7 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
-PARSER_VER = 4          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
+PARSER_VER = 5          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
 TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
 TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
@@ -836,7 +836,7 @@ def clean_sheet(cfg):
     mc = [x if x in "ABCD" and x else "" for x in mc]
     tf = ["".join("Đ" if b else "S" for b in _tf_bools(x) if b is not None) for x in cfg.get("tf", [])]
     sa = [(x or "").strip()[:60] for x in cfg.get("sa", [])]
-    tl = [(x or "").strip()[:500] for x in cfg.get("tl", [])]         # tự luận: giữ đáp án mẫu/gợi ý chấm (không bắt buộc), chỉ giáo viên xem
+    tl = [(x or "").strip()[:TL_KEY_CHARS] for x in cfg.get("tl", [])]         # tự luận: giữ đáp án mẫu/gợi ý chấm (không bắt buộc), chỉ giáo viên xem
     if len(mc) > 60 or len(tf) > 20 or len(sa) > 40 or len(tl) > TL_MAX:
         raise Denied("Phiếu có quá nhiều câu.")
     if not (mc or tf or sa or tl):
@@ -1504,11 +1504,64 @@ def _parse_format(els):
     return mc
 
 
+TL_KEY_CHARS = 1500        # độ dài tối đa đáp án mẫu / gợi ý chấm mỗi câu tự luận
+
+
+def _clean_cell(t):
+    return re.sub(r"[\u200b\u200c\u200d\ufeff]", "", t or "").strip()
+
+
+def extract_essay_key(region):
+    """Đáp án mẫu / hướng dẫn chấm tự luận trong phần đáp án: {số câu: chữ}. Đọc bảng (cột 'Hướng dẫn chấm' hoặc 'Đáp án', gộp các ý 2.1, 2.2…) hoặc các dòng 'Câu N: …' sau tiêu đề Tự luận."""
+    out, inside, cur = {}, False, None
+    def add(n, txt):
+        txt = re.sub(r"\s+", " ", _clean_cell(txt))
+        if txt:
+            out[n] = (out.get(n, "") + (" " if out.get(n) else "") + txt)
+    for e in region:
+        if e[0] == "p":
+            t = e[1]
+            ph = part_head(t) if t else None
+            if ph:
+                inside = PART_NAMES.get(ph.upper()) == "tl"
+                cur = None
+                continue
+            if not inside or not t:
+                continue
+            m = re.match(r"(?i)^Câu\s*(\d{1,2})\s*[.:)\-–]?\s*(.*)$", t)
+            if m:
+                cur = int(m.group(1))
+                add(cur, m.group(2))
+            elif cur is not None:
+                add(cur, t)
+        elif e[0] == "t" and inside:
+            rows = [[_clean_cell(c) for c in r] for r in e[1] if any(_clean_cell(c) for c in r)]
+            col = None
+            for r in rows[:2]:
+                for j, c in enumerate(r):
+                    if re.search(r"(?i)hướng\s*dẫn|đáp\s*án|lời\s*giải", c):
+                        col = j
+                        break
+                if col is not None:
+                    break
+            for r in rows:
+                m = re.match(r"^(?:Câu\s*)?(\d{1,2})(?:\.(\d+))?\s*(?:\(.*)?$", r[0].strip(), re.I) if r else None
+                if not m:
+                    continue
+                j = col if col is not None else (2 if len(r) >= 4 else len(r) - 1)
+                if j >= len(r) or j == 0:
+                    continue
+                txt = r[j]
+                if txt:
+                    add(int(m.group(1)), (f"[{m.group(1)}.{m.group(2)}] " if m.group(2) else "") + txt)
+    return {n: v[:TL_KEY_CHARS] for n, v in out.items()}
+
+
 def extract_key_els(els):
     """Tìm đáp án trong danh sách phần tử (Word hoặc văn bản từ PDF)."""
     km = _key_marker(els)
     has_q = any(e[0] == "p" and re.match(r"Câu\s+\d+\s*[.:]", e[1]) for e in els)
-    res = {"mc": {}, "tf": {}, "sa": {}, "marker": km, "src": []}
+    res = {"mc": {}, "tf": {}, "sa": {}, "tl": {}, "marker": km, "src": []}
     layers = []
     if km is not None:
         layers.append(("bảng/danh sách đáp án cuối đề", _parse_key_region(els[km + 1:])))
@@ -1516,6 +1569,9 @@ def extract_key_els(els):
         layers.append(("file đáp án", _parse_key_region(els)))
     layers.append(("dòng đáp án dưới từng câu", _parse_inline(els[:km] if km is not None else els)))
     layers.append(("đáp án đánh dấu trong đề", (_parse_format(els[:km] if km is not None else els), {}, {})))
+    res["tl"] = extract_essay_key(els[km + 1:] if km is not None else els) if (km is not None or not has_q) else {}
+    if res["tl"]:
+        res["src"].append("đáp án tự luận")
     for name, (mc, tf, sa) in layers:
         got = False
         for k, d in (("mc", mc), ("tf", tf), ("sa", sa)):
@@ -1601,7 +1657,7 @@ def analyze_key_file(name, data):
                 r["src"].append("danh sách đáp án trong PDF")
     st_ = detect_structure(text)
     st_["tl"] = max(st_["tl"], essay_count(els))
-    return {"struct": st_, "key": {k: r[k] for k in ("mc", "tf", "sa")}, "src": r["src"]}
+    return {"struct": st_, "key": {k: r[k] for k in ("mc", "tf", "sa", "tl")}, "src": r["src"]}
 
 
 def key_only(data):
@@ -1651,7 +1707,9 @@ def cfg_from_key(key, struct):
         else:
             n = max(d, default=0)
         out[k] = [d.get(i, "") for i in range(1, n + 1)]
-    out["tl"] = [""] * int(struct.get("tl", 0) or 0)                 # tự luận không có đáp án tự chấm, chỉ cần số câu
+    tlk = key.get("tl", {}) or {}
+    ntl = int(struct.get("tl", 0) or 0) or max(tlk, default=0)
+    out["tl"] = [tlk.get(i, "") for i in range(1, ntl + 1)]         # tự luận không tự chấm: chỉ là đáp án mẫu/gợi ý chấm để giáo viên xem
     return out
 
 
@@ -1689,7 +1747,7 @@ def analyze_docx(data):
     key = extract_key(data)
     st_ = detect_structure(docx_text(data))
     st_["tl"] = max(st_["tl"], essay_count(docx_elements(data)[0]))
-    return {"struct": st_, "key": {k: key[k] for k in ("mc", "tf", "sa")}, "src": key["src"],
+    return {"struct": st_, "key": {k: key[k] for k in ("mc", "tf", "sa", "tl")}, "src": key["src"],
             "key_only": key_only(data), "has_marker": key["marker"] is not None,
             "stripped": strip_key_docx(data) if key["marker"] is not None else None}
 
