@@ -2694,7 +2694,8 @@ document.getElementById("f").src=URL.createObjectURL(new Blob([u],{{type:"applic
 
 def file_rows_ui(files, prefix, can_delete=False, show_student=False, compact=False):
     """Danh sách tệp: Xem ngay / Tải về (chỉ đọc dữ liệu khi bấm để đỡ chậm) / Xóa nếu được phép."""
-    for m in files:
+    for idx, m in enumerate(files, 1):
+        num = f"{idx}. " if compact and len(files) > 1 else ""
         if compact:      # một đề duy nhất: không cần dòng tên tệp, chỉ nút Xem/Ẩn và Lưu về máy
             cv, c2, c3 = st.columns([1.2, 1.7, 1.0], vertical_alignment="center")
         else:
@@ -2712,7 +2713,7 @@ def file_rows_ui(files, prefix, can_delete=False, show_student=False, compact=Fa
                 return False
 
         opened = st.session_state.get(pk, False)
-        if cv.button(tx("🙈 Ẩn", "🙈 Hide") if opened else tx("👁️ Xem", "👁️ View"), key=f"{prefix}_pv_{m['id']}"):
+        if cv.button(num + (tx("🙈 Ẩn", "🙈 Hide") if opened else tx("👁️ Xem", "👁️ View")), key=f"{prefix}_pv_{m['id']}"):
             if opened:
                 st.session_state[pk] = False
                 st.rerun()
@@ -2720,8 +2721,8 @@ def file_rows_ui(files, prefix, can_delete=False, show_student=False, compact=Fa
                 st.session_state[pk] = True
                 st.rerun()
         if ck in st.session_state:
-            c2.download_button(tx("⬇️ Lưu về máy", "⬇️ Save"), st.session_state[ck], file_name=m["name"], mime=m["mime"], key=f"{prefix}_sv_{m['id']}")
-        elif c2.button(tx("⬇️ Tải về", "⬇️ Download"), key=f"{prefix}_dl_{m['id']}") and _load():
+            c2.download_button(num + tx("⬇️ Lưu về máy", "⬇️ Save"), st.session_state[ck], file_name=m["name"], mime=m["mime"], key=f"{prefix}_sv_{m['id']}")
+        elif c2.button(num + tx("⬇️ Tải về", "⬇️ Download"), key=f"{prefix}_dl_{m['id']}") and _load():
             st.rerun()
         if can_delete and c3.button(tx("Xóa", "Delete"), key=f"{prefix}_rm_{m['id']}"):
             try:
@@ -3573,13 +3574,13 @@ def student_files_ui(a):
         rest = [m for m in atts if m["id"] not in linked]          # tệp chưa gắn hoạt động nào: thu gọn, không chiếm chỗ
         if rest:
             with st.expander(tx("📎 Tài liệu chung của bài", "📎 Shared files"), expanded=False):
-                file_rows_ui(rest, f"sa_{a['id']}")
+                file_rows_ui(rest, f"sa_{a['id']}", compact=True)
         if any(x["auto"] == cr.AUTO_SHEET for x in acts):          # chỉ hiện phiếu khi có hoạt động làm phiếu
             answer_sheet_ui(a, atts)
         return
     if atts:
         st.markdown("#### " + (tx("📝 Làm bài kiểm tra", "📝 Take the test") if a.get("cat") == cr.TEST else tx("📝 Làm bài luyện tập", "📝 Practice task")))
-        file_rows_ui(atts, f"sa_{a['id']}", compact=len(atts) == 1)
+        file_rows_ui(atts, f"sa_{a['id']}", compact=True)
     answer_sheet_ui(a, atts)
     with st.expander(tx("📤 Nộp tệp bài làm", "📤 Submit a file"), expanded=bool(mine)):
         if mine:
