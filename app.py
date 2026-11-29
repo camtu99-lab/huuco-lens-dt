@@ -2692,12 +2692,15 @@ document.getElementById("f").src=URL.createObjectURL(new Blob([u],{{type:"applic
         st.info(tx("Loại tệp này không xem trước được trên web, hãy bấm Tải về.", "This file type can't be previewed here, please download it."))
 
 
-def file_rows_ui(files, prefix, can_delete=False, show_student=False):
+def file_rows_ui(files, prefix, can_delete=False, show_student=False, compact=False):
     """Danh sách tệp: Xem ngay / Tải về (chỉ đọc dữ liệu khi bấm để đỡ chậm) / Xóa nếu được phép."""
     for m in files:
-        c1, cv, c2, c3 = st.columns([4.5, 1.2, 1.7, 1.0], vertical_alignment="center")
-        who = f" · {html.escape(m['student'].rsplit(' [', 1)[0])}" if show_student and m["student"] else ""
-        c1.markdown(f"📎 **{html.escape(m['name'])}** · {_fmt_size(m['size'])}{who} · {m['ts']}", unsafe_allow_html=True)
+        if compact:      # một đề duy nhất: không cần dòng tên tệp, chỉ nút Xem/Ẩn và Lưu về máy
+            cv, c2, c3 = st.columns([1.2, 1.7, 1.0], vertical_alignment="center")
+        else:
+            c1, cv, c2, c3 = st.columns([4.5, 1.2, 1.7, 1.0], vertical_alignment="center")
+            who = f" · {html.escape(m['student'].rsplit(' [', 1)[0])}" if show_student and m["student"] else ""
+            c1.markdown(f"📎 **{html.escape(m['name'])}** · {_fmt_size(m['size'])}{who} · {m['ts']}", unsafe_allow_html=True)
         ck, pk = f"_dl_{m['id']}", f"_pv_{m['id']}"
 
         def _load():
@@ -3031,7 +3034,6 @@ def answer_sheet_ui(a, atts=()):
         return
     if not sh:
         return
-    st.markdown("#### " + tx("📝 Làm bài trực tiếp", "📝 Take the test"))
     if mine:
         last = mine[-1]
         det = last["detail"]
@@ -3576,8 +3578,8 @@ def student_files_ui(a):
             answer_sheet_ui(a, atts)
         return
     if atts:
-        st.markdown("#### " + tx("📎 Tài liệu của giáo viên", "📎 Teacher's files"))
-        file_rows_ui(atts, f"sa_{a['id']}")
+        st.markdown("#### " + (tx("📝 Làm bài kiểm tra", "📝 Take the test") if a.get("cat") == cr.TEST else tx("📝 Làm bài luyện tập", "📝 Practice task")))
+        file_rows_ui(atts, f"sa_{a['id']}", compact=len(atts) == 1)
     answer_sheet_ui(a, atts)
     with st.expander(tx("📤 Nộp tệp bài làm", "📤 Submit a file"), expanded=bool(mine)):
         if mine:
