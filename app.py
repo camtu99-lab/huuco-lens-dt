@@ -2717,7 +2717,7 @@ def _pdf_pages_jpeg(data, scale=1.35, max_pages=40):
         return []
 
 
-def preview_ui(m, data):
+def preview_ui(m, data, flat=False):
     """Xem nội dung tệp ngay trên trang: ảnh, PDF, văn bản, Word. Excel/PowerPoint thì tải về."""
     ext = cr.ext_of(m["name"])
     if ext in ("png", "jpg", "jpeg", "gif"):
@@ -2725,9 +2725,13 @@ def preview_ui(m, data):
     elif ext == "pdf":
         pages = _pdf_pages_jpeg(data)
         if pages:                                           # vẽ từng trang thành ảnh: không bị Chrome chặn khung PDF
-            with st.container(height=720):
+            if flat:
                 for pg in pages:
                     st.image(pg, use_container_width=True)
+            else:
+                with st.container(height=720):
+                    for pg in pages:
+                        st.image(pg, use_container_width=True)
             return
         import base64 as _b64
         b = _b64.b64encode(data).decode("ascii")
@@ -3260,9 +3264,9 @@ def _review_ui(a, sh, plan, last, key):
         slot(("tl", i))
 
 
-def _exam_timer(aid, remaining):
+def _exam_timer(aid, remaining, top="3.2rem"):
     """Đồng hồ đếm ngược dính ở đầu trang; hết giờ tự bấm nút Nộp bài (làm bằng JavaScript trong khung nhúng)."""
-    st.markdown(f'<style>.st-key-examtimer_{aid}{{position:sticky;top:3.2rem;z-index:99;background:rgba(255,255,255,.95);padding:4px 0;border-radius:10px}}</style>',
+    st.markdown(f'<style>.st-key-examtimer_{aid}{{position:sticky;top:{top};z-index:99;background:rgba(255,255,255,.95);padding:4px 0;border-radius:10px}}</style>',
                 unsafe_allow_html=True)
     _l1, _l2 = json.dumps(tx("Còn lại", "Time left")), json.dumps(tx("Hết giờ, đang nộp bài…", "Time is up, submitting…"))
     with st.container(key=f"examtimer_{aid}"):
@@ -3293,7 +3297,22 @@ def essay_upload_ui(aid):
     upload_ui(aid, cr.SUBF, f"esu_{aid}", tx("Chọn ảnh hoặc tệp bài tự luận (ảnh, PDF, Word…)", "Choose your essay photo or file (photo, PDF, Word…)"), True)
 
 
-def answer_sheet_ui(a, atts=()):
+def _exam_viewer(au, atts):
+    """Đề (PDF/ảnh/Word) hiện trong khung bên trái; dữ liệu giữ trong phiên để không đọc lại."""
+    for m in atts:
+        ck = f"_dl_{m['id']}"
+        if ck not in st.session_state:
+            try:
+                st.session_state[ck] = cr.read_file(au, m["id"])[1]
+            except (OSError, cr.Denied) as e:
+                st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+                continue
+        if len(atts) > 1:
+            st.caption("📎 " + m["name"])
+        preview_ui(m, st.session_state[ck], flat=True)
+
+
+def answer_sheet_ui(a, atts=(), side=None):
     """Học sinh làm bài: các ô chọn A–D, Đúng/Sai, nhập đáp án nằm ngay trong đề (nếu ghép được), không thì dùng phiếu rời. Chấm tự động."""
     au = cur_auth()
     try:
@@ -3326,16 +3345,16 @@ def answer_sheet_ui(a, atts=()):
     def widget(w):
         k = w[0]
         if k == "mc":
-            mc[w[1]] = st.radio(tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}")
+            mc[w[1]] = st.radio(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}")
         elif k == "tf":
-            v = st.radio(tx(f"✅ Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"✅ Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
+            v = st.radio(tx(f"Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"Q{w[1] + 1} {'abcdefgh'[w[2]]})") if side is not None else tx(f"✅ Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"✅ Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
                          index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}")
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
         elif k == "tl":
             tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
                                     height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây, hoặc tải ảnh/tệp bài làm ở mục \"Nộp bài tự luận bằng ảnh / tệp\" bên dưới đề.", "Type your answer here, or upload a photo/file in the essay upload section below the test."))
         else:
-            sa[w[1]] = st.text_input(tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
+            sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
 
     blocks = _exam_blocks(au, atts)
     plan = exam_plan(blocks, sh) if blocks else None
@@ -3359,6 +3378,9 @@ def answer_sheet_ui(a, atts=()):
         if t0 is None:
             st.info(tx(f"⏱️ Bài này giới hạn **{mins} phút**. Đồng hồ bắt đầu chạy khi em bấm nút bên dưới; hết giờ bài sẽ tự nộp.",
                        f"⏱️ This one is limited to **{mins} minutes**. The clock starts when you press the button; it submits itself at the end."))
+            if side is not None:
+                with side:
+                    st.info(tx("🔒 Đề sẽ hiện ở đây khi em bấm **Bắt đầu làm bài** (khung bên phải).", "🔒 The exam appears here once you press **Start** (right panel)."))
             if st.button(tx("▶️ Bắt đầu làm bài", "▶️ Start"), key=f"begin_{aid}", type="primary"):
                 try:
                     cr.begin_attempt(au, aid, time.time())
@@ -3377,7 +3399,10 @@ def answer_sheet_ui(a, atts=()):
                     st.error(hs.last_error)
             return
         expired = left <= 3
-        _exam_timer(aid, left)
+        _exam_timer(aid, left, top="0" if side is not None else "3.2rem")
+    if side is not None:                                     # đề nằm khung trái, cuộn riêng
+        with side:
+            _exam_viewer(au, atts)
     with st.form(f"sheet_{aid}_{n}"):
         if plan:
             st.markdown(_EXAM_CSS, unsafe_allow_html=True)
@@ -3396,23 +3421,23 @@ def answer_sheet_ui(a, atts=()):
                 st.caption(tx("Chọn đáp án ở phiếu dưới đây.", "Answer on the sheet below."))
             if sh["mc"]:
                 st.markdown("**" + tx("Phần I. Chọn 1 đáp án", "Part I. Pick one answer") + "**")
-                cols = st.columns(3)
+                cols = st.columns(2 if side is not None else 3)
                 for i in range(len(sh["mc"])):
-                    with cols[i % 3]:
+                    with cols[i % len(cols)]:
                         widget(("mc", i))
             if sh["tf"]:
                 st.markdown("**" + tx("Phần II. Đúng / Sai từng ý", "Part II. True / False per statement") + "**")
                 for i, items in enumerate(sh["tf"]):
                     st.markdown(tx(f"Câu {i + 1}", f"Q{i + 1}"))
-                    cols = st.columns(len(items))
+                    cols = st.columns(2 if side is not None else len(items))
                     for j in range(len(items)):
-                        with cols[j]:
+                        with cols[j % len(cols)]:
                             widget(("tf", i, j))
             if sh["sa"]:
                 st.markdown("**" + tx("Phần III. Trả lời ngắn", "Part III. Short answer") + "**")
-                cols = st.columns(3)
+                cols = st.columns(2 if side is not None else 3)
                 for i in range(len(sh["sa"])):
-                    with cols[i % 3]:
+                    with cols[i % len(cols)]:
                         widget(("sa", i))
             if sh.get("tl"):
                 st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
@@ -3900,10 +3925,28 @@ def student_files_ui(a):
         if any(x["auto"] == cr.AUTO_SHEET for x in acts):          # chỉ hiện phiếu khi có hoạt động làm phiếu
             answer_sheet_ui(a, atts)
         return
+    split = False
     if atts:
         st.markdown("#### " + (tx("📝 Làm bài kiểm tra", "📝 Take the test") if a.get("cat") == cr.TEST else tx("📝 Làm bài luyện tập", "📝 Practice task")))
-        file_rows_ui(atts, f"sa_{a['id']}", compact=True)
-    answer_sheet_ui(a, atts)
+        try:        # đề PDF/ảnh + phiếu trả lời, chưa nộp (hoặc đang làm lại): chia đôi màn hình giống Azota
+            _sh = cr.get_sheet(au, a["id"])
+            _done = bool(_sh) and bool(cr.sheet_results(au, a["id"])) and not st.session_state.get(f"_redo_{a['id']}")
+            split = bool(_sh) and not _done and any(cr.ext_of(m["name"]) in ("pdf", "png", "jpg", "jpeg") for m in atts) and not _exam_blocks(au, atts)
+        except (OSError, cr.Denied):
+            split = False
+        if not split:
+            file_rows_ui(atts, f"sa_{a['id']}", compact=True)
+    if split:
+        c_exam, c_sheet = st.columns([3, 2])
+        with c_exam:
+            st.caption(tx("📄 ĐỀ BÀI (cuộn trong khung)", "📄 EXAM (scroll inside the frame)"))
+            left = st.container(height=780)
+        with c_sheet:
+            st.caption(tx("✍️ PHIẾU TRẢ LỜI", "✍️ ANSWER SHEET"))
+            with st.container(height=780):
+                answer_sheet_ui(a, atts, side=left)
+    else:
+        answer_sheet_ui(a, atts)
     with st.expander(tx("📤 Nộp tệp bài làm", "📤 Submit a file"), expanded=bool(mine)):
         if mine:
             file_rows_ui(mine, f"sm_{a['id']}", can_delete=True)
