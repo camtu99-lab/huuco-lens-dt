@@ -2887,6 +2887,34 @@ def _analyze_docx(data):
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
+def _analyze_pdf_exam_v(data, ver):
+    """PDF đề: có chữ thì tự tìm trang đáp án; PDF ảnh quét thì nhờ AI chỉ ra trang đáp án (chỉ cắt khi AI chỉ ra rõ một trang từ trang 2 trở đi)."""
+    try:
+        info = cr.analyze_pdf_exam(data)
+    except cr.Denied as e:
+        return {"error": str(e)}
+    if info.get("scanned") and info.get("pages", 0) >= 2:
+        prompt = ("File PDF này là một đề thi, có thể kèm phần ĐÁP ÁN / HƯỚNG DẪN CHẤM / LỜI GIẢI ở các trang cuối. "
+                  "Cho biết số trang (đếm từ 1) của trang ĐẦU TIÊN mà cả trang chỉ toàn đáp án hoặc lời giải, không còn câu hỏi của đề. "
+                  "Nếu không có trang đáp án riêng (kể cả đáp án viết tay ngay trên đề) thì trả về 0. Không đoán. "
+                  'Chỉ trả về JSON: {"trang_dap_an": 0}')
+        try:
+            res = ask_ai([types.Part.from_bytes(data=data, mime_type="application/pdf"), prompt], temperature=0, lang_note=False)
+            n = int(res.get("trang_dap_an", 0)) if isinstance(res, dict) else 0
+        except Exception:
+            n = 0
+        if 2 <= n <= info["pages"]:
+            out = cr.strip_pdf_from(data, n - 1)
+            if out:
+                info.update({"has_marker": True, "stripped": out, "kept_pages": n - 1})
+    return info
+
+
+def _analyze_pdf_exam(data):
+    return _analyze_pdf_exam_v(data, cr.PARSER_VER)
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
 def _analyze_key_file_v(name, data, ver):
     try:
         return cr.analyze_key_file(name, data)
@@ -7345,6 +7373,18 @@ def teacher_assign_ui():
     for f in files or []:
         if cr.ext_of(f.name) == "docx":
             infos[f.name] = _analyze_docx(f.getvalue())
+        elif cr.ext_of(f.name) == "pdf":
+            _pi = _analyze_pdf_exam(f.getvalue())
+            if not _pi.get("error"):
+                infos[f.name] = _pi
+    for _fn, _it in infos.items():
+        if _it.get("stripped"):
+            st.success(tx(f"✂️ {_fn}: app nhận diện file có cả đề lẫn đáp án, đã bỏ phần đáp án" + (f" (học sinh chỉ thấy {_it['kept_pages']}/{_it['pages']} trang đầu)" if _it.get("kept_pages") else "") + " khỏi bản gửi học sinh.",
+                          f"✂️ {_fn}: exam and key detected in one file; the key section is removed from the student copy."))
+        elif _it.get("key_only"):
+            st.info(tx(f"📄 {_fn}: chỉ có đáp án, sẽ không gửi cho học sinh khi làm bài trực tuyến.", f"📄 {_fn}: answer key only; not shared with students in online mode."))
+        elif _it.get("scanned"):
+            st.caption(tx(f"{_fn}: PDF ảnh quét. Nếu có đáp án nằm trên đề hoặc lẫn trong file, em không tự bỏ được hết, hãy dùng đề sạch.", f"{_fn}: scanned PDF; any key inside can't be reliably removed."))
     if use_sheet:
         struct, key = merge_analyses(infos.values())
         prefill = cr.cfg_from_key(key, struct) if any(key.values()) or any(struct.values()) else None
@@ -7396,8 +7436,8 @@ def teacher_assign_ui():
                     for f in files or []:
                         info = infos.get(f.name)
                         data = f.getvalue()
-                        if use_sheet and info:
-                            if info["key_only"]:
+                        if info:
+                            if use_sheet and info["key_only"]:
                                 continue
                             if info["stripped"]:
                                 data = info["stripped"]

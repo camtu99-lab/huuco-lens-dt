@@ -1695,9 +1695,10 @@ def analyze_key_file(name, data):
         raise Denied("Chỉ đọc file .docx, .pdf hoặc .txt.")
     els = text_elements(text)
     r = extract_key_els(els)
-    if not r["mc"]:                                            # PDF làm phẳng bảng: mỗi ô một dòng
+    km = _key_marker(els)
+    has_q = any(e[0] == "p" and re.match(r"Câu\s+\d+\s*[.:]", e[1]) for e in els)
+    if not r["mc"] and (km is not None or not has_q):         # PDF làm phẳng bảng: mỗi ô một dòng (đề không có phần đáp án thì không đoán, kẻo lấy nhầm "A. 3  B. 6" làm đáp án)
         flat = " ".join(e[1] for e in els) + " "
-        km = _key_marker(els)
         if km is not None:
             flat = " ".join(e[1] for e in els[km + 1:]) + " "
         m = re.search(r"Câu\s+((?:\d{1,2}\s+){3,})Đáp\s*án\s+((?:[A-D]\s+){3,})", flat)
@@ -1745,6 +1746,64 @@ def strip_key_docx(data):
         for it in zin.infolist():
             zo.writestr(it, new.encode("utf-8") if it.filename == "word/document.xml" else zin.read(it.filename))
     return out.getvalue()
+
+
+def pdf_page_texts(data):
+    """Chữ của từng trang PDF (PDF ảnh quét cho chuỗi rỗng). Cần pypdf."""
+    from io import BytesIO
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        raise Denied("Máy chủ chưa cài pypdf nên chưa đọc được PDF (thêm pypdf vào requirements.txt).")
+    try:
+        return [(pg.extract_text() or "") for pg in PdfReader(BytesIO(data)).pages]
+    except Exception:
+        raise Denied("Không đọc được file PDF này.")
+
+
+def strip_pdf_from(data, first_key_page):
+    """Bản PDF dành cho học sinh: giữ các trang trước trang đáp án (first_key_page tính từ 0). None nếu không cắt được."""
+    from io import BytesIO
+    from pypdf import PdfReader, PdfWriter
+    try:
+        r = PdfReader(BytesIO(data))
+        if not 0 < first_key_page < len(r.pages):
+            return None
+        w = PdfWriter()
+        for i in range(first_key_page):
+            w.add_page(r.pages[i])
+        out = BytesIO()
+        w.write(out)
+        return out.getvalue()
+    except Exception:
+        return None
+
+
+def analyze_pdf_exam(data):
+    """Phân tích PDF đề (có lớp chữ): số câu, đáp án đọc được, và nếu file gồm cả đề lẫn đáp án thì cắt phần đáp án ra khỏi bản học sinh.
+    Trả về cùng dạng với analyze_docx, thêm 'scanned' (PDF ảnh quét, không có chữ), 'pages', 'kept_pages'."""
+    texts = pdf_page_texts(data)
+    base = analyze_key_file("de.pdf", data)
+    info = {**base, "key_only": False, "has_marker": False, "stripped": None,
+            "scanned": not "".join(texts).strip(), "pages": len(texts), "kept_pages": 0}
+    if info["scanned"]:
+        return info
+    q_seen = 0
+    for i, t in enumerate(texts):
+        lines = [x.strip() for x in t.splitlines() if x.strip()]
+        for k, ln in enumerate(lines):
+            if re.match(r"Câu\s+\d+\s*[.:]", ln):
+                q_seen += 1
+            if KEY_MARK.match(ln) and len(ln) <= 100 and not re.search(r"[:：]\s*(?:[A-D]\b|[-\d])", ln):
+                if q_seen == 0:                                   # chưa có câu hỏi nào trước tiêu đề đáp án: file chỉ có đáp án
+                    info["key_only"] = i == 0
+                    return info
+                info["has_marker"] = True
+                if k <= 2 and i > 0:                              # tiêu đề đáp án ở đầu trang: cắt nguyên từ trang này
+                    info["stripped"] = strip_pdf_from(data, i)
+                    info["kept_pages"] = i if info["stripped"] else 0
+                return info                                       # tiêu đề giữa trang: không cắt được nửa trang, báo giáo viên
+    return info
 
 
 def cfg_from_key(key, struct):
