@@ -44,12 +44,13 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
-PARSER_VER = 7          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
+PARSER_VER = 8          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
 TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
 TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
 DATA_H = ["id_tep", "stt", "du_lieu_base64"]
-MAX_FILE = 1_000_000          # byte; tệp nằm trong ô Google Sheets nên giữ nhỏ
+MAX_FILE = 3_000_000          # byte; tệp nằm trong ô Google Sheets nên giữ nhỏ (đề PDF/Word tối đa 3 MB)
+IMG_STORE = 1_000_000         # byte; ảnh png/jpg được nén xuống dưới mức này như trước
 CHUNK = 45_000                # ký tự base64 mỗi ô (Sheets cho tối đa 50 000)
 MAX_ATT = 5                   # số tệp đính kèm tối đa cho một bài giao
 ALLOWED_EXT = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "png", "jpg", "jpeg", "gif", "zip"}
@@ -649,7 +650,7 @@ def shrink_image(name, data):
         im = bg
     else:
         im = im.convert("RGB")
-    target = int(MAX_FILE * 0.9)
+    target = int(IMG_STORE * 0.9)
     side = 2000
     while True:
         w = im.copy()
@@ -719,7 +720,7 @@ def add_file(auth, aid, kind, name, mime, data, now, student=None):
         raise Denied("Tệp rỗng.")
     if len(data) > size_limit(name):
         raise Denied(f"Tệp quá lớn (tối đa {size_limit(name) // 1_000_000 if ext_of(name) in IMG_EXT else MAX_FILE // 1000} {'MB' if ext_of(name) in IMG_EXT else 'KB'}).")
-    if ext_of(name) in IMG_EXT and len(data) > MAX_FILE // 2:
+    if ext_of(name) in IMG_EXT and len(data) > IMG_STORE // 2:
         name, data, mime = shrink_image(name, data)
     fid = secrets.token_hex(5)
     b64 = base64.b64encode(data).decode("ascii")
@@ -1314,7 +1315,9 @@ def _parse_table_groups(rows):
             elif any(re.fullmatch(r"[A-D]", f) for f in fields):
                 mc[num] = next(f for f in fields if re.fullmatch(r"[A-D]", f))
             else:
-                sa[num] = fields[-1][:40]
+                ans_c = next((j for j in range(c + 1, min(end, len(rows[hi]))) if re.fullmatch(r"đáp\s*án|kết\s*quả", rows[hi][j].strip(), re.I)), None)
+                cell_a = r[ans_c].strip() if ans_c is not None and ans_c < len(r) else ""
+                sa[num] = (cell_a or fields[-1])[:40]            # ưu tiên cột "Đáp án", không lấy nhầm cột "Cách giải/Giải thích"
     for n, d in tfd.items():
         if len(d) >= 2:
             tf[n] = "".join("Đ" if d[L] else "S" for L in sorted(d))
@@ -1343,10 +1346,10 @@ def _parse_key_region(region, struct_hint=None):
             used = False
             # bảng đúng/sai xoay ngang: tiêu đề 'Mã đề | Câu 1 | Câu 2 …', mỗi hàng là một ý a, b, c, d
             qcols = [(j, int(re.sub(r"\D", "", c))) for j, c in enumerate(rows[0]) if j > 0 and re.fullmatch(r"(?:Câu\s*)?\d{1,2}", c.strip(), re.I)] if rows else []
-            body = [r for r in rows[1:] if r and re.fullmatch(r"[a-d]\s*[).]?", r[0].strip(), re.I)]
+            body = [r for r in rows[1:] if r and re.fullmatch(r"(?:ý\s*)?[a-d]\s*[).:]?", r[0].strip(), re.I)]
             if qcols and len(body) >= 2:
                 for r in body:
-                    letter = r[0].strip()[0].lower()
+                    letter = re.search(r"[a-d]", r[0].strip().lower()).group(0)
                     for j, q in qcols:
                         v = r[j].strip().upper() if j < len(r) else ""
                         if v in ("Đ", "ĐÚNG", "D", "T", "TRUE"):
@@ -1388,6 +1391,22 @@ def _parse_key_region(region, struct_hint=None):
                     elif len(na) >= (2 if part == "sa" else 3) and all(re.fullmatch(r"-?\d[\d.,]*\s*\S{0,6}", c.strip()) for c in nb) and (part == "sa" or (part is None and (mc or tf)) or not all(re.fullmatch(r"\d{1,2}", c) for c in nb)):
                         sa.update({n: y.strip()[:40] for n, y in zip(nums, nb)})
                         used = True
+            if not used and rows:                                  # tiêu đề cột là ý: "Câu | a | b | c | d" (hoặc "Ý a", "a)"); mỗi hàng là một câu
+                lcols = {j: re.search(r"[a-d]", c.strip().lower()).group(0) for j, c in enumerate(rows[0])
+                         if j > 0 and re.fullmatch(r"(?:ý\s*)?[a-d]\s*[).:]?", c.strip(), re.I)}
+                if len(lcols) >= 2:
+                    for r in rows[1:]:
+                        mq = re.fullmatch(r"(?:Câu\s*)?(\d{1,2})\s*[.:]?", r[0].strip(), re.I) if r else None
+                        if not mq:
+                            continue
+                        for j, L in lcols.items():
+                            v = r[j].strip().upper().rstrip(".") if j < len(r) else ""
+                            if v in ("Đ", "ĐÚNG", "D", "T", "TRUE"):
+                                tfd_tab.setdefault(int(mq.group(1)), {})[L] = True
+                                used = True
+                            elif v in ("S", "SAI", "F", "FALSE"):
+                                tfd_tab.setdefault(int(mq.group(1)), {})[L] = False
+                                used = True
             if not used:
                 g_mc, g_tf, g_sa = _parse_table_groups(rows)
                 if g_mc or g_tf or g_sa:

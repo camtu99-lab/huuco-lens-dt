@@ -2900,27 +2900,46 @@ def _key_image_bytes(fid):
 
 
 def _ai_fill_key(name, data, struct, new):
-    """Khi bộ đọc theo mẫu còn thiếu câu so với đề, nhờ AI đọc phần đáp án của file để điền các câu còn trống (chỉ điền chỗ trống, kiểm tra chặt dạng đáp án).
-    Trả về (số câu AI điền, lỗi nếu có)."""
-    need = {k: sum(1 for i in range(struct.get(k, 0)) if i >= len(new[k]) or not new[k][i]) for k in ("mc", "tf", "sa")}
-    if not any(need.values()):
-        return 0, None
-    text = cr.key_debug(name, data, limit=400)
-    if text.startswith("(Không thấy") or len(text.strip()) < 10:
-        return 0, None
-    prompt = ("Dưới đây là phần ĐÁP ÁN của một đề thi Hóa học THPT, chép từ file (các bảng được ghi mỗi hàng một dòng, các ô cách nhau bằng ' | '). "
-              "Hãy trích đúng đáp án có trong văn bản, TUYỆT ĐỐI không tự giải bài và không đoán câu không có đáp án.\n"
-              "- Phần I (trắc nghiệm nhiều lựa chọn): mỗi câu một chữ A, B, C hoặc D.\n"
-              "- Phần II (đúng/sai): mỗi câu có các ý a, b, c, d; viết thành chuỗi Đ/S theo đúng thứ tự a,b,c,d (ví dụ ĐSĐS). "
-              "Chú ý bảng có thể xoay: cột là câu và hàng là ý a,b,c,d, hoặc hàng là câu và cột là ý; phải đọc đúng ý nào thuộc câu nào.\n"
-              "- Phần III (trả lời ngắn): đáp án là số hoặc chữ ngắn, giữ nguyên như trong văn bản.\n"
-              f"Đề có {struct.get('mc', 0)} câu phần I, {struct.get('tf', 0)} câu phần II, {struct.get('sa', 0)} câu phần III.\n"
-              'Chỉ trả về JSON dạng {"mc": {"1": "A"}, "tf": {"1": "ĐSĐS"}, "sa": {"1": "668"}}; phần nào không có thì để {}.\n\nVĂN BẢN:\n' + text[:9000])
+    """Bộ đọc vạn năng: AI đọc TOÀN BỘ file đáp án (Word, PDF chữ, PDF ảnh quét, ảnh chụp, txt) bất kể trình bày thế nào.
+    - Câu bộ đọc theo mẫu chưa đọc được: AI điền vào chỗ trống.
+    - Câu cả hai cùng đọc nhưng khác nhau: giữ kết quả theo mẫu, ghi vào st.session_state['_key_conflicts'] để giáo viên kiểm tra file gốc.
+    AI chỉ được trích đáp án có trong file, không tự giải. Trả về (số câu AI điền, lỗi nếu có)."""
+    st.session_state["_key_conflicts"] = []
+    ext = cr.ext_of(name)
+    # phần nào chưa biết số câu và chưa đọc được câu nào thì cho AI thử với số câu chuẩn 18/4/6
+    struct = {**struct, **{k: d_ for k, d_ in (("mc", 18), ("tf", 4), ("sa", 6)) if not struct.get(k, 0) and not any(new[k])}}
+    parts = []
+    if ext in ("png", "jpg", "jpeg"):
+        mime = "image/png" if ext == "png" else "image/jpeg"
+        parts = [types.Part.from_bytes(data=data, mime_type=mime)]
+    elif ext == "pdf":
+        parts = [types.Part.from_bytes(data=data, mime_type="application/pdf")]        # AI đọc trực tiếp, kể cả PDF ảnh quét và chữ viết tay
+    else:
+        text = cr.key_debug(name, data, limit=400)
+        if text.startswith("(Không thấy") or len(text.strip()) < 10:
+            try:
+                text = cr.docx_text(data) if ext == "docx" else data.decode("utf-8", "ignore")
+            except Exception:
+                text = ""
+        if len(text.strip()) < 10:
+            return 0, None
+        parts = ["VĂN BẢN CHÉP TỪ FILE (các bảng ghi mỗi hàng một dòng, các ô cách nhau bằng ' | '):\n" + text[:12000]]
+    prompt = ("Bạn đọc ĐÁP ÁN của một đề thi THPT (Hóa học, Tin học… theo đề 2025: phần I trắc nghiệm A-D, phần II đúng/sai, phần III trả lời ngắn). "
+              "File có thể là bảng đáp án, danh sách, dòng 'Đáp án: B' dưới từng câu, hoặc chính đề thi có dấu khoanh tròn/gạch chân/tô màu/tích viết tay. Trình bày có thể khác nhau; hãy tự hiểu.\n"
+              "QUY TẮC: chỉ trích đáp án CÓ TRONG file, TUYỆT ĐỐI không tự giải bài và không đoán; câu nào không thấy đáp án hoặc không chắc thì bỏ trống (không đưa vào JSON). "
+              "Nếu có cả bảng đáp án và dấu viết tay mà khác nhau thì lấy bảng đáp án in sẵn.\n"
+              "- Phần I: mỗi câu một chữ A, B, C hoặc D.\n"
+              "- Phần II: mỗi câu có ý a, b, c, d; viết chuỗi Đ/S đúng thứ tự a,b,c,d (vd ĐSĐS). Bảng có thể xoay (cột là câu, hàng là ý hoặc ngược lại): đọc đúng ý nào thuộc câu nào.\n"
+              "- Phần III: số hoặc chữ ngắn, giữ nguyên như trong file (dùng dấu phẩy thập phân nếu file dùng).\n"
+              f"Đề có khoảng {struct.get('mc', 0)} câu phần I, {struct.get('tf', 0)} câu phần II, {struct.get('sa', 0)} câu phần III. Số thứ tự câu tính lại từ 1 trong từng phần.\n"
+              'Chỉ trả về JSON: {"mc": {"1": "A"}, "tf": {"1": "ĐSĐS"}, "sa": {"1": "668"}}; phần nào không có thì {}.')
     try:
-        res = ask_ai([prompt], temperature=0, lang_note=False)
+        res = ask_ai(parts + [prompt], temperature=0, lang_note=False)
     except Exception as e:                                   # không có khóa AI, hết lượt… thì bỏ qua, vẫn dùng kết quả đọc theo mẫu
         return 0, str(type(e).__name__)
-    filled = 0
+    filled, conflicts = 0, []
+    names = {"mc": "Phần I", "tf": "Phần II", "sa": "Phần III"}
+    norm = lambda v: re.sub(r"[\s]", "", str(v)).replace(",", ".").upper()
     for k, rx in (("mc", r"[A-D]"), ("tf", r"[ĐS]{2,8}"), ("sa", r".{1,40}")):
         got = res.get(k) if isinstance(res, dict) else None
         if not isinstance(got, dict):
@@ -2935,13 +2954,16 @@ def _ai_fill_key(name, data, struct, new):
                 v = v.upper()
             if k == "tf":
                 v = re.sub(r"[^ĐS]", "", v.upper().replace("D", "Đ").replace("T", "Đ").replace("F", "S"))
-            if not (1 <= q <= struct.get(k, 0)) or not re.fullmatch(rx, v):
+            if not (1 <= q <= max(struct.get(k, 0), len(new[k]))) or not re.fullmatch(rx, v):
                 continue
             while len(new[k]) < q:
                 new[k].append("")
             if not new[k][q - 1]:
                 new[k][q - 1] = v
                 filled += 1
+            elif norm(new[k][q - 1]) != norm(v):
+                conflicts.append(f"{names[k]} câu {q}: bộ đọc theo mẫu = {new[k][q - 1]}, AI = {v}")
+    st.session_state["_key_conflicts"] = conflicts
     return filled, None
 
 
@@ -3002,15 +3024,19 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
     d = detected or {}
     kf = st.file_uploader(tx("📄 Tải file đáp án để điền tự động (Word .docx, PDF hoặc .txt). Có thể là file đề có đáp án hoặc file đáp án riêng.",
                              "📄 Upload an answer-key file to fill this in automatically (.docx, .pdf or .txt)"),
-                          type=["docx", "pdf", "txt"], key=f"{prefix}_kfile")
+                          type=["docx", "pdf", "txt", "png", "jpg", "jpeg"], key=f"{prefix}_kfile")
     if kf is not None:
         info = _analyze_key_file(kf.name, kf.getvalue())
+        if info.get("error") and cr.ext_of(kf.name) in ("png", "jpg", "jpeg"):          # ảnh chụp đáp án: không có mẫu chữ, để AI đọc
+            info = {"struct": {"mc": 0, "tf": 0, "sa": 0, "tl": 0}, "key": {"mc": {}, "tf": {}, "sa": {}, "tl": {}}, "src": []}
         if info.get("error"):
             st.error(info["error"])
         else:
             struct = {k: (len(ex.get(k, [])) or info["struct"].get(k, 0) or (d.get(k, 0) if not ex else 0)) for k in ("mc", "tf", "sa", "tl")}
             new = cr.cfg_from_key(info["key"], struct)
             ai_n, ai_err = _ai_fill_key(kf.name, kf.getvalue(), struct, new)
+            for _c in (st.session_state.get("_key_conflicts") or []):
+                st.warning(tx("⚠️ Hai cách đọc khác nhau, hãy xem lại file gốc: ", "⚠️ Two readers disagree, check the original: ") + _c)
             if ai_n:
                 st.info(tx(f"🤖 Bộ đọc theo mẫu còn thiếu câu nên AI đã đọc bổ sung {ai_n} câu. Hãy kiểm tra kỹ các câu này với file gốc trước khi lưu.",
                            f"🤖 The pattern reader missed some answers, so AI filled {ai_n} more. Please check them against the original file before saving."))
@@ -3027,8 +3053,9 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
                               f"✅ Key filled from the file: {got['mc']}/{tot['mc']}, {got['tf']}/{tot['tf']}, {got['sa']}/{tot['sa']}. Check, then save."))
             else:
                 st.warning(tx("Không tìm thấy đáp án trong file này (PDF ảnh quét không đọc được). Thử file khác hoặc nhập tay bên dưới.", "No answer key found in this file (scanned PDFs can't be read)."))
-        with st.expander(tx("🔎 Xem app đọc phần đáp án của file này thế nào", "🔎 See how the app read this file's key section")):
-            st.code(cr.key_debug(kf.name, kf.getvalue()), language=None)
+        if cr.ext_of(kf.name) not in ("png", "jpg", "jpeg"):
+            with st.expander(tx("🔎 Xem app đọc phần đáp án của file này thế nào", "🔎 See how the app read this file's key section")):
+                st.code(cr.key_debug(kf.name, kf.getvalue()), language=None)
     prefix = f"{prefix}_{abs(hash(json.dumps(ex, sort_keys=True, ensure_ascii=False))) % 10**8}"
     c1, c2, c3, c4 = st.columns(4)
     n_mc = int(c1.number_input(tx("Phần I: số câu (chọn 1 đáp án)", "Part I: questions (single choice)"), 0, 60, len(ex["mc"]) if ex else d.get("mc") or 18, key=f"{prefix}_nmc"))
