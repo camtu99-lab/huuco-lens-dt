@@ -2699,8 +2699,21 @@ def _html_frame(page, height):
     components.html(page, height=height, scrolling=True)
 
 
+def _clean_scan(img):
+    """Bản scan đề có nét bút đỏ/xanh, khoanh đáp án, highlight, hình mờ: bỏ mọi điểm ảnh có màu, chỉ giữ chữ in đen/xám trên nền trắng."""
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(img.convert("RGB")).astype(np.int32)
+    ch = a.max(2) - a.min(2)
+    lum = (a[..., 0] * 299 + a[..., 1] * 587 + a[..., 2] * 114) // 1000
+    g = np.clip((lum - 70) * 255 // (215 - 70), 0, 255)
+    g[ch > 46] = 255
+    g[g > 185] = 255                                              # vết mờ còn sót
+    return Image.fromarray(g.astype(np.uint8)).convert("RGB")
+
+
 @st.cache_data(show_spinner=False, max_entries=6)
-def _pdf_pages_jpeg(data, scale=1.35, max_pages=40):
+def _pdf_pages_jpeg(data, scale=1.35, max_pages=40, clean=False):
     """Vẽ từng trang PDF thành ảnh JPEG (thư viện pypdfium2). Trả về [] nếu không vẽ được."""
     try:
         import io
@@ -2709,6 +2722,8 @@ def _pdf_pages_jpeg(data, scale=1.35, max_pages=40):
         out = []
         for i in range(min(len(pdf), max_pages)):
             img = pdf[i].render(scale=scale).to_pil().convert("RGB")
+            if clean and len(pdf[i].get_textpage().get_text_range().strip()) <= 40:     # bản scan: bỏ nét viết tay, khoanh đáp án
+                img = _clean_scan(img)
             buf = io.BytesIO()
             img.save(buf, "JPEG", quality=70, optimize=True)
             out.append(buf.getvalue())
@@ -2723,7 +2738,7 @@ def preview_ui(m, data, flat=False):
     if ext in ("png", "jpg", "jpeg", "gif"):
         st.image(data, caption=m["name"], use_container_width=True)
     elif ext == "pdf":
-        pages = _pdf_pages_jpeg(data)
+        pages = _pdf_pages_jpeg(data, clean=flat)
         if pages:                                           # vẽ từng trang thành ảnh: không bị Chrome chặn khung PDF
             if flat:
                 for pg in pages:
@@ -3232,6 +3247,12 @@ def _exam_blocks(au, atts):
             except (OSError, cr.Denied):
                 return None
         return st.session_state[ck] or None
+    cv = _conv_file(au, atts)                      # đề PDF/ảnh đã được AI chuyển và giáo viên duyệt
+    if cv:
+        ck = f"_exam_conv_{cv[0]['id']}"
+        if ck not in st.session_state:
+            st.session_state[ck] = tidy_exam(_html_blocks(cv[1]), student=True)
+        return st.session_state[ck] or None
     return None
 
 
@@ -3377,10 +3398,12 @@ def _pdf_inline_pieces(data, counts, scale=2.0, max_pages=40):
         for pi in range(n):
             page = pdf[pi]
             img = page.render(scale=scale).to_pil().convert("RGB")
-            pages.append(img)
             W, H = page.get_size()
             tp = page.get_textpage()
             txt = tp.get_text_range()
+            if len(txt.strip()) <= 40:                              # bản scan: xóa nét bút, khoanh đáp án rồi mới OCR và cắt
+                img = _clean_scan(img)
+            pages.append(img)
             lines = []
             if len(txt.strip()) > 40:                               # PDF có lớp chữ
                 for m in re.finditer(r"[^\r\n]+", txt):
@@ -3402,8 +3425,9 @@ def _pdf_inline_pieces(data, counts, scale=2.0, max_pages=40):
                     continue
                 if pidx >= len(parts):
                     continue
-                mq = re.match(r"^[^\d]{0,8}?(\d{1,2})\s*[.:]\s*\S", ln)
-                if mq and int(mq.group(1)) in (local + 1, glob + 1):
+                mq = re.match(r"^([^\d]{0,8}?)(\d{1,2})\s*[.:]\s*\S", ln)
+                pfx = mq.group(1).strip() if mq else ""
+                if mq and (len(pfx) <= 3 or pfx[-1] in "uU") and int(mq.group(2)) in (local + 1, glob + 1):   # "Câu 3." (OCR có thể đọc sai chữ Câu); loại "Bước 3:", "Hình 3."
                     part, cnt = parts[pidx]
                     anchors.append((pi, top, "q", (part, local)))
                     local += 1
@@ -3416,16 +3440,25 @@ def _pdf_inline_pieces(data, counts, scale=2.0, max_pages=40):
         def px(top):
             return max(0, int(top - 6))
 
+        import numpy as np
+        inks = [np.asarray(im.convert("L")) < 120 for im in pages]            # điểm ảnh có mực
+        xs = [np.flatnonzero(m.sum(0) >= 2) for m in inks]
+        xs = [x for x in xs if len(x)]
+        X0 = max(0, int(min(x[0] for x in xs)) - 18) if xs else 0              # cắt lề trắng hai bên cho đề gọn, đều khổ
+        X1 = min(pages[0].width, int(max(x[-1] for x in xs)) + 18) if xs else pages[0].width
+
         def cut(p0, y0, p1, y1):
             out = []
             for p in range(p0, p1 + 1):
                 im = pages[p]
                 a = y0 if p == p0 else 0
                 z = y1 if p == p1 else im.height
-                if z - a < 12:
+                rows = np.flatnonzero(inks[p][a:z, X0:X1].sum(1) >= 6) if z > a else []
+                if len(rows) == 0:                                  # lát trắng (chỉ còn vết mờ): bỏ
                     continue
+                a, z = max(0, a + int(rows[0]) - 8), min(im.height, a + int(rows[-1]) + 10)   # bỏ khoảng trắng thừa trên/dưới
                 buf = io.BytesIO()
-                im.crop((0, a, im.width, z)).save(buf, "JPEG", quality=72, optimize=True)
+                im.crop((X0, a, X1, z)).save(buf, "JPEG", quality=75, optimize=True)
                 out.append(("img", buf.getvalue()))
             return out
 
@@ -3440,6 +3473,197 @@ def _pdf_inline_pieces(data, counts, scale=2.0, max_pages=40):
         return pieces
     except Exception:
         return None
+
+
+_CONV_PROMPT = """Bạn là công cụ chuyển ĐỀ THI hóa học (ảnh scan/ảnh chụp) thành HTML sạch. Chép lại ĐÚNG từng chữ, từng số, từng công thức của đề in trên ảnh, theo thứ tự từ trên xuống dưới, qua tất cả các trang.
+QUY TẮC:
+- BỎ HẲN mọi nét viết tay, dấu tích, khoanh tròn, gạch chân tay, ghi chú, highlight, hình mờ (watermark) và tên đơn vị/nhãn ở đầu trang. KHÔNG chép đáp án hay lời giải nếu có.
+- Mỗi đoạn là một thẻ <p>. Câu hỏi bắt đầu bằng "Câu N." (viết đúng số của đề). Tiêu đề phần ("PHẦN I. ...") là một <p> riêng.
+- Mỗi đáp án A. B. C. D. là một <p> riêng, bắt đầu bằng chữ cái và dấu chấm ("A. ..."). Mỗi ý a) b) c) d) của câu đúng/sai cũng là một <p> riêng.
+- Công thức hóa học và ion dùng <sub> và <sup> (H<sub>2</sub>SO<sub>4</sub>, Cu<sup>2+</sup>, SO<sub>4</sub><sup>2-</sup>, E<sup>0</sup>). Mũi tên phản ứng viết →, ⇌. Giữ nguyên đơn vị, số mũ, chỉ số.
+- Bảng dùng <table><tr><td>…; in đậm bằng <strong>, nghiêng bằng <em>.
+- Hình vẽ, sơ đồ, dụng cụ thí nghiệm, công thức cấu tạo (không chép được thành chữ) thì thay bằng một thẻ rỗng đúng dạng: <fig page="SỐ_TRANG" box="ymin,xmin,ymax,xmax"/> với số trang bắt đầu từ 1 và toạ độ chuẩn hóa 0–1000 (gốc ở góc trên trái) bao sát hình đó (không kèm chữ của đề). Đặt thẻ này đúng vị trí hình trong đề.
+- Chỉ trả về HTML thân bài, KHÔNG có <html>, <body>, chú thích, hay khối ```."""
+
+_OK_TAGS = {"p", "strong", "em", "u", "sub", "sup", "b", "i", "br", "table", "tr", "td", "th", "tbody", "thead", "ol", "ul", "li"}
+
+
+def _clean_exam_html(h):
+    """Lọc HTML do AI trả về: chỉ giữ thẻ định dạng an toàn (không script, không thuộc tính lạ); cắt hàng rào ``` nếu có."""
+    h = re.sub(r"^\s*```(?:html)?\s*|\s*```\s*$", "", h.strip())
+
+    def tag(m):
+        close, name, attrs, selfc = m.group(1), m.group(2).lower(), m.group(3), m.group(4)
+        if name == "fig":
+            return m.group(0)
+        if name not in _OK_TAGS:
+            return ""
+        if close:
+            return f"</{name}>"
+        if name in ("td", "th"):
+            keep = "".join(f' {k}="{v}"' for k, v in re.findall(r'\b(colspan|rowspan)="(\d{1,2})"', attrs))
+            return f"<{name}{keep}>"
+        return f"<{name}{'/' if name == 'br' else ''}>"
+    return re.sub(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)([^<>]*?)(/?)>", tag, h)
+
+
+def _exam_page_images(data, ext, max_pages=12):
+    """Các trang của đề (PDF/ảnh) dưới dạng ảnh PIL; PDF scan được xóa nét bút trước."""
+    from PIL import Image
+    import io
+    if ext == "pdf":
+        import pypdfium2 as pdfium
+        pdf = pdfium.PdfDocument(data)
+        out = []
+        for i in range(min(len(pdf), max_pages)):
+            im = pdf[i].render(scale=2.0).to_pil().convert("RGB")
+            if len(pdf[i].get_textpage().get_text_range().strip()) <= 40:
+                im = _clean_scan(im)
+            out.append(im)
+        return out
+    return [Image.open(io.BytesIO(data)).convert("RGB")]
+
+
+def ai_convert_exam(files):
+    """files = [(đuôi tệp, bytes)]. Gemini đọc ảnh đề và gõ lại thành HTML chuẩn; thẻ <fig> được thay bằng ảnh cắt từ trang gốc. Trả về HTML."""
+    import io
+    import base64 as _b64
+    pages = []
+    for ext, data in files:
+        pages += _exam_page_images(data, ext)
+    pages = pages[:12]
+    if not pages:
+        raise ValueError("Không có trang nào để chuyển.")
+    parts = []
+    for n, im in enumerate(pages, 1):
+        im2 = im.copy()
+        im2.thumbnail((1600, 2200))
+        buf = io.BytesIO()
+        im2.save(buf, "JPEG", quality=85)
+        parts += [types.Part.from_text(text=f"[Trang {n}]"), types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")]
+    parts.append(types.Part.from_text(text=_CONV_PROMPT))
+    models = [MODEL]
+    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+    if fb and fb != MODEL:
+        models.append(fb)
+    last, raw = None, ""
+    for m in models:
+        for i in range(2):
+            try:
+                resp = get_client().models.generate_content(model=m, contents=parts, config=types.GenerateContentConfig(temperature=0))
+                raw = resp.text or ""
+                break
+            except errors.ServerError as e:
+                last = e
+                time.sleep(2 * (i + 1))
+            except errors.ClientError as e:
+                last = e
+                if getattr(e, "code", None) == 429:
+                    time.sleep(3 * (i + 1))
+                else:
+                    break
+        if raw:
+            break
+    if not raw:
+        raise last or ValueError("AI không trả về nội dung.")
+    h = _clean_exam_html(raw)
+
+    def fig(m):
+        try:
+            pg, box = int(m.group(1)), [float(x) for x in m.group(2).split(",")]
+            im = pages[pg - 1]
+            y0, x0, y1, x1 = box
+            c = im.crop((max(0, int(x0 / 1000 * im.width) - 6), max(0, int(y0 / 1000 * im.height) - 6),
+                         min(im.width, int(x1 / 1000 * im.width) + 6), min(im.height, int(y1 / 1000 * im.height) + 6)))
+            if c.width < 20 or c.height < 20:
+                return ""
+            c.thumbnail((900, 900))
+            buf = io.BytesIO()
+            c.save(buf, "JPEG", quality=80)
+            return f'<p class="fig"><img src="data:image/jpeg;base64,{_b64.b64encode(buf.getvalue()).decode("ascii")}"></p>'
+        except Exception:
+            return ""
+    h = re.sub(r'<fig\s+page="?(\d+)"?\s+box="([\d.,\s]+)"\s*/?>(?:\s*</fig>)?', lambda m: fig(m), h)
+    h = re.sub(r"</?fig\b[^>]*>", "", h)                       # thẻ <fig> còn sót (toạ độ sai): bỏ
+    h = re.sub(r"<p>\s*(<p class=\"fig\">.*?</p>)\s*</p>", r"\1", h, flags=re.S)
+    return h
+
+
+def _conv_file(au, atts):
+    """Bản đề đã chuyển (nếu có) của bài giao chứa các tệp atts: (meta, html) hoặc None."""
+    if not atts:
+        return None
+    ck = f"_cvf_{atts[0]['aid']}"
+    if ck in st.session_state:
+        return st.session_state[ck] or None
+    try:
+        fs = cr.list_files(au, atts[0]["aid"], kind=cr.CONV)
+        r = (fs[-1], cr.read_file(au, fs[-1]["id"])[1].decode("utf-8", "replace")) if fs else False
+    except (OSError, cr.Denied):
+        return None
+    st.session_state[ck] = r
+    return r or None
+
+
+def convert_exam_ui(a, atts):
+    """Giáo viên: chuyển đề PDF/ảnh thành đề gõ lại có định dạng chuẩn bằng AI, xem trước/sửa rồi lưu cho học sinh."""
+    src = [m for m in atts if cr.ext_of(m["name"]) in ("pdf", "png", "jpg", "jpeg")]
+    if not src:
+        return
+    aid, au = a["id"], cur_auth()
+    st.markdown("**✨ " + tx("Chuyển đề thành định dạng chuẩn bằng AI", "Convert the exam to a clean format with AI") + "**")
+    st.caption(tx("AI đọc ảnh đề rồi gõ lại: công thức có chỉ số trên/dưới, đáp án xếp cột, ô chọn nằm dưới từng câu, bỏ nét bút và khoanh đáp án. "
+                  "Hãy xem lại kỹ trước khi lưu: AI có thể đọc sai một ký hiệu hoặc con số. Học sinh chỉ thấy bản đã lưu.",
+                  "AI re-types the exam page images cleanly. Please review before saving: it can misread a symbol or number. Students only see the saved version."))
+    saved = _conv_file(au, atts)
+    dk = f"_convdraft_{aid}"
+    if saved and dk not in st.session_state:
+        st.session_state[dk] = saved[1]
+    c1, c2, c3 = st.columns([1.3, 1.3, 1])
+    if c1.button(tx("🔄 Chuyển lại bằng AI", "🔄 Convert again") if st.session_state.get(dk) else tx("✨ Chuyển bằng AI", "✨ Convert with AI"), key=f"conv_go_{aid}", type="primary"):
+        try:
+            files = []
+            for m in src[:5]:
+                files.append((cr.ext_of(m["name"]), cr.read_file(au, m["id"])[1]))
+            with st.spinner(tx("AI đang đọc đề, khoảng 20–60 giây…", "AI is reading the exam…")):
+                st.session_state[dk] = ai_convert_exam(files)
+            st.rerun()
+        except Exception as e:
+            st.error(tx("Chưa chuyển được: ", "Conversion failed: ") + (str(e) if isinstance(e, cr.Denied) else f"{type(e).__name__}: {e}"))
+    draft = st.session_state.get(dk)
+    if draft:
+        if c2.button(tx("💾 Lưu cho học sinh", "💾 Save for students"), key=f"conv_save_{aid}"):
+            try:
+                for m in cr.list_files(au, aid, kind=cr.CONV):
+                    cr.delete_file(au, m["id"])
+                cr.add_file(au, aid, cr.CONV, "dechuyen.txt", "text/html", draft.encode("utf-8"), _now().strftime("%Y-%m-%d %H:%M"))
+                for k in [k for k in st.session_state if str(k).startswith(("_exam_conv_", "_cvf_"))]:
+                    st.session_state.pop(k, None)
+                st.session_state["_toast"] = tx("Đã lưu bản đề chuyển. Học sinh sẽ thấy bản này.", "Saved. Students will see this version.")
+                st.rerun()
+            except (OSError, cr.Denied) as e:
+                st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+        if saved and c3.button(tx("🗑️ Bỏ bản chuyển", "🗑️ Remove"), key=f"conv_del_{aid}"):
+            try:
+                for m in cr.list_files(au, aid, kind=cr.CONV):
+                    cr.delete_file(au, m["id"])
+                st.session_state.pop(dk, None)
+                for k in [k for k in st.session_state if str(k).startswith(("_exam_conv_", "_cvf_"))]:
+                    st.session_state.pop(k, None)
+                st.rerun()
+            except (OSError, cr.Denied) as e:
+                st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+        st.caption(tx("✅ Đã lưu, học sinh đang thấy bản này." if saved and saved[1] == draft else "⚠️ Bản nháp chưa lưu.", "Saved." if saved and saved[1] == draft else "Unsaved draft."))
+        with st.expander(tx("✏️ Sửa nội dung (HTML)", "✏️ Edit (HTML)")):
+            new = st.text_area(tx("Sửa chữ nếu AI đọc sai, rồi bấm Cập nhật. Giữ nguyên các thẻ <p>, <sub>, <sup>.", "Fix any mistakes, then press Update."), value=draft, height=300, key=f"conv_ta_{aid}")
+            if st.button(tx("Cập nhật bản xem trước", "Update preview"), key=f"conv_upd_{aid}"):
+                st.session_state[dk] = _clean_exam_html(new)
+                st.rerun()
+        with st.container(key=f"exampaper_conv_{aid}"):
+            st.markdown(_PAPER_CSS, unsafe_allow_html=True)
+            for h in tidy_exam(_html_blocks(draft), student=True):
+                _show_html(h)
+
 
 
 def _exam_pdf_data(au, atts):
@@ -4095,7 +4319,7 @@ def student_files_ui(a):
             split = bool(_sh) and not _done and any(cr.ext_of(m["name"]) in ("pdf", "png", "jpg", "jpeg") for m in atts) and not _exam_blocks(au, atts)
         except (OSError, cr.Denied):
             split = False
-        if not split:
+        if not split and not _conv_file(au, atts):          # đã có bản AI chuyển thì không cho xem/tải tệp gốc (có nét bút)
             file_rows_ui(atts, f"sa_{a['id']}", compact=True)
     answer_sheet_ui(a, atts, view_exam=split)       # đề PDF/ảnh nằm ngay trên phiếu, cùng một tờ giấy trắng
     with st.expander(tx("📤 Nộp tệp bài làm", "📤 Submit a file"), expanded=bool(mine)):
@@ -7711,6 +7935,7 @@ def teacher_assign_ui():
             file_rows_ui(atts, f"ta_{a['id']}", can_delete=True, compact=len(atts) == 1)
             if len(atts) < cr.MAX_ATT:
                 upload_ui(a["id"], cr.ATT, f"tau_{a['id']}", tx("Thêm tệp đính kèm", "Add attachment"), True)
+            convert_exam_ui(a, atts)
         try:
             ex_sheet = cr.get_sheet(cur_auth(), a["id"])
         except OSError:

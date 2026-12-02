@@ -57,6 +57,7 @@ ALLOWED_EXT = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
 IMG_EXT = {"png", "jpg", "jpeg"}
 MAX_IMG_RAW = 20_000_000      # ảnh gốc tối đa 20 MB, sẽ được nén xuống dưới MAX_FILE
 ATT, SUBF = "att", "sub"      # tệp giáo viên đính kèm / tệp học sinh nộp
+CONV = "conv"                 # bản đề đã được AI chuyển thành HTML (giáo viên duyệt, học sinh thấy thay cho PDF/ảnh)
 KEYF = "key"                  # ảnh đáp án mẫu tự luận (giáo viên tải lên, học sinh không thấy); cột học_sinh lưu "tl<số câu>"
 KEY_IMG_MAX = 5               # số ảnh đáp án mẫu tối đa cho mỗi câu tự luận
 TOKEN_DAYS = 14
@@ -679,7 +680,7 @@ def _can_see(auth, m):
         return True
     if not is_student(auth) or m["code"] != auth["cls"] or m["kind"] == KEYF:
         return False
-    return m["kind"] == ATT or hs.slug(m["student"]) == hs.slug(auth["key"])
+    return m["kind"] in (ATT, CONV) or hs.slug(m["student"]) == hs.slug(auth["key"])
 
 
 def add_file(auth, aid, kind, name, mime, data, now, student=None):
@@ -692,6 +693,12 @@ def add_file(auth, aid, kind, name, mime, data, now, student=None):
             raise Denied("Không tìm thấy bài giao.")
         if sum(1 for r in hs.tbl_read("files", FILE_H, force=True) if _pad(r)[1] == aid and _pad(r)[4] == ATT) >= MAX_ATT:
             raise Denied(f"Mỗi bài chỉ đính kèm tối đa {MAX_ATT} tệp.")
+    elif kind == CONV:
+        _need_teacher(auth)
+        asg = next((a for a in _all_asg() if a[0] == aid), None)
+        if not asg:
+            raise Denied("Không tìm thấy bài giao.")
+        code, who = asg[1], ""
     elif kind == KEYF:
         _need_teacher(auth)
         asg = next((a for a in _all_asg() if a[0] == aid), None)
