@@ -1315,7 +1315,9 @@ def _parse_table_groups(rows):
             elif any(re.fullmatch(r"[A-D]", f) for f in fields):
                 mc[num] = next(f for f in fields if re.fullmatch(r"[A-D]", f))
             else:
-                sa[num] = fields[-1][:40]
+                ans_c = next((j for j in range(c + 1, min(end, len(rows[hi]))) if re.fullmatch(r"đáp\s*án|kết\s*quả", rows[hi][j].strip(), re.I)), None)
+                cell_a = r[ans_c].strip() if ans_c is not None and ans_c < len(r) else ""
+                sa[num] = (cell_a or fields[-1])[:40]            # ưu tiên cột "Đáp án", không lấy nhầm cột "Cách giải/Giải thích"
     for n, d in tfd.items():
         if len(d) >= 2:
             tf[n] = "".join("Đ" if d[L] else "S" for L in sorted(d))
