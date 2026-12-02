@@ -3333,6 +3333,90 @@ def _exam_viewer(au, atts):
         preview_ui(m, st.session_state[ck], flat=True)
 
 
+@st.cache_data(show_spinner=False, max_entries=4)
+def _pdf_inline_pieces(data, counts, scale=1.6, max_pages=40):
+    """Cắt đề PDF thành các lát ảnh theo từng câu để chèn ô trả lời ngay dưới câu đó.
+    Trả về [("img", jpeg) | ("w", (phần, số thứ tự câu))]; None nếu PDF không có lớp chữ hoặc số câu không khớp phiếu (khi đó dùng phiếu rời)."""
+    try:
+        import io
+        import pypdfium2 as pdfium
+        pdf = pdfium.PdfDocument(data)
+        n = min(len(pdf), max_pages)
+        pages, anchors = [], []
+        counter = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}
+        section = "mc" if counts[0] else None
+        for pi in range(n):
+            page = pdf[pi]
+            W, H = page.get_size()
+            tp = page.get_textpage()
+            txt = tp.get_text_range()
+            pages.append((page.render(scale=scale).to_pil().convert("RGB"), H))
+            for m in re.finditer(r"[^\r\n]+", txt):
+                raw = m.group(0)
+                ln = raw.lstrip()
+                if not ln:
+                    continue
+                st_i = m.start() + len(raw) - len(ln)
+                ph = cr.part_head(ln)
+                mq = re.match(r"Câu\s+(\d+)\s*[.:)]", ln)
+                if not ph and not mq:
+                    continue
+                l, b, r_, t = tp.get_charbox(st_i)
+                if l > W * 0.45:
+                    continue
+                if ph:
+                    section = cr.PART_NAMES.get(ph.upper())
+                    anchors.append((pi, t, "h", None))
+                elif section:
+                    anchors.append((pi, t, "q", (section, counter[section])))
+                    counter[section] += 1
+        if not anchors or tuple(counter[k] for k in ("mc", "tf", "sa", "tl")) != tuple(counts[i] for i in (0, 1, 2, 3)):
+            return None
+
+        def px(pi, top):
+            return max(0, int((pages[pi][1] - top - 3) * scale))
+
+        def cut(p0, y0, p1, y1):
+            out = []
+            for p in range(p0, p1 + 1):
+                img = pages[p][0]
+                a = y0 if p == p0 else 0
+                z = y1 if p == p1 else img.height
+                if z - a < 8:
+                    continue
+                buf = io.BytesIO()
+                img.crop((0, a, img.width, z)).save(buf, "JPEG", quality=72, optimize=True)
+                out.append(("img", buf.getvalue()))
+            return out
+
+        pieces = cut(0, 0, anchors[0][0], px(anchors[0][0], anchors[0][1]))
+        for k, (pi, top, kind, ref) in enumerate(anchors):
+            if k + 1 < len(anchors):
+                pieces += cut(pi, px(pi, top), anchors[k + 1][0], px(anchors[k + 1][0], anchors[k + 1][1]))
+            else:
+                pieces += cut(pi, px(pi, top), n - 1, pages[n - 1][0].height)
+            if kind == "q":
+                pieces.append(("w", ref))
+        return pieces
+    except Exception:
+        return None
+
+
+def _exam_pdf_data(au, atts):
+    """Nội dung PDF đề đầu tiên (giữ trong phiên); None nếu đề không phải PDF."""
+    for m in atts:
+        if cr.ext_of(m["name"]) != "pdf":
+            continue
+        ck = f"_dl_{m['id']}"
+        if ck not in st.session_state:
+            try:
+                st.session_state[ck] = cr.read_file(au, m["id"])[1]
+            except (OSError, cr.Denied):
+                return None
+        return st.session_state[ck]
+    return None
+
+
 def answer_sheet_ui(a, atts=(), view_exam=False):
     """Học sinh làm bài: các ô chọn A–D, Đúng/Sai, nhập đáp án nằm ngay trong đề (nếu ghép được), không thì dùng phiếu rời. Chấm tự động."""
     au = cur_auth()
@@ -3366,16 +3450,16 @@ def answer_sheet_ui(a, atts=(), view_exam=False):
     def widget(w):
         k = w[0]
         if k == "mc":
-            mc[w[1]] = st.radio(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if view_exam else tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}")
+            mc[w[1]] = st.radio(tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}")
         elif k == "tf":
-            v = st.radio(tx(f"Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"Q{w[1] + 1} {'abcdefgh'[w[2]]})") if view_exam else tx(f"✅ Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"✅ Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
+            v = st.radio(tx(f"✅ Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"✅ Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
                          index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}")
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
         elif k == "tl":
             tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
                                     height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây, hoặc tải ảnh/tệp bài làm ở mục \"Nộp bài tự luận bằng ảnh / tệp\" bên dưới đề.", "Type your answer here, or upload a photo/file in the essay upload section below the test."))
         else:
-            sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if view_exam else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
+            sa[w[1]] = st.text_input(tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
 
     blocks = _exam_blocks(au, atts)
     plan = exam_plan(blocks, sh) if blocks else None
@@ -3422,10 +3506,26 @@ def answer_sheet_ui(a, atts=(), view_exam=False):
         _exam_timer(aid, left)
     with st.container(key=f"exampaper_{aid}"):
         st.markdown(_PAPER_CSS, unsafe_allow_html=True)
-        if view_exam:                                            # đề PDF/ảnh: hiện ngay trên phiếu, cùng một tờ giấy
-            _exam_viewer(au, atts)
+        pdf_pieces = None
+        if view_exam:                                            # đề PDF: cắt theo câu để ô trả lời nằm ngay dưới từng câu
+            _d = _exam_pdf_data(au, atts) if len(atts) == 1 else None
+            if _d:
+                pdf_pieces = _pdf_inline_pieces(_d, (len(sh["mc"]), len(sh["tf"]), len(sh["sa"]), len(sh.get("tl", []))))
+            if not pdf_pieces:
+                _exam_viewer(au, atts)                           # không ghép được: đề hiện trên, phiếu rời ngay dưới
         with st.form(f"sheet_{aid}_{n}"):
-            if plan:
+            if pdf_pieces:
+                for kind_, v_ in pdf_pieces:
+                    if kind_ == "img":
+                        st.image(v_, use_container_width=True)
+                    elif v_[0] == "tf":
+                        cols_ = st.columns(len(sh["tf"][v_[1]]))
+                        for j_ in range(len(cols_)):
+                            with cols_[j_]:
+                                widget(("tf", v_[1], j_))
+                    else:
+                        widget(v_)
+            elif plan:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
                 for h, ws in plan:
                     if h == _LEFT:
