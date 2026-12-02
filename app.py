@@ -3171,6 +3171,8 @@ _EXAM_CSS += _FMT_RULES + "</style>"
 _PAPER_CSS = """<style>
 .block-container [class*="st-key-exampaper"]{background:#fff!important;border:1px solid #b9c7d0;border-radius:14px;padding:1.1rem 1.6rem 1.4rem!important;box-shadow:0 8px 30px rgba(0,0,0,.28);gap:.45rem}
 .block-container [class*="st-key-exampaper"] [data-testid="stForm"]{background:transparent!important;border:0!important;padding:0!important}
+.block-container [class*="st-key-exampaper"] [data-testid="stVerticalBlock"]{gap:.3rem!important}
+.block-container [class*="st-key-exampaper"] :is([data-testid="stHtml"],[data-testid="stElementContainer"],[data-testid="stMarkdown"]){background:transparent!important}
 .block-container [class*="st-key-exampaper"] [data-testid="stMarkdownContainer"] :is(p,li,span,strong,em,b,small,sub,sup,td,th){color:#000!important;-webkit-text-fill-color:#000}
 .block-container [class*="st-key-exampaper"] :is(label,[data-testid="stWidgetLabel"],[data-testid="stRadio"]) :is(p,span,div){color:#000!important;-webkit-text-fill-color:#000}
 .block-container [class*="st-key-exampaper"] [data-testid="stCaptionContainer"] :is(p,span){color:#37474f!important;-webkit-text-fill-color:#37474f}
@@ -3189,10 +3191,14 @@ _PAPER_CSS = """<style>
 
 
 def _show_html(h):
+    """Một khối của đề: nền trắng chữ đen, ghi thẳng vào thẻ (không phụ thuộc CSS toàn trang nên không bị giao diện tối đè)."""
+    box = ('<div class="exam" style="background:#fff;color:#000;-webkit-text-fill-color:#000;padding:.1rem .15rem;margin:0;'
+           "font-family:'Times New Roman',Times,serif;font-size:1.05rem;line-height:1.55\">")
+    page = _EXAM_CSS + box + h + "</div>"
     if hasattr(st, "html"):
-        st.html(f'<div class="exam">{h}</div>')
+        st.html(page)
     else:
-        st.markdown(f'<div class="exam">{h}</div>', unsafe_allow_html=True)
+        st.markdown(page, unsafe_allow_html=True)
 
 
 def _student_blocks(blocks):
@@ -3333,68 +3339,102 @@ def _exam_viewer(au, atts):
         preview_ui(m, st.session_state[ck], flat=True)
 
 
+def _ocr_lines(img):
+    """OCR một trang (tesseract): [(chữ cả dòng, vị trí trái 0..1, vị trí trên tính bằng px)]. Lỗi/thiếu tesseract -> None."""
+    try:
+        import pytesseract
+        langs = "vie+eng" if "vie" in pytesseract.get_languages() else "eng"
+        d = pytesseract.image_to_data(img, lang=langs, output_type=pytesseract.Output.DICT)
+    except Exception:
+        return None
+    rows = {}
+    for k, w in enumerate(d["text"]):
+        if not w.strip():
+            continue
+        rows.setdefault((d["block_num"][k], d["par_num"][k], d["line_num"][k]), []).append(k)
+    out = []
+    for ks in rows.values():
+        k0 = ks[0]
+        out.append((" ".join(d["text"][k].strip() for k in ks), d["left"][k0] / img.width, d["top"][k0]))
+    return sorted(out, key=lambda x: x[2])
+
+
 @st.cache_data(show_spinner=False, max_entries=4)
-def _pdf_inline_pieces(data, counts, scale=1.6, max_pages=40):
+def _pdf_inline_pieces(data, counts, scale=2.0, max_pages=40):
     """Cắt đề PDF thành các lát ảnh theo từng câu để chèn ô trả lời ngay dưới câu đó.
-    Trả về [("img", jpeg) | ("w", (phần, số thứ tự câu))]; None nếu PDF không có lớp chữ hoặc số câu không khớp phiếu (khi đó dùng phiếu rời)."""
+    Tìm vị trí "Câu N." và "PHẦN …" bằng lớp chữ của PDF, hoặc OCR nếu là bản scan.
+    Trả về [("img", jpeg) | ("w", (phần, số thứ tự câu))]; None nếu không nhận ra hoặc số câu không khớp phiếu (khi đó dùng phiếu rời)."""
     try:
         import io
         import pypdfium2 as pdfium
         pdf = pdfium.PdfDocument(data)
         n = min(len(pdf), max_pages)
         pages, anchors = [], []
-        counter = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}
-        section = "mc" if counts[0] else None
+        parts = [(k, c) for k, c in zip(("mc", "tf", "sa", "tl"), counts[:4]) if c]
+        if not parts:
+            return None
+        pidx, local, glob = 0, 0, 0                                 # đang ở phần nào, đã gặp mấy câu trong phần / cả đề
         for pi in range(n):
             page = pdf[pi]
+            img = page.render(scale=scale).to_pil().convert("RGB")
+            pages.append(img)
             W, H = page.get_size()
             tp = page.get_textpage()
             txt = tp.get_text_range()
-            pages.append((page.render(scale=scale).to_pil().convert("RGB"), H))
-            for m in re.finditer(r"[^\r\n]+", txt):
-                raw = m.group(0)
-                ln = raw.lstrip()
-                if not ln:
+            lines = []
+            if len(txt.strip()) > 40:                               # PDF có lớp chữ
+                for m in re.finditer(r"[^\r\n]+", txt):
+                    raw = m.group(0)
+                    ln = raw.lstrip()
+                    if ln:
+                        l, b, r_, t = tp.get_charbox(m.start() + len(raw) - len(ln))
+                        lines.append((ln, l / W, (H - t) * scale))
+            else:                                                   # bản scan: OCR (chữ viết tay, nét đánh dấu làm OCR đọc sai chữ "Câu", nên dựa vào SỐ câu đúng thứ tự)
+                lines = _ocr_lines(img)
+                if lines is None:
+                    return None
+            for ln, left, top in lines:
+                if left > 0.3:
                     continue
-                st_i = m.start() + len(raw) - len(ln)
-                ph = cr.part_head(ln)
-                mq = re.match(r"Câu\s+(\d+)\s*[.:)]", ln)
-                if not ph and not mq:
+                ln = ln.strip()
+                if re.match(r"^\W*\S{0,2}[Hh][AÂẦẢaâầả]N\s+(?:IV|I{1,3}|[1-4])\b", ln):
+                    anchors.append((pi, top, "h", None))
                     continue
-                l, b, r_, t = tp.get_charbox(st_i)
-                if l > W * 0.45:
+                if pidx >= len(parts):
                     continue
-                if ph:
-                    section = cr.PART_NAMES.get(ph.upper())
-                    anchors.append((pi, t, "h", None))
-                elif section:
-                    anchors.append((pi, t, "q", (section, counter[section])))
-                    counter[section] += 1
-        if not anchors or tuple(counter[k] for k in ("mc", "tf", "sa", "tl")) != tuple(counts[i] for i in (0, 1, 2, 3)):
+                mq = re.match(r"^[^\d]{0,8}?(\d{1,2})\s*[.:]\s*\S", ln)
+                if mq and int(mq.group(1)) in (local + 1, glob + 1):
+                    part, cnt = parts[pidx]
+                    anchors.append((pi, top, "q", (part, local)))
+                    local += 1
+                    glob += 1
+                    if local >= cnt:
+                        pidx, local = pidx + 1, 0
+        if not anchors or pidx < len(parts):
             return None
 
-        def px(pi, top):
-            return max(0, int((pages[pi][1] - top - 3) * scale))
+        def px(top):
+            return max(0, int(top - 6))
 
         def cut(p0, y0, p1, y1):
             out = []
             for p in range(p0, p1 + 1):
-                img = pages[p][0]
+                im = pages[p]
                 a = y0 if p == p0 else 0
-                z = y1 if p == p1 else img.height
-                if z - a < 8:
+                z = y1 if p == p1 else im.height
+                if z - a < 12:
                     continue
                 buf = io.BytesIO()
-                img.crop((0, a, img.width, z)).save(buf, "JPEG", quality=72, optimize=True)
+                im.crop((0, a, im.width, z)).save(buf, "JPEG", quality=72, optimize=True)
                 out.append(("img", buf.getvalue()))
             return out
 
-        pieces = cut(0, 0, anchors[0][0], px(anchors[0][0], anchors[0][1]))
+        pieces = cut(0, 0, anchors[0][0], px(anchors[0][1]))
         for k, (pi, top, kind, ref) in enumerate(anchors):
             if k + 1 < len(anchors):
-                pieces += cut(pi, px(pi, top), anchors[k + 1][0], px(anchors[k + 1][0], anchors[k + 1][1]))
+                pieces += cut(pi, px(top), anchors[k + 1][0], px(anchors[k + 1][1]))
             else:
-                pieces += cut(pi, px(pi, top), n - 1, pages[n - 1][0].height)
+                pieces += cut(pi, px(top), n - 1, pages[n - 1].height)
             if kind == "q":
                 pieces.append(("w", ref))
         return pieces

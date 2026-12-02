@@ -10,3 +10,4 @@ pypdf
 
 openpyxl
 pypdfium2
+pytesseract
