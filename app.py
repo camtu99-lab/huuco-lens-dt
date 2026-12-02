@@ -3589,15 +3589,18 @@ def ai_convert_exam(files):
     return h
 
 
+_CONV = getattr(cr, "CONV", None)          # None nếu classroom.py trên máy chủ còn bản cũ: tính năng tự tắt, không lỗi
+
+
 def _conv_file(au, atts):
     """Bản đề đã chuyển (nếu có) của bài giao chứa các tệp atts: (meta, html) hoặc None."""
-    if not atts:
+    if not atts or not _CONV:
         return None
     ck = f"_cvf_{atts[0]['aid']}"
     if ck in st.session_state:
         return st.session_state[ck] or None
     try:
-        fs = cr.list_files(au, atts[0]["aid"], kind=cr.CONV)
+        fs = cr.list_files(au, atts[0]["aid"], kind=_CONV)
         r = (fs[-1], cr.read_file(au, fs[-1]["id"])[1].decode("utf-8", "replace")) if fs else False
     except (OSError, cr.Denied):
         return None
@@ -3609,6 +3612,9 @@ def convert_exam_ui(a, atts):
     """Giáo viên: chuyển đề PDF/ảnh thành đề gõ lại có định dạng chuẩn bằng AI, xem trước/sửa rồi lưu cho học sinh."""
     src = [m for m in atts if cr.ext_of(m["name"]) in ("pdf", "png", "jpg", "jpeg")]
     if not src:
+        return
+    if not _CONV:
+        st.caption(tx("✨ Chuyển đề bằng AI cần cập nhật cả tệp classroom.py lên cùng bản app.py.", "AI conversion needs the updated classroom.py too."))
         return
     aid, au = a["id"], cur_auth()
     st.markdown("**✨ " + tx("Chuyển đề thành định dạng chuẩn bằng AI", "Convert the exam to a clean format with AI") + "**")
@@ -3634,9 +3640,9 @@ def convert_exam_ui(a, atts):
     if draft:
         if c2.button(tx("💾 Lưu cho học sinh", "💾 Save for students"), key=f"conv_save_{aid}"):
             try:
-                for m in cr.list_files(au, aid, kind=cr.CONV):
+                for m in cr.list_files(au, aid, kind=_CONV):
                     cr.delete_file(au, m["id"])
-                cr.add_file(au, aid, cr.CONV, "dechuyen.txt", "text/html", draft.encode("utf-8"), _now().strftime("%Y-%m-%d %H:%M"))
+                cr.add_file(au, aid, _CONV, "dechuyen.txt", "text/html", draft.encode("utf-8"), _now().strftime("%Y-%m-%d %H:%M"))
                 for k in [k for k in st.session_state if str(k).startswith(("_exam_conv_", "_cvf_"))]:
                     st.session_state.pop(k, None)
                 st.session_state["_toast"] = tx("Đã lưu bản đề chuyển. Học sinh sẽ thấy bản này.", "Saved. Students will see this version.")
@@ -3645,7 +3651,7 @@ def convert_exam_ui(a, atts):
                 st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
         if saved and c3.button(tx("🗑️ Bỏ bản chuyển", "🗑️ Remove"), key=f"conv_del_{aid}"):
             try:
-                for m in cr.list_files(au, aid, kind=cr.CONV):
+                for m in cr.list_files(au, aid, kind=_CONV):
                     cr.delete_file(au, m["id"])
                 st.session_state.pop(dk, None)
                 for k in [k for k in st.session_state if str(k).startswith(("_exam_conv_", "_cvf_"))]:
