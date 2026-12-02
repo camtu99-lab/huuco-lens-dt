@@ -2556,11 +2556,29 @@ def _split_fig(b):
     return out + [f'<p class="fig">{i}</p>' for i in imgs]
 
 
+def _number_lists(blocks):
+    """Đề Word đánh số tự động (1., 2., 3.… do danh sách của Word) không có chữ "Câu": đổi mỗi mục thành "Câu N." liên tục để gắn được ô trả lời."""
+    if any(re.match(r"Câu\s+\d+\s*[.:]", _plain(b)) for b in blocks):
+        return blocks
+    out, n = [], 0
+    for b in blocks:
+        if b.startswith("<ol"):
+            lis = re.findall(r"<li[^>]*>(.*?)</li>", b, flags=re.S)
+            if lis and all(len(_plain(x)) > 8 for x in lis) and not any(re.match(r"[A-D]\s*[.)]", _plain(x)) for x in lis):
+                for x in lis:
+                    n += 1
+                    x = re.sub(r"^\s*(?:<p[^>]*>)?|(?:</p>)?\s*$", "", x)
+                    out.append(f"<p><strong>Câu {n}.</strong> {x}</p>")
+                continue
+        out.append(b)
+    return out if n else blocks
+
+
 def tidy_exam(blocks, student=False):
     """Trình bày đề gọn đẹp: mỗi câu một khối, 'Câu N.' đậm, tiêu đề PHẦN căn giữa, hình đưa xuống giữa dưới đề,
     đáp án A–D dính một dòng hoặc rời từng đoạn được gom thành lưới 4/2/1 cột thẳng hàng, ý a) b) c) d) tách từng dòng."""
     items = []                                         # ("opt", html) | ("b", html)
-    for b in _split_br(blocks):
+    for b in _split_br(_number_lists(blocks)):
         figs = []
         if b.startswith("<p") and "<img" in b:
             inner0 = re.sub(r"^<p[^>]*>|</p>$", "", b)
@@ -2627,6 +2645,7 @@ def exam_plan(blocks, sh):
     plan, section, cur, last, placed_items = [], None, None, None, set()
     placed = set()
     counter = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}
+    implicit = not any(cr.part_head(_plain(b)) for b in blocks)      # đề không chia PHẦN: lần lượt gán câu cho phần I, II, III theo số câu của phiếu
 
     def flush():
         nonlocal cur, last, placed_items
@@ -2655,6 +2674,8 @@ def exam_plan(blocks, sh):
             plan.append([b, []])
             continue
         mq = re.match(r"Câu\s+(\d+)\s*[.:)]?(?=\s|$)", t)
+        if mq and implicit:
+            section = next((k_ for k_ in ("mc", "tf", "sa", "tl") if counter[k_] < len(sh.get(k_, []))), None)
         if mq and section:
             flush()
             i = counter[section]                       # theo thứ tự trong phần (đề có thể đánh số nối tiếp 19, 20, …)
@@ -3218,9 +3239,17 @@ def _show_html(h):
 
 def _student_blocks(blocks):
     """Bản đề cho học sinh: cắt phần đáp án nếu còn sót, bỏ dòng 'Đáp án: …', bỏ dấu in đậm ở đáp án A–D và chữ (Đúng)/(Sai) sau ý."""
-    out, seen = [], 0
+    out, seen, skip = [], 0, False
     for b in blocks:
         t = _plain(b)
+        if re.match(r"(?i)\s*(?:Lời\s*giải|Hướng\s*dẫn(?:\s*giải)?|Giải(?:\s*thích)?)\s*[:：]?\s*$", t):
+            skip = True                                     # "Giải:" và bảng/đoạn lời giải phía sau, tới câu kế tiếp
+            continue
+        if skip:
+            if re.match(r"Câu\s+\d+\s*[.:]", t) or cr.part_head(t) or b.startswith("<ol"):
+                skip = False
+            else:
+                continue
         if re.match(r"Câu\s+\d+\s*[.:]", t):
             seen += 1
         if seen >= 1 and cr.KEY_MARK.match(t) and len(t) <= 100 and not re.search(r"[:：]\s*(?:[A-D]\b|[-\d])", t):
