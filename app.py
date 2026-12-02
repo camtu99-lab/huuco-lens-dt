@@ -2699,12 +2699,36 @@ def _html_frame(page, height):
     components.html(page, height=height, scrolling=True)
 
 
+@st.cache_data(show_spinner=False, max_entries=6)
+def _pdf_pages_jpeg(data, scale=1.35, max_pages=40):
+    """Vẽ từng trang PDF thành ảnh JPEG (thư viện pypdfium2). Trả về [] nếu không vẽ được."""
+    try:
+        import io
+        import pypdfium2 as pdfium
+        pdf = pdfium.PdfDocument(data)
+        out = []
+        for i in range(min(len(pdf), max_pages)):
+            img = pdf[i].render(scale=scale).to_pil().convert("RGB")
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=70, optimize=True)
+            out.append(buf.getvalue())
+        return out
+    except Exception:
+        return []
+
+
 def preview_ui(m, data):
     """Xem nội dung tệp ngay trên trang: ảnh, PDF, văn bản, Word. Excel/PowerPoint thì tải về."""
     ext = cr.ext_of(m["name"])
     if ext in ("png", "jpg", "jpeg", "gif"):
         st.image(data, caption=m["name"], use_container_width=True)
     elif ext == "pdf":
+        pages = _pdf_pages_jpeg(data)
+        if pages:                                           # vẽ từng trang thành ảnh: không bị Chrome chặn khung PDF
+            with st.container(height=720):
+                for pg in pages:
+                    st.image(pg, use_container_width=True)
+            return
         import base64 as _b64
         b = _b64.b64encode(data).decode("ascii")
         _html_frame(

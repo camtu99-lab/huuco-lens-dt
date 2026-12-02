@@ -9,3 +9,4 @@ mammoth
 pypdf
 
 openpyxl
+pypdfium2
