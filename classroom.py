@@ -57,7 +57,6 @@ ALLOWED_EXT = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
 IMG_EXT = {"png", "jpg", "jpeg"}
 MAX_IMG_RAW = 20_000_000      # ảnh gốc tối đa 20 MB, sẽ được nén xuống dưới MAX_FILE
 ATT, SUBF = "att", "sub"      # tệp giáo viên đính kèm / tệp học sinh nộp
-CONV = "conv"                 # bản đề đã được AI chuyển thành HTML (giáo viên duyệt, học sinh thấy thay cho PDF/ảnh)
 KEYF = "key"                  # ảnh đáp án mẫu tự luận (giáo viên tải lên, học sinh không thấy); cột học_sinh lưu "tl<số câu>"
 KEY_IMG_MAX = 5               # số ảnh đáp án mẫu tối đa cho mỗi câu tự luận
 TOKEN_DAYS = 14
@@ -680,7 +679,7 @@ def _can_see(auth, m):
         return True
     if not is_student(auth) or m["code"] != auth["cls"] or m["kind"] == KEYF:
         return False
-    return m["kind"] in (ATT, CONV) or hs.slug(m["student"]) == hs.slug(auth["key"])
+    return m["kind"] == ATT or hs.slug(m["student"]) == hs.slug(auth["key"])
 
 
 def add_file(auth, aid, kind, name, mime, data, now, student=None):
@@ -693,12 +692,6 @@ def add_file(auth, aid, kind, name, mime, data, now, student=None):
             raise Denied("Không tìm thấy bài giao.")
         if sum(1 for r in hs.tbl_read("files", FILE_H, force=True) if _pad(r)[1] == aid and _pad(r)[4] == ATT) >= MAX_ATT:
             raise Denied(f"Mỗi bài chỉ đính kèm tối đa {MAX_ATT} tệp.")
-    elif kind == CONV:
-        _need_teacher(auth)
-        asg = next((a for a in _all_asg() if a[0] == aid), None)
-        if not asg:
-            raise Denied("Không tìm thấy bài giao.")
-        code, who = asg[1], ""
     elif kind == KEYF:
         _need_teacher(auth)
         asg = next((a for a in _all_asg() if a[0] == aid), None)
@@ -1036,7 +1029,7 @@ def missing_text(parts, lang="vi"):
     return " · ".join(out)
 
 
-def submit_sheet(auth, aid, ans, now):
+def submit_sheet(auth, aid, ans, now, left=False):
     """Học sinh nộp phiếu; chấm ở máy chủ rồi lưu. Phải làm đủ mọi ô mới được nộp (trừ khi đã hết giờ);
     bài có giới hạn thời gian phải bấm Bắt đầu trước và nộp trong hạn. Trả về kết quả chấm (không lộ đáp án đúng)."""
     if not is_student(auth):
@@ -1060,7 +1053,7 @@ def submit_sheet(auth, aid, ans, now):
             raise Denied("Đã hết giờ làm bài.")
         expired = time.time() >= dl - 3
     miss = missing_parts(cfg, clean)
-    if (miss["mc"] or miss["tf"] or miss["sa"]) and not expired:
+    if (miss["mc"] or miss["tf"] or miss["sa"]) and not expired and not left:        # rời khỏi bài thi: nộp luôn phần đã làm
         raise Denied("Chưa làm đủ các ô, còn thiếu: " + missing_text(miss))
     g = grade_sheet(cfg, clean)
     act = next((x for x in activities(auth, aid) if x["auto"] == AUTO_SHEET), None)
@@ -1069,7 +1062,7 @@ def submit_sheet(auth, aid, ans, now):
         if act and act["tries"] and used >= act["tries"]:
             raise Denied(f"Em đã dùng hết {act['tries']} lần làm bài này. Hãy nhờ giáo viên cho làm lại.")
         hs.tbl_append("sheetsubs", SSUB_H, [aid, auth["cls"], auth["key"], now, json.dumps(clean, ensure_ascii=False), g["score"],
-                                            json.dumps({"detail": g["detail"], "max": g["max"], "right": g["right"]}, ensure_ascii=False)])
+                                            json.dumps({"detail": g["detail"], "max": g["max"], "right": g["right"], **({"left": True} if left else {})}, ensure_ascii=False)])
         if act:
             d = g["detail"]
             wrong = {"mc": [i + 1 for i, x in enumerate(d["mc"]) if x is False], "tf": [i + 1 for i, x in enumerate(d["tf"]) if isinstance(x, list) and False in x],
@@ -1139,7 +1132,7 @@ def sheet_results(auth, aid, student=None, force=False):
         except ValueError:
             sc = 0.0
         out.append({"student": r[2], "ts": r[3], "score": sc, "max": d.get("max", 0), "detail": d.get("detail", {}),
-                    "right": d.get("right", {}), "answers": a})
+                    "right": d.get("right", {}), "answers": a, "left": bool(d.get("left"))})
     return out
 
 
@@ -1782,6 +1775,41 @@ def strip_pdf_from(data, first_key_page):
         out = BytesIO()
         w.write(out)
         return out.getvalue()
+    except Exception:
+        return None
+
+
+def clean_pdf_marks(data, limit=2_800_000, skip_top=0.06, skip_title=0.22):
+    """Bản PDF cho học sinh: xóa các nét viết tay MÀU (bút đỏ, xanh, lục, tô vàng/lục) ra khỏi PDF đề đã in/quét.
+    Chữ đen của đề được giữ; nét viết tay màu đen/xám thì không phân biệt được nên vẫn còn. Trả về PDF mới (mỗi trang là ảnh xám) hoặc None nếu không làm được."""
+    from io import BytesIO
+    try:
+        import pypdfium2 as pdfium
+        from PIL import Image, ImageChops, ImageFilter
+    except ImportError:
+        return None
+    try:
+        pdf = pdfium.PdfDocument(data)
+        n = len(pdf)
+        if not n or n > 40:
+            return None
+        for scale, q in ((1.5, 68), (1.3, 58), (1.1, 50)):
+            pages = []
+            for i in range(n):
+                im = pdf[i].render(scale=scale).to_pil().convert("RGB")
+                h_, s_, v_ = im.convert("HSV").split()
+                core = ImageChops.multiply(s_.point(lambda x: 255 if x >= 100 else 0), v_.point(lambda x: 255 if x >= 100 else 0))      # nét bút màu
+                grow = ImageChops.multiply(core.filter(ImageFilter.MaxFilter(5)), v_.point(lambda x: 255 if x >= 140 else 0))         # viền mờ quanh nét, không đụng chữ đen
+                mask = ImageChops.lighter(core, grow)
+                top = int(im.height * (skip_title if i == 0 else skip_top))      # trang 1: giữ khối tiêu đề (số đề, tên trường); các trang: giữ dòng đầu trang
+                mask.paste(0, (0, 0, im.width, top))
+                im.paste((255, 255, 255), mask=mask)
+                pages.append(im.convert("L"))
+            out = BytesIO()
+            pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=72 * scale, quality=q)
+            if out.tell() <= limit:
+                return out.getvalue()
+        return None
     except Exception:
         return None
 
