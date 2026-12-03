@@ -3948,9 +3948,45 @@ def _sheet_split_wanted(au, a, atts):
         return False
 
 
+def _default_ui_mode():
+    """Đoán thiết bị từ trình duyệt: điện thoại/máy tính bảng nhỏ -> 'phone', còn lại -> 'desktop'."""
+    try:
+        ua = st.context.headers.get("User-Agent", "") or ""
+    except Exception:
+        ua = ""
+    return "phone" if re.search(r"Mobi|Android|iPhone|iPod", ua) else "desktop"
+
+
+_PHONE_CSS = """<style>
+.block-container{padding:0.7rem 0.6rem 3rem 0.6rem !important;}
+div[role="radiogroup"] label{padding:.45rem .9rem !important;font-size:1.08rem !important;}
+div[data-testid="stForm"] button[kind="primaryFormSubmit"], div[data-testid="stFormSubmitButton"] button{width:100%;padding:.7rem 1rem;font-size:1.1rem;}
+.stTabs [data-baseweb="tab"]{font-size:1.05rem;padding:.7rem 1rem;}
+</style>"""
+
+
 def _sheet_with_exam(a, atts, split):
     if not split:
         answer_sheet_ui(a, atts)
+        return
+    au, aid = cur_auth(), a["id"]
+    if "_ui_mode" not in st.session_state:
+        st.session_state["_ui_mode"] = _default_ui_mode()
+    try:
+        started = bool(cr.asg_minutes(aid)) and cr.get_start(au, aid) is not None
+    except (OSError, cr.Denied):
+        started = False
+    labels = {"desktop": tx("💻 Máy tính (đề bên trái, phiếu bên phải)", "💻 Computer (exam left, sheet right)"),
+              "phone": tx("📱 Điện thoại (chuyển qua lại giữa Đề và Phiếu)", "📱 Phone (switch between Exam and Sheet)")}
+    mode = st.radio(tx("Giao diện", "Layout"), ["desktop", "phone"], format_func=labels.get, horizontal=True, key="_ui_mode", disabled=started,
+                    help=tx("Chọn trước khi bấm Bắt đầu; đang làm bài thì không đổi được để khỏi mất đáp án đã chọn.", "Choose before you start; it is locked during the test so your answers are not lost."))
+    if mode == "phone":
+        st.markdown(_PHONE_CSS, unsafe_allow_html=True)
+        t_exam, t_sheet = st.tabs([tx("📄 Đề bài", "📄 Exam"), tx("✍️ Phiếu trả lời", "✍️ Answer sheet")])
+        with t_exam:
+            left = st.container(height=640)
+        with t_sheet:
+            answer_sheet_ui(a, atts, side=left)
         return
     c_exam, c_sheet = st.columns([3, 2])
     with c_exam:
