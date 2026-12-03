@@ -44,12 +44,13 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
-PARSER_VER = 6          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
+PARSER_VER = 8          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
 TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
 TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
 DATA_H = ["id_tep", "stt", "du_lieu_base64"]
-MAX_FILE = 1_000_000          # byte; tệp nằm trong ô Google Sheets nên giữ nhỏ
+MAX_FILE = 3_000_000          # byte; tệp nằm trong ô Google Sheets nên giữ nhỏ (đề PDF/Word tối đa 3 MB)
+IMG_STORE = 1_000_000         # byte; ảnh png/jpg được nén xuống dưới mức này như trước
 CHUNK = 45_000                # ký tự base64 mỗi ô (Sheets cho tối đa 50 000)
 MAX_ATT = 5                   # số tệp đính kèm tối đa cho một bài giao
 ALLOWED_EXT = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "png", "jpg", "jpeg", "gif", "zip"}
@@ -649,7 +650,7 @@ def shrink_image(name, data):
         im = bg
     else:
         im = im.convert("RGB")
-    target = int(MAX_FILE * 0.9)
+    target = int(IMG_STORE * 0.9)
     side = 2000
     while True:
         w = im.copy()
@@ -719,7 +720,7 @@ def add_file(auth, aid, kind, name, mime, data, now, student=None):
         raise Denied("Tệp rỗng.")
     if len(data) > size_limit(name):
         raise Denied(f"Tệp quá lớn (tối đa {size_limit(name) // 1_000_000 if ext_of(name) in IMG_EXT else MAX_FILE // 1000} {'MB' if ext_of(name) in IMG_EXT else 'KB'}).")
-    if ext_of(name) in IMG_EXT and len(data) > MAX_FILE // 2:
+    if ext_of(name) in IMG_EXT and len(data) > IMG_STORE // 2:
         name, data, mime = shrink_image(name, data)
     fid = secrets.token_hex(5)
     b64 = base64.b64encode(data).decode("ascii")
@@ -1028,7 +1029,7 @@ def missing_text(parts, lang="vi"):
     return " · ".join(out)
 
 
-def submit_sheet(auth, aid, ans, now):
+def submit_sheet(auth, aid, ans, now, left=False):
     """Học sinh nộp phiếu; chấm ở máy chủ rồi lưu. Phải làm đủ mọi ô mới được nộp (trừ khi đã hết giờ);
     bài có giới hạn thời gian phải bấm Bắt đầu trước và nộp trong hạn. Trả về kết quả chấm (không lộ đáp án đúng)."""
     if not is_student(auth):
@@ -1052,7 +1053,7 @@ def submit_sheet(auth, aid, ans, now):
             raise Denied("Đã hết giờ làm bài.")
         expired = time.time() >= dl - 3
     miss = missing_parts(cfg, clean)
-    if (miss["mc"] or miss["tf"] or miss["sa"]) and not expired:
+    if (miss["mc"] or miss["tf"] or miss["sa"]) and not expired and not left:        # rời khỏi bài thi: nộp luôn phần đã làm
         raise Denied("Chưa làm đủ các ô, còn thiếu: " + missing_text(miss))
     g = grade_sheet(cfg, clean)
     act = next((x for x in activities(auth, aid) if x["auto"] == AUTO_SHEET), None)
@@ -1061,7 +1062,7 @@ def submit_sheet(auth, aid, ans, now):
         if act and act["tries"] and used >= act["tries"]:
             raise Denied(f"Em đã dùng hết {act['tries']} lần làm bài này. Hãy nhờ giáo viên cho làm lại.")
         hs.tbl_append("sheetsubs", SSUB_H, [aid, auth["cls"], auth["key"], now, json.dumps(clean, ensure_ascii=False), g["score"],
-                                            json.dumps({"detail": g["detail"], "max": g["max"], "right": g["right"]}, ensure_ascii=False)])
+                                            json.dumps({"detail": g["detail"], "max": g["max"], "right": g["right"], **({"left": True} if left else {})}, ensure_ascii=False)])
         if act:
             d = g["detail"]
             wrong = {"mc": [i + 1 for i, x in enumerate(d["mc"]) if x is False], "tf": [i + 1 for i, x in enumerate(d["tf"]) if isinstance(x, list) and False in x],
@@ -1131,7 +1132,7 @@ def sheet_results(auth, aid, student=None, force=False):
         except ValueError:
             sc = 0.0
         out.append({"student": r[2], "ts": r[3], "score": sc, "max": d.get("max", 0), "detail": d.get("detail", {}),
-                    "right": d.get("right", {}), "answers": a})
+                    "right": d.get("right", {}), "answers": a, "left": bool(d.get("left"))})
     return out
 
 
@@ -1314,7 +1315,9 @@ def _parse_table_groups(rows):
             elif any(re.fullmatch(r"[A-D]", f) for f in fields):
                 mc[num] = next(f for f in fields if re.fullmatch(r"[A-D]", f))
             else:
-                sa[num] = fields[-1][:40]
+                ans_c = next((j for j in range(c + 1, min(end, len(rows[hi]))) if re.fullmatch(r"đáp\s*án|kết\s*quả", rows[hi][j].strip(), re.I)), None)
+                cell_a = r[ans_c].strip() if ans_c is not None and ans_c < len(r) else ""
+                sa[num] = (cell_a or fields[-1])[:40]            # ưu tiên cột "Đáp án", không lấy nhầm cột "Cách giải/Giải thích"
     for n, d in tfd.items():
         if len(d) >= 2:
             tf[n] = "".join("Đ" if d[L] else "S" for L in sorted(d))
@@ -1341,7 +1344,21 @@ def _parse_key_region(region, struct_hint=None):
         if e[0] == "t":
             rows = [[c.strip() for c in r] for r in e[1] if any(c.strip() for c in r)]
             used = False
-            for a, b in zip(rows, rows[1:]):                      # hàng số câu + hàng đáp án (bảng ngang)
+            # bảng đúng/sai xoay ngang: tiêu đề 'Mã đề | Câu 1 | Câu 2 …', mỗi hàng là một ý a, b, c, d
+            qcols = [(j, int(re.sub(r"\D", "", c))) for j, c in enumerate(rows[0]) if j > 0 and re.fullmatch(r"(?:Câu\s*)?\d{1,2}", c.strip(), re.I)] if rows else []
+            body = [r for r in rows[1:] if r and re.fullmatch(r"(?:ý\s*)?[a-d]\s*[).:]?", r[0].strip(), re.I)]
+            if qcols and len(body) >= 2:
+                for r in body:
+                    letter = re.search(r"[a-d]", r[0].strip().lower()).group(0)
+                    for j, q in qcols:
+                        v = r[j].strip().upper() if j < len(r) else ""
+                        if v in ("Đ", "ĐÚNG", "D", "T", "TRUE"):
+                            tfd_tab.setdefault(q, {})[letter] = True
+                            used = True
+                        elif v in ("S", "SAI", "F", "FALSE"):
+                            tfd_tab.setdefault(q, {})[letter] = False
+                            used = True
+            for a, b in ([] if used else zip(rows, rows[1:])):    # hàng số câu + hàng đáp án (bảng ngang)
                 if len(a) == len(b) and len(a) >= 3 and sum(bool(re.fullmatch(r"\d{1,2}[a-d]", c.strip(), re.I)) for c in a) >= 2:
                     # bảng đúng/sai theo ý ("1a 1b 1c 1d 2a …") có thể nối tiếp các ô trả lời ngắn ("1 2 3 4") ở cùng hàng
                     seen_tf = False
@@ -1374,6 +1391,22 @@ def _parse_key_region(region, struct_hint=None):
                     elif len(na) >= (2 if part == "sa" else 3) and all(re.fullmatch(r"-?\d[\d.,]*\s*\S{0,6}", c.strip()) for c in nb) and (part == "sa" or (part is None and (mc or tf)) or not all(re.fullmatch(r"\d{1,2}", c) for c in nb)):
                         sa.update({n: y.strip()[:40] for n, y in zip(nums, nb)})
                         used = True
+            if not used and rows:                                  # tiêu đề cột là ý: "Câu | a | b | c | d" (hoặc "Ý a", "a)"); mỗi hàng là một câu
+                lcols = {j: re.search(r"[a-d]", c.strip().lower()).group(0) for j, c in enumerate(rows[0])
+                         if j > 0 and re.fullmatch(r"(?:ý\s*)?[a-d]\s*[).:]?", c.strip(), re.I)}
+                if len(lcols) >= 2:
+                    for r in rows[1:]:
+                        mq = re.fullmatch(r"(?:Câu\s*)?(\d{1,2})\s*[.:]?", r[0].strip(), re.I) if r else None
+                        if not mq:
+                            continue
+                        for j, L in lcols.items():
+                            v = r[j].strip().upper().rstrip(".") if j < len(r) else ""
+                            if v in ("Đ", "ĐÚNG", "D", "T", "TRUE"):
+                                tfd_tab.setdefault(int(mq.group(1)), {})[L] = True
+                                used = True
+                            elif v in ("S", "SAI", "F", "FALSE"):
+                                tfd_tab.setdefault(int(mq.group(1)), {})[L] = False
+                                used = True
             if not used:
                 g_mc, g_tf, g_sa = _parse_table_groups(rows)
                 if g_mc or g_tf or g_sa:
@@ -1662,9 +1695,10 @@ def analyze_key_file(name, data):
         raise Denied("Chỉ đọc file .docx, .pdf hoặc .txt.")
     els = text_elements(text)
     r = extract_key_els(els)
-    if not r["mc"]:                                            # PDF làm phẳng bảng: mỗi ô một dòng
+    km = _key_marker(els)
+    has_q = any(e[0] == "p" and re.match(r"Câu\s+\d+\s*[.:]", e[1]) for e in els)
+    if not r["mc"] and (km is not None or not has_q):         # PDF làm phẳng bảng: mỗi ô một dòng (đề không có phần đáp án thì không đoán, kẻo lấy nhầm "A. 3  B. 6" làm đáp án)
         flat = " ".join(e[1] for e in els) + " "
-        km = _key_marker(els)
         if km is not None:
             flat = " ".join(e[1] for e in els[km + 1:]) + " "
         m = re.search(r"Câu\s+((?:\d{1,2}\s+){3,})Đáp\s*án\s+((?:[A-D]\s+){3,})", flat)
@@ -1712,6 +1746,99 @@ def strip_key_docx(data):
         for it in zin.infolist():
             zo.writestr(it, new.encode("utf-8") if it.filename == "word/document.xml" else zin.read(it.filename))
     return out.getvalue()
+
+
+def pdf_page_texts(data):
+    """Chữ của từng trang PDF (PDF ảnh quét cho chuỗi rỗng). Cần pypdf."""
+    from io import BytesIO
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        raise Denied("Máy chủ chưa cài pypdf nên chưa đọc được PDF (thêm pypdf vào requirements.txt).")
+    try:
+        return [(pg.extract_text() or "") for pg in PdfReader(BytesIO(data)).pages]
+    except Exception:
+        raise Denied("Không đọc được file PDF này.")
+
+
+def strip_pdf_from(data, first_key_page):
+    """Bản PDF dành cho học sinh: giữ các trang trước trang đáp án (first_key_page tính từ 0). None nếu không cắt được."""
+    from io import BytesIO
+    from pypdf import PdfReader, PdfWriter
+    try:
+        r = PdfReader(BytesIO(data))
+        if not 0 < first_key_page < len(r.pages):
+            return None
+        w = PdfWriter()
+        for i in range(first_key_page):
+            w.add_page(r.pages[i])
+        out = BytesIO()
+        w.write(out)
+        return out.getvalue()
+    except Exception:
+        return None
+
+
+def clean_pdf_marks(data, limit=2_800_000, skip_top=0.06, skip_title=0.22):
+    """Bản PDF cho học sinh: xóa các nét viết tay MÀU (bút đỏ, xanh, lục, tô vàng/lục) ra khỏi PDF đề đã in/quét.
+    Chữ đen của đề được giữ; nét viết tay màu đen/xám thì không phân biệt được nên vẫn còn. Trả về PDF mới (mỗi trang là ảnh xám) hoặc None nếu không làm được."""
+    from io import BytesIO
+    try:
+        import pypdfium2 as pdfium
+        from PIL import Image, ImageChops, ImageFilter
+    except ImportError:
+        return None
+    try:
+        pdf = pdfium.PdfDocument(data)
+        n = len(pdf)
+        if not n or n > 40:
+            return None
+        for scale, q in ((1.5, 68), (1.3, 58), (1.1, 50)):
+            pages = []
+            for i in range(n):
+                im = pdf[i].render(scale=scale).to_pil().convert("RGB")
+                h_, s_, v_ = im.convert("HSV").split()
+                core = ImageChops.multiply(s_.point(lambda x: 255 if x >= 100 else 0), v_.point(lambda x: 255 if x >= 100 else 0))      # nét bút màu
+                grow = ImageChops.multiply(core.filter(ImageFilter.MaxFilter(5)), v_.point(lambda x: 255 if x >= 140 else 0))         # viền mờ quanh nét, không đụng chữ đen
+                mask = ImageChops.lighter(core, grow)
+                top = int(im.height * (skip_title if i == 0 else skip_top))      # trang 1: giữ khối tiêu đề (số đề, tên trường); các trang: giữ dòng đầu trang
+                mask.paste(0, (0, 0, im.width, top))
+                im.paste((255, 255, 255), mask=mask)
+                pages.append(im.convert("L"))
+            out = BytesIO()
+            pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=72 * scale, quality=q)
+            if out.tell() <= limit:
+                return out.getvalue()
+        return None
+    except Exception:
+        return None
+
+
+def analyze_pdf_exam(data):
+    """Phân tích PDF đề (có lớp chữ): số câu, đáp án đọc được, và nếu file gồm cả đề lẫn đáp án thì cắt phần đáp án ra khỏi bản học sinh.
+    Trả về cùng dạng với analyze_docx, thêm 'scanned' (PDF ảnh quét, không có chữ), 'pages', 'kept_pages'."""
+    texts = pdf_page_texts(data)
+    base = analyze_key_file("de.pdf", data)
+    info = {**base, "key_only": False, "has_marker": False, "stripped": None,
+            "scanned": not "".join(texts).strip(), "pages": len(texts), "kept_pages": 0}
+    if info["scanned"]:
+        return info
+    q_seen = 0
+    for i, t in enumerate(texts):
+        lines = [x.strip() for x in t.splitlines() if x.strip()]
+        for k, ln in enumerate(lines):
+            if re.match(r"Câu\s+\d+\s*[.:]", ln):
+                q_seen += 1
+            if KEY_MARK.match(ln) and len(ln) <= 100 and not re.search(r"[:：]\s*(?:[A-D]\b|[-\d])", ln):
+                if q_seen == 0:                                   # chưa có câu hỏi nào trước tiêu đề đáp án: file chỉ có đáp án
+                    info["key_only"] = i == 0
+                    return info
+                info["has_marker"] = True
+                if k <= 2 and i > 0:                              # tiêu đề đáp án ở đầu trang: cắt nguyên từ trang này
+                    info["stripped"] = strip_pdf_from(data, i)
+                    info["kept_pages"] = i if info["stripped"] else 0
+                return info                                       # tiêu đề giữa trang: không cắt được nửa trang, báo giáo viên
+    return info
 
 
 def cfg_from_key(key, struct):
