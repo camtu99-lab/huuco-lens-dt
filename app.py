@@ -3965,36 +3965,54 @@ div[data-testid="stForm"] button[kind="primaryFormSubmit"], div[data-testid="stF
 </style>"""
 
 
+def _ui_mode():
+    """Giao diện đang dùng: học sinh chọn ở thanh bên (Tự động / Máy tính / Điện thoại); 'Tự động' đoán theo trình duyệt."""
+    pref = st.session_state.get("_ui_pref", "auto")
+    return pref if pref in ("desktop", "phone") else _default_ui_mode()
+
+
+def _set_ui_pref(v):
+    st.session_state["_ui_pref"] = v
+
+
+_RATIOS = {"exam": ([3, 2], "Đề rộng hơn", "Exam wider"), "even": ([1, 1], "Cân bằng", "Balanced"), "sheet": ([2, 3], "Phiếu rộng hơn", "Sheet wider")}
+
+
 def _sheet_with_exam(a, atts, split):
     if not split:
         answer_sheet_ui(a, atts)
         return
     au, aid = cur_auth(), a["id"]
-    if "_ui_mode" not in st.session_state:
-        st.session_state["_ui_mode"] = _default_ui_mode()
+    mode = _ui_mode()
     try:
         started = bool(cr.asg_minutes(aid)) and cr.get_start(au, aid) is not None
     except (OSError, cr.Denied):
         started = False
-    labels = {"desktop": tx("💻 Máy tính (đề bên trái, phiếu bên phải)", "💻 Computer (exam left, sheet right)"),
-              "phone": tx("📱 Điện thoại (chuyển qua lại giữa Đề và Phiếu)", "📱 Phone (switch between Exam and Sheet)")}
-    mode = st.radio(tx("Giao diện", "Layout"), ["desktop", "phone"], format_func=labels.get, horizontal=True, key="_ui_mode", disabled=started,
-                    help=tx("Chọn trước khi bấm Bắt đầu; đang làm bài thì không đổi được để khỏi mất đáp án đã chọn.", "Choose before you start; it is locked during the test so your answers are not lost."))
+    with st.expander(tx("⚙️ Điều chỉnh giao diện", "⚙️ Adjust the layout"), expanded=False):
+        b1, b2 = st.columns(2)
+        b1.button(tx("💻 Giao diện máy tính", "💻 Computer layout"), key=f"ui_d_{aid}", disabled=started or mode == "desktop", use_container_width=True, on_click=_set_ui_pref, args=("desktop",))
+        b2.button(tx("📱 Giao diện điện thoại", "📱 Phone layout"), key=f"ui_p_{aid}", disabled=started or mode == "phone", use_container_width=True, on_click=_set_ui_pref, args=("phone",))
+        if "_ui_h" not in st.session_state:
+            st.session_state["_ui_h"] = 640 if mode == "phone" else 780
+        st.slider(tx("Chiều cao khung đề / phiếu (px)", "Panel height (px)"), 480, 1100, step=20, key="_ui_h", disabled=started)
+        if mode == "desktop":
+            st.radio(tx("Độ rộng hai khung", "Panel widths"), list(_RATIOS), format_func=lambda k: tx(_RATIOS[k][1], _RATIOS[k][2]), horizontal=True, key="_ui_ratio", disabled=started)
+        st.caption(tx("Chọn xong trước khi bấm Bắt đầu; đang làm bài thì khóa để không mất đáp án đã chọn. Cũng đổi được ở thanh bên: mục Giao diện.", "Set this before you start; it is locked during the test so no answers are lost. Also available in the sidebar."))
+    h = int(st.session_state.get("_ui_h", 780))
     if mode == "phone":
-        st.markdown(_PHONE_CSS, unsafe_allow_html=True)
         t_exam, t_sheet = st.tabs([tx("📄 Đề bài", "📄 Exam"), tx("✍️ Phiếu trả lời", "✍️ Answer sheet")])
         with t_exam:
-            left = st.container(height=640)
+            left = st.container(height=h)
         with t_sheet:
             answer_sheet_ui(a, atts, side=left)
         return
-    c_exam, c_sheet = st.columns([3, 2])
+    c_exam, c_sheet = st.columns(_RATIOS.get(st.session_state.get("_ui_ratio", "exam"), _RATIOS["exam"])[0])
     with c_exam:
         st.caption(tx("📄 ĐỀ BÀI (cuộn trong khung)", "📄 EXAM (scroll inside the frame)"))
-        left = st.container(height=780)
+        left = st.container(height=h)
     with c_sheet:
         st.caption(tx("✍️ PHIẾU TRẢ LỜI", "✍️ ANSWER SHEET"))
-        with st.container(height=780):
+        with st.container(height=h):
             answer_sheet_ui(a, atts, side=left)
 
 
@@ -9263,6 +9281,11 @@ with st.sidebar:
     st.markdown(f'<div class="dna"><img src="{_img_uri("side_hex.png")}"></div>', unsafe_allow_html=True)
     _ACCT_SLOT = st.container(key="sbacct")   # điền ở cuối trang để số liệu phản ánh cả bài vừa nộp
     st.selectbox("🌐 " + {"vi": "Ngôn ngữ", "en": "Language"}.get(i18n.lang(), "Ngôn ngữ · Language"), i18n.LANGS, format_func=i18n.LANG_NAMES.get, key="lang", on_change=on_lang)
+    st.session_state.setdefault("_ui_pref", "auto")
+    st.selectbox("🖥️ " + tx("Giao diện", "Layout"), ["auto", "desktop", "phone"], key="_ui_pref",
+                 format_func=lambda v: {"auto": tx("Tự động", "Auto"), "desktop": tx("💻 Máy tính", "💻 Computer"), "phone": tx("📱 Điện thoại", "📱 Phone")}[v])
+if _ui_mode() == "phone":                                   # giao diện điện thoại: chữ/nút to, lề gọn, áp dụng cho cả app
+    st.markdown(_PHONE_CSS, unsafe_allow_html=True)
 
 # Trên điện thoại: tự đóng thanh bên sau khi chọn một mục (mã chạy trong trang chính để không bị hủy khi làm mới)
 components.html("""<script>
