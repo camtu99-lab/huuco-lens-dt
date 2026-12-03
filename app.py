@@ -8474,7 +8474,7 @@ def structure_result(r, from_img):
     common = r.get("ten_thuong_goi") if r.get("ten_thuong_goi") and r.get("ten_thuong_goi") != name else ""
     groups = " · ".join(r.get("nhom_chuc") or []) or "—"
     kind = r.get("loai_hop_chat") or ""
-    a, b = st.columns([1, 1.2], gap="medium")
+    a, b = st.columns([1, 1.5], gap="medium")
     with a:
         st.markdown('<div class="molbox">', unsafe_allow_html=True)
         st.image(mol_dark_png(mol))
@@ -8608,14 +8608,14 @@ DARK_CSS = """
 /* thẻ kết quả cấu trúc */
 .molbox{background:radial-gradient(circle at 50% 55%,rgba(5,179,177,.28),transparent 70%);border-radius:1.2rem;padding:.4rem}
 .rescard{border:1.5px solid rgba(5,194,192,.55);background:rgba(7,38,54,.6);border-radius:1.2rem;padding:1rem 1.2rem;box-shadow:0 0 1.2rem rgba(5,173,176,.22)}
-.rescard .rt{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
-.block-container .rescard h3{margin:0;color:#fff;font-size:1.5rem}
-.kind{font-size:.78rem;color:#c0deed;border:1px solid rgba(5,209,208,.5);border-radius:99px;padding:.15rem .7rem;white-space:nowrap}
+.rescard .rt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem .6rem}
+.block-container .rescard h3{margin:0;color:#fff;font-size:1.3rem;line-height:1.3;flex:1 1 100%;min-width:0;overflow-wrap:anywhere;word-break:normal}
+.kind{font-size:.78rem;color:#c0deed;border:1px solid rgba(5,209,208,.5);border-radius:99px;padding:.15rem .7rem;max-width:100%}
 .rescard .chip{display:inline-block;margin:.4rem 0 .5rem;background:rgba(5,195,199,.25);color:#e1eff6;border-radius:.6rem;padding:.1rem .7rem;font-weight:700;font-size:.9rem}
 .irow{display:flex;align-items:center;gap:.8rem;padding:.55rem 0;border-top:1px solid rgba(5,209,208,.22)}
 .irow span{color:#c0deed;display:grid;place-items:center;flex:0 0 auto}
-.irow em{font-style:normal;color:#aed4e7;font-size:.88rem;flex:0 0 7.5rem}
-.irow b{color:#fff;font-size:.95rem;word-break:break-all}
+.irow em{font-style:normal;color:#aed4e7;font-size:.88rem;flex:0 0 7rem;white-space:nowrap}
+.irow b{color:#fff;font-size:.95rem;flex:1 1 0;min-width:0;overflow-wrap:anywhere;word-break:normal}
 .verify{margin-top:1rem;border:1.5px solid rgba(6,232,203,.6);background:linear-gradient(180deg,rgba(7,51,72,.55),rgba(6,34,48,.6));border-radius:1.2rem;padding:.9rem 1.2rem;box-shadow:0 0 1.5rem rgba(6,225,199,.25)}
 .vh{display:flex;align-items:center;gap:.7rem;margin-bottom:.4rem}
 .vh b{color:#fff;font-size:1.3rem;font-weight:800}
