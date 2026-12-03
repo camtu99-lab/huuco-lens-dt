@@ -9282,7 +9282,11 @@ with st.sidebar:
     _ACCT_SLOT = st.container(key="sbacct")   # điền ở cuối trang để số liệu phản ánh cả bài vừa nộp
     st.selectbox("🌐 " + {"vi": "Ngôn ngữ", "en": "Language"}.get(i18n.lang(), "Ngôn ngữ · Language"), i18n.LANGS, format_func=i18n.LANG_NAMES.get, key="lang", on_change=on_lang)
     st.session_state.setdefault("_ui_pref", "auto")
-    st.selectbox("🖥️ " + tx("Giao diện", "Layout"), ["auto", "desktop", "phone"], key="_ui_pref",
+    _ui_opts = ["auto", "desktop", "phone"]
+    _ui_wk = "_ui_pref_w_" + i18n.lang()      # khóa theo ngôn ngữ: đổi ngôn ngữ thì ô chọn được dựng lại, không còn giữ chữ cũ
+    st.session_state[_ui_wk] = st.session_state["_ui_pref"] if st.session_state["_ui_pref"] in _ui_opts else "auto"
+    st.selectbox("🖥️ " + tx("Giao diện", "Layout"), _ui_opts, key=_ui_wk,
+                 on_change=lambda k=_ui_wk: st.session_state.__setitem__("_ui_pref", st.session_state[k]),
                  format_func=lambda v: {"auto": tx("Tự động", "Auto"), "desktop": tx("💻 Máy tính", "💻 Computer"), "phone": tx("📱 Điện thoại", "📱 Phone")}[v])
 if _ui_mode() == "phone":                                   # giao diện điện thoại: chữ/nút to, lề gọn, áp dụng cho cả app
     st.markdown(_PHONE_CSS, unsafe_allow_html=True)
