@@ -1314,6 +1314,7 @@ ISO_GROUPS = [
     ("xeton", "[#6][CX3](=O)[#6]"), ("axit cacboxylic", "[CX3](=O)[OX2H1]"), ("este", "[CX3](=O)[OX2][#6]"),
     ("amin bậc I", "[NX3;H2;!$(NC=[O,N,S])][#6]"), ("amin bậc II", "[NX3;H1;!$(NC=[O,N,S])]([#6])[#6]"),
     ("amin bậc III", "[NX3;H0;!$(NC=[O,N,S])]([#6])([#6])[#6]"), ("amit", "[NX3][CX3]=O"),
+    ("amin thơm (arylamine)", "[NX3;+0;!$(NC=[O,N,S])]c"),          # N gắn TRỰC TIẾP vào C của vòng thơm; benzylamin (N gắn vào CH2) không tính
     ("nitro", "[N+](=O)[O-]"), ("nitrin", "[CX2]#[NX1]"), ("anken (C=C)", "[CX3]=[CX3]"), ("ankin (C≡C)", "[CX2]#[CX2]"),
     ("hợp chất thơm", "a"), ("dẫn xuất halogen", "[#6][F,Cl,Br,I]"),
 ]
@@ -1396,6 +1397,7 @@ GROUP_VOCAB = {
     "axit cacboxylic": ["axit cacboxylic"], "este": ["este"],
     "amin": ["amin bậc I", "amin bậc II", "amin bậc III"], "amin bậc I": ["amin bậc I"],
     "amin bậc II": ["amin bậc II"], "amin bậc III": ["amin bậc III"], "amit": ["amit"], "nitro": ["nitro"],
+    "amin thơm": ["amin thơm (arylamine)"], "arylamine": ["amin thơm (arylamine)"],
     "nitrin": ["nitrin"], "dẫn xuất halogen": ["dẫn xuất halogen"],
 }
 PRESETS = {
@@ -1487,7 +1489,8 @@ def pass_filters(m, labels, p):
 
 
 PARSE_PROMPT = """Bạn là bộ PHÂN TÍCH CÂU HỎI Hóa học. Nhiệm vụ DUY NHẤT: trích tham số từ câu hỏi về đồng phân. TUYỆT ĐỐI không đếm, không liệt kê chất, không trả lời câu hỏi.
-Từ vựng nhóm (chỉ dùng đúng các chuỗi này): ankan, xicloankan, anken, ankin, thơm, ancol, ancol bậc I, ancol bậc II, ancol bậc III, phenol, ete, anđehit, xeton, axit cacboxylic, este, amin, amin bậc I, amin bậc II, amin bậc III, amit, nitro, nitrin, dẫn xuất halogen.
+Từ vựng nhóm (chỉ dùng đúng các chuỗi này): ankan, xicloankan, anken, ankin, thơm, ancol, ancol bậc I, ancol bậc II, ancol bậc III, phenol, ete, anđehit, xeton, axit cacboxylic, este, amin, amin bậc I, amin bậc II, amin bậc III, amin thơm, amit, nitro, nitrin, dẫn xuất halogen.
+Nhóm "amin thơm" (arylamine) chỉ dùng khi câu hỏi nói arylamine hoặc amin thơm: amin có nguyên tử N gắn TRỰC TIẾP vào vòng benzen (anilin, toluidin, N-metylanilin); benzylamin (N gắn vào nhóm CH2) KHÔNG thuộc nhóm này.
 Chỉ trả về MỘT đối tượng JSON, không markdown:
 {"cong_thuc":"công thức phân tử viết liền, ví dụ C4H8O2, hoặc null",
 "chat_goc":"tên hoặc SMILES của chất nếu câu hỏi nhắc một chất cụ thể thay vì công thức, hoặc null",
@@ -8474,7 +8477,7 @@ def structure_result(r, from_img):
     common = r.get("ten_thuong_goi") if r.get("ten_thuong_goi") and r.get("ten_thuong_goi") != name else ""
     groups = " · ".join(r.get("nhom_chuc") or []) or "—"
     kind = r.get("loai_hop_chat") or ""
-    a, b = st.columns([1, 1.5], gap="medium")
+    a, b = st.columns([1, 1.2], gap="medium")
     with a:
         st.markdown('<div class="molbox">', unsafe_allow_html=True)
         st.image(mol_dark_png(mol))
@@ -8484,8 +8487,9 @@ def structure_result(r, from_img):
                 ("scale", tx("Khối lượng mol", "Molar mass"), f'{num["mass"]:.2f} g/mol'),
                 ("code", tx("Mã SMILES", "SMILES"), html.escape(smiles)),
                 ("isomer", tx("Nhóm chức", "Functional groups"), html.escape(groups))]
+        name_html = re.sub(r"([-,])", r"\1<wbr>", html.escape(name))     # cho phép xuống dòng ở dấu gạch/phẩy, không bẻ giữa chữ
         body = "".join(f'<div class="irow"><span>{icon_svg(ic, "currentColor", 20, 1.7)}</span><em>{html.escape(k)}</em><b>{v}</b></div>' for ic, k, v in rows)
-        st.markdown(f'<div class="rescard"><div class="rt"><h3>{html.escape(name)}</h3>' + (f'<span class="kind">{html.escape(kind)}</span>' if kind else "")
+        st.markdown(f'<div class="rescard"><div class="rt"><h3>{name_html}</h3>' + (f'<span class="kind">{html.escape(kind)}</span>' if kind else "")
                     + "</div>" + (f'<div class="chip">{html.escape(common)}</div>' if common else "") + body + "</div>", unsafe_allow_html=True)
     ok_groups = bool(r.get("nhom_chuc"))
     checks = [(True, tx("Kiểm tra hóa trị", "Valence check"), tx("Hóa trị các nguyên tử hợp lệ theo RDKit.", "All atom valences are valid (RDKit).")),
@@ -8608,14 +8612,14 @@ DARK_CSS = """
 /* thẻ kết quả cấu trúc */
 .molbox{background:radial-gradient(circle at 50% 55%,rgba(5,179,177,.28),transparent 70%);border-radius:1.2rem;padding:.4rem}
 .rescard{border:1.5px solid rgba(5,194,192,.55);background:rgba(7,38,54,.6);border-radius:1.2rem;padding:1rem 1.2rem;box-shadow:0 0 1.2rem rgba(5,173,176,.22)}
-.rescard .rt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem .6rem}
-.block-container .rescard h3{margin:0;color:#fff;font-size:1.3rem;line-height:1.3;flex:1 1 100%;min-width:0;overflow-wrap:anywhere;word-break:normal}
-.kind{font-size:.78rem;color:#c0deed;border:1px solid rgba(5,209,208,.5);border-radius:99px;padding:.15rem .7rem;max-width:100%}
+.rescard .rt{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:.4rem .6rem}
+.block-container .rescard h3{margin:0;color:#fff;font-size:clamp(1.05rem,1.35vw,1.5rem);flex:1 1 100%;min-width:0;line-height:1.25;word-break:normal;overflow-wrap:break-word}
+.kind{font-size:.78rem;color:#c0deed;border:1px solid rgba(5,209,208,.5);border-radius:99px;padding:.15rem .7rem;white-space:normal}
 .rescard .chip{display:inline-block;margin:.4rem 0 .5rem;background:rgba(5,195,199,.25);color:#e1eff6;border-radius:.6rem;padding:.1rem .7rem;font-weight:700;font-size:.9rem}
 .irow{display:flex;align-items:center;gap:.8rem;padding:.55rem 0;border-top:1px solid rgba(5,209,208,.22)}
 .irow span{color:#c0deed;display:grid;place-items:center;flex:0 0 auto}
-.irow em{font-style:normal;color:#aed4e7;font-size:.88rem;flex:0 0 7rem;white-space:nowrap}
-.irow b{color:#fff;font-size:.95rem;flex:1 1 0;min-width:0;overflow-wrap:anywhere;word-break:normal}
+.irow em{font-style:normal;color:#aed4e7;font-size:.88rem;flex:0 0 7.5rem}
+.irow b{color:#fff;font-size:.95rem;word-break:normal;overflow-wrap:anywhere;min-width:0;flex:1 1 auto}
 .verify{margin-top:1rem;border:1.5px solid rgba(6,232,203,.6);background:linear-gradient(180deg,rgba(7,51,72,.55),rgba(6,34,48,.6));border-radius:1.2rem;padding:.9rem 1.2rem;box-shadow:0 0 1.5rem rgba(6,225,199,.25)}
 .vh{display:flex;align-items:center;gap:.7rem;margin-bottom:.4rem}
 .vh b{color:#fff;font-size:1.3rem;font-weight:800}
@@ -9282,11 +9286,7 @@ with st.sidebar:
     _ACCT_SLOT = st.container(key="sbacct")   # điền ở cuối trang để số liệu phản ánh cả bài vừa nộp
     st.selectbox("🌐 " + {"vi": "Ngôn ngữ", "en": "Language"}.get(i18n.lang(), "Ngôn ngữ · Language"), i18n.LANGS, format_func=i18n.LANG_NAMES.get, key="lang", on_change=on_lang)
     st.session_state.setdefault("_ui_pref", "auto")
-    _ui_opts = ["auto", "desktop", "phone"]
-    _ui_wk = "_ui_pref_w_" + i18n.lang()      # khóa theo ngôn ngữ: đổi ngôn ngữ thì ô chọn được dựng lại, không còn giữ chữ cũ
-    st.session_state[_ui_wk] = st.session_state["_ui_pref"] if st.session_state["_ui_pref"] in _ui_opts else "auto"
-    st.selectbox("🖥️ " + tx("Giao diện", "Layout"), _ui_opts, key=_ui_wk,
-                 on_change=lambda k=_ui_wk: st.session_state.__setitem__("_ui_pref", st.session_state[k]),
+    st.selectbox("🖥️ " + tx("Giao diện", "Layout"), ["auto", "desktop", "phone"], key="_ui_pref",
                  format_func=lambda v: {"auto": tx("Tự động", "Auto"), "desktop": tx("💻 Máy tính", "💻 Computer"), "phone": tx("📱 Điện thoại", "📱 Phone")}[v])
 if _ui_mode() == "phone":                                   # giao diện điện thoại: chữ/nút to, lề gọn, áp dụng cho cả app
     st.markdown(_PHONE_CSS, unsafe_allow_html=True)
