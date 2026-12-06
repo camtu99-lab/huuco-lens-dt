@@ -7908,7 +7908,7 @@ def hl_banner(icon, title, sub, chips=()):
     """Thanh tiêu đề nổi bật cho khu vực của giáo viên."""
     ch = "".join(f'<span class="hl-chip">{html.escape(str(c))}</span>' for c in chips)
     st.markdown(f'<div class="hl-banner"><div class="hl-ic">{icon}</div><div class="hl-tx"><b>{html.escape(title)}</b>'
-                f'<span class="hl-sub">{html.escape(sub)}</span></div>' + (f'<div class="hl-chips">{ch}</div>' if ch else "") + '</div>',
+                + (f'<span class="hl-sub">{html.escape(sub)}</span>' if sub else "") + '</div>' + (f'<div class="hl-chips">{ch}</div>' if ch else "") + '</div>',
                 unsafe_allow_html=True)
 
 
@@ -7976,8 +7976,7 @@ def teacher_students_ui():
     today = _now().strftime("%Y-%m-%d")
     n_today = sum(1 for r in rows if r["last"].startswith(today))
     hl_banner("🕘", tx("Lịch sử tra cứu của học sinh", "Students' lookup history"),
-              tx("Ai đã vào, vào lúc nào, tra cứu nội dung gì ở tab nào. Chọn một học sinh bên dưới để xem từng lượt.",
-                 "Who logged in, when, and what they looked up in which tab. Pick a student below to see each lookup."),
+              "",
               [tx(f"{len(rows)} học sinh", f"{len(rows)} students"), tx(f"{sum(r['total'] for r in rows)} lượt tra cứu", f"{sum(r['total'] for r in rows)} lookups"),
                tx(f"{n_today} em hôm nay", f"{n_today} today")])
     a, b, c = st.columns(3)
