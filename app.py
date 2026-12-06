@@ -5454,16 +5454,20 @@ _TCH_ERR = {
 }
 
 
-def submit_teacher_auth(code):
+def submit_teacher_auth(name, code):
     """Đăng nhập giáo viên bằng mã chung (TEACHER_CODE trong Secrets) hoặc mã cá nhân đã tự tạo."""
     ss = st.session_state
     if ss.get("lg_fail", 0) >= 5:
         return tx("Nhập sai quá nhiều lần. Hãy tải lại trang.", "Too many wrong attempts. Reload the page.")
+    name = cr.clean_name(name)
+    if not cr.valid_name(name):
+        return tx("Hãy nhập họ và tên giáo viên.", "Enter the teacher's full name.")
     ok = bool(_TEACHER_CODE) and cr.check_teacher_code(code, _TEACHER_CODE)
+    ss["_tch_name"] = name
     ss["_tch_who"] = ("*", hashlib.sha256(_TEACHER_CODE.encode()).hexdigest()[:8]) if ok else None
     if not ok:
         try:
-            nm_ = cr.login_teacher(code)
+            nm_ = cr.login_teacher(code, name)
             ok = nm_ is not None
             if ok:
                 ss["_tch_who"] = (nm_, cr.teacher_salt(nm_))
@@ -5471,9 +5475,9 @@ def submit_teacher_auth(code):
             return tx("Không kết nối được nơi lưu dữ liệu: ", "Cannot reach the data store: ") + hs.last_error
     if not ok:
         ss["lg_fail"] = ss.get("lg_fail", 0) + 1
-        return tx("Mã giáo viên chưa đúng. Chưa có mã? Chọn \"Chưa có mã, tạo mã\".", "Wrong teacher code. No code yet? Choose \"No code yet, create one\".")
+        return tx("Tên hoặc mã giáo viên chưa đúng. Chưa có mã? Chọn \"Chưa có mã, tạo mã\".", "Wrong name or teacher code. No code yet? Choose \"No code yet, create one\".")
     _w = ss.get("_tch_who") or ("", "")
-    finish_login(cr.make_auth(cr.TEACHER, cr.tid_of(*_w), "" if _w[0] == "*" else _w[0]), tx("Đã đăng nhập giáo viên.", "Logged in as teacher."))
+    finish_login(cr.make_auth(cr.TEACHER, cr.tid_of(*_w), ss.get("_tch_name") or ("" if _w[0] == "*" else _w[0])), tx("Đã đăng nhập giáo viên.", "Logged in as teacher."))
     return ""
 
 
@@ -9181,9 +9185,10 @@ def _auth_form():
         tmode = st.radio(tx("Bạn đã có mã giáo viên chưa?", "Do you have a teacher code?"), ["login", "register"], horizontal=True, key="au_tmode",
                          format_func=lambda m: tx("Đã có mã", "I have a code") if m == "login" else tx("Chưa có mã, tạo mã", "No code yet, create one"))
         if tmode == "login":
+            tlname = st.text_input(tx("Họ và tên giáo viên", "Teacher's full name"), key="au_tlname", max_chars=40, placeholder=tx("Nguyễn Thị Lan", "Your full name"))
             tcode = st.text_input(tx("Mã giáo viên", "Teacher code"), type=ptype, key="au_tcode")
             if st.button(tx("Đăng nhập giáo viên", "Teacher log in"), type="primary", key="au_go_t"):
-                err = submit_teacher_auth(tcode)
+                err = submit_teacher_auth(tlname, tcode)
                 if err:
                     st.error(err)
                 else:

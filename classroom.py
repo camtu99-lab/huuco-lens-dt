@@ -257,13 +257,15 @@ def register_teacher(name, code, code2, now, master=""):
     return "new"
 
 
-def login_teacher(code):
-    """Tên giáo viên nếu mã đúng, ngược lại None."""
+def login_teacher(code, name=None):
+    """Tên giáo viên nếu mã đúng (và tên khớp khi có nhập tên; so không phân biệt hoa thường và dấu), ngược lại None."""
     c = clean_tcode(code)
     if not c:
         return None
     for r in _teacher_rows():
         if hmac.compare_digest(hash_pin(c, r[1]), r[2]):
+            if name is not None and hs.slug(clean_name(name)) != hs.slug(r[0]):
+                return None
             return r[0]
     return None
 
