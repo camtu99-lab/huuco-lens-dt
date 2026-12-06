@@ -7886,9 +7886,11 @@ _TCHR_CSS = """<style>
 .hl-tw{max-height:460px;overflow:auto;border:1px solid rgba(5,209,208,.55);border-radius:.9rem;margin:.2rem 0 .8rem;background:#06222d}
 .hl-tw table{width:100%;border-collapse:collapse;font-size:1.05rem}
 .hl-tw th{position:sticky;top:0;z-index:1;background:#0a5568;color:#fff;font-weight:800;text-align:left;padding:.6rem .8rem;white-space:nowrap;border-bottom:2px solid #05d1d0}
-.hl-tw td{padding:.55rem .8rem;color:#fff;font-weight:600;border-bottom:1px solid rgba(255,255,255,.12)}
+.hl-tw td{white-space:nowrap;padding:.55rem .8rem;color:#fff;font-weight:600;border-bottom:1px solid rgba(255,255,255,.12)}
 .hl-tw tr:nth-child(even) td{background:rgba(255,255,255,.06)}
 .hl-tw tr:hover td{background:rgba(5,209,208,.2)}
+.hl-tw td:first-child{min-width:17rem;font-size:1.1rem}
+.hl-tw td.w{white-space:normal;min-width:24rem}
 .hl-tw td.n,.hl-tw th.n{text-align:right;font-variant-numeric:tabular-nums}
 .hl-tw td.z{color:#7fa3b3;font-weight:500}
 .hl-tw.lt{background:#fff}.hl-tw.lt th{background:#0a7f95}.hl-tw.lt td{color:#0c2a3a;border-bottom-color:#e3eef3}.hl-tw.lt td.z{color:#8aa3b0}
@@ -7928,7 +7930,7 @@ def hl_table(rows, height=460, **_kw):
         tds = ""
         for c in cols:
             v = r.get(c, "")
-            cl = ("n" if isnum[c] else "") + (" z" if isnum[c] and v == 0 else "")
+            cl = ("n" if isnum[c] else "") + (" z" if isnum[c] and v == 0 else "") + (" w" if len(str(v)) > 40 else "")
             tds += f'<td class="{cl.strip()}">{html.escape(str(v))}</td>'
         body += f"<tr>{tds}</tr>"
     st.markdown(f'<div class="hl-tw{"" if globals().get("_dark") else " lt"}" style="max-height:{int(height)}px"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>',
