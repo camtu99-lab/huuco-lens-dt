@@ -42,7 +42,7 @@ APP_ICON = st.secrets.get("APP_ICON", "🧪")
 
 st.set_page_config(page_title=APP_NAME, page_icon=APP_ICON, layout="wide", initial_sidebar_state="auto")
 _NEED_CR = ["activity_submission_files", "submit_activity_file", "submit_quiz", "set_questions", "activity_states", "is_sequential", "grade_activity", "attempts", "reset_attempts",
-            "set_activity_files", "refresh_mastery", "parse_ai_activities", "AUTO_QUIZ", "save_review", "reviews", "review_prompt", "make_teacher_token", "verify_teacher_token", "teacher_salt"]
+            "set_activity_files", "refresh_mastery", "parse_ai_activities", "AUTO_QUIZ", "save_review", "reviews", "review_prompt", "make_teacher_token", "verify_teacher_token", "teacher_salt", "parse_teacher_token", "tid_of", "owned_codes"]
 _missing = [n for n in _NEED_CR if not hasattr(cr, n)]
 if _missing:      # app.py và classroom.py phải cùng một bản: báo rõ thay vì để app sập khó hiểu
     st.error("Hai tệp của app đang lệch phiên bản: **classroom.py** trên máy chủ còn là bản cũ (thiếu: " + ", ".join(_missing[:3]) + "…). "
@@ -85,6 +85,7 @@ except Exception as _e:
 # Học sinh giữ đăng nhập khi tải lại trang bằng mã ký (?tk=...), không chứa PIN; giáo viên luôn nhập lại mã sau khi tải lại trang.
 _SECRET = str(st.secrets.get("APP_SECRET", "") or st.secrets.get("TEACHER_CODE", "") or st.secrets.get("GEMINI_API_KEY", ""))
 _TEACHER_CODE = str(st.secrets.get("TEACHER_CODE", "") or "")
+cr.LEGACY_OPEN = not _TEACHER_CODE      # chưa có mã chung (quản trị): lớp cũ chưa có chủ vẫn hiện cho giáo viên và có thể nhận
 st.session_state.setdefault("auth", None)
 
 
@@ -106,13 +107,13 @@ if st.session_state["auth"] is None and not st.session_state.get("_tk_tried"):
     try:
         _tk = st.query_params.get("tk")
         _v = cr.verify_token(_SECRET, _tk) if _tk else None
-        _tv = bool(_tk) and not _v and cr.verify_teacher_token(_SECRET, _tk, _TEACHER_CODE)
+        _tv = cr.parse_teacher_token(_SECRET, _tk, _TEACHER_CODE) if (_tk and not _v) else None
     except Exception:
         pass
     if _v:
         st.session_state["auth"] = cr.make_auth(cr.STUDENT, _v[0], _v[1])
     elif _tv:
-        st.session_state["auth"] = cr.make_auth(cr.TEACHER)
+        st.session_state["auth"] = cr.make_auth(cr.TEACHER, _tv[1], "" if _tv[0] == "*" else _tv[0])
         try:
             st.query_params.pop("tk", None)           # mã giáo viên không để lại trên địa chỉ trang
         except Exception:
@@ -5471,7 +5472,8 @@ def submit_teacher_auth(code):
     if not ok:
         ss["lg_fail"] = ss.get("lg_fail", 0) + 1
         return tx("Mã giáo viên chưa đúng. Chưa có mã? Chọn \"Chưa có mã, tạo mã\".", "Wrong teacher code. No code yet? Choose \"No code yet, create one\".")
-    finish_login(cr.make_auth(cr.TEACHER), tx("Đã đăng nhập giáo viên.", "Logged in as teacher."))
+    _w = ss.get("_tch_who") or ("", "")
+    finish_login(cr.make_auth(cr.TEACHER, cr.tid_of(*_w), "" if _w[0] == "*" else _w[0]), tx("Đã đăng nhập giáo viên.", "Logged in as teacher."))
     return ""
 
 
@@ -5494,7 +5496,8 @@ def submit_teacher_register(name, code, code2, invite):
         ss["_tch_who"] = (nm_, cr.teacher_salt(nm_)) if nm_ else None
     except OSError:
         ss["_tch_who"] = None
-    finish_login(cr.make_auth(cr.TEACHER), tx(f"Đã tạo mã và đăng nhập giáo viên. Hãy ghi nhớ mã: {code.strip()}", f"Teacher code created and logged in. Remember your code: {code.strip()}"))
+    _w = ss.get("_tch_who") or ("", "")
+    finish_login(cr.make_auth(cr.TEACHER, cr.tid_of(*_w), _w[0]), tx(f"Đã tạo mã và đăng nhập giáo viên. Hãy ghi nhớ mã: {code.strip()}", f"Teacher code created and logged in. Remember your code: {code.strip()}"))
     return ""
 
 
@@ -7328,7 +7331,38 @@ def _t_class_pick(key):
     return st.selectbox(tx("Lớp", "Class"), list(names), format_func=lambda c: f"{c} · {names[c]}", key=key)
 
 
+def _legacy_classes_ui():
+    """Lớp tạo từ bản cũ chưa có giáo viên phụ trách: quản trị giao cho giáo viên; khi chưa có mã chung thì giáo viên tự nhận."""
+    au = cur_auth()
+    try:
+        old = cr.unowned_classes(au, force=True)
+        if not old:
+            return
+        admin = cr.is_admin(au)
+        tl = cr.teacher_list(au) if admin else []
+    except OSError:
+        return
+    with st.expander(tx(f"🗂️ Lớp cũ chưa có giáo viên phụ trách ({len(old)})", f"🗂️ Older classes with no teacher yet ({len(old)})")):
+        st.caption(tx("Các lớp này tạo trước khi có phân quyền theo giáo viên. " + ("Chọn giáo viên phụ trách cho từng lớp." if admin else "Bấm Nhận lớp nếu lớp là của bạn."),
+                      "These classes predate per-teacher ownership. " + ("Choose the teacher in charge." if admin else "Press Claim if the class is yours.")))
+        for c, n in old:
+            a, b, d = st.columns([3, 3, 1.4], vertical_alignment="center")
+            a.markdown(f"**{html.escape(c)}** · {html.escape(n)}")
+            if admin:
+                opts = [("*", tx("Quản trị (mã chung)", "Admin (shared code)"))] + [(t, nm) for nm, t in tl]
+                pick = b.selectbox(tx("Giáo viên", "Teacher"), [o[0] for o in opts], format_func=lambda t, o=dict(opts): o[t], key=f"lg_t_{c}", label_visibility="collapsed")
+            else:
+                pick = None
+            if d.button(tx("Giao lớp" if admin else "Nhận lớp", "Assign" if admin else "Claim"), key=f"lg_b_{c}"):
+                try:
+                    cr.assign_class_owner(au, c, pick)
+                    st.rerun()
+                except (OSError, cr.Denied) as e:
+                    st.error(str(e))
+
+
 def teacher_classes_ui():
+    _legacy_classes_ui()
     st.markdown("#### " + tx("Tạo lớp", "Create a class"))
     a, b, c = st.columns([2, 3, 1.5], vertical_alignment="bottom")
     code = a.text_input(tx("Mã lớp (VD 10A1)", "Class code (e.g. 10A1)"), key="tc_code", max_chars=20)
