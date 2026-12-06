@@ -7830,21 +7830,21 @@ def teacher_weak_ui():
             data = [{tx("Mục", "Item"): r["key"], tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                      tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
                      tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
-            st.dataframe(data, hide_index=True, width="stretch")
+            hl_table(data, hide_index=True, width="stretch")
         top = w["topic"][:8]
         if top:
             st.bar_chart({tx("Tỉ lệ sai %", "Wrong %"): {r["key"]: r["pct"] for r in top}})
         st.caption(tx("Chủ đề có tỉ lệ sai cao là chỗ nên ôn lại cho cả lớp.", "Topics with a high wrong rate are worth reviewing with the whole class."))
 
         hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
-        st.dataframe([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
+        hl_table([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                        tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
                        tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws],
                      hide_index=True, width="stretch")
 
         hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
         bad = sorted((x for x in subs if x["result"] != "dung"), key=lambda x: x["ts"], reverse=True)
-        st.dataframe([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0], tx("Lớp", "Class"): cr.split_student(x["student"])[1] or x["code"],
+        hl_table([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0], tx("Lớp", "Class"): cr.split_student(x["student"])[1] or x["code"],
                        tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): x["q"], tx("Chủ đề", "Topic"): x["topic"],
                        tx("Dạng", "Type"): {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(x["kind"], x["kind"]),
                        tx("Lần thử", "Attempt"): x["attempt"]} for x in bad[:300]],
@@ -7857,7 +7857,7 @@ def teacher_weak_ui():
         for k, v in r["by_kind"].items():
             by[KIND_TAB.get(k, k)] = by.get(KIND_TAB.get(k, k), 0) + v
     if by:
-        st.dataframe([{"Tab": tx(t), tx("Lớp", "Class"): cls, tx("Lượt tra cứu", "Lookups"): v} for t, v in sorted(by.items(), key=lambda x: -x[1])], hide_index=True, width="stretch")
+        hl_table([{"Tab": tx(t), tx("Lớp", "Class"): cls, tx("Lượt tra cứu", "Lookups"): v} for t, v in sorted(by.items(), key=lambda x: -x[1])], hide_index=True, width="stretch")
         quiet = [r["name"] for r in summ if r["total"] == 0 or r["last"][:10] < (_now().strftime("%Y-%m-%d"))]
         st.caption(tx(f"{len(summ)} học sinh của lớp đã có lịch sử; {len(quiet)} em chưa hoạt động hôm nay.",
                       f"{len(summ)} students of this class have history; {len(quiet)} were not active today."))
@@ -7883,6 +7883,16 @@ _TCHR_CSS = """<style>
 .hl-banner span.hl-sub{display:block;font-size:.95rem;font-weight:500;margin-top:.15rem;color:#d9f3f8!important}
 .hl-banner .hl-chips{display:flex;flex-wrap:wrap;gap:.45rem;justify-content:flex-end}
 .hl-chip{background:#032b38;border:1px solid #05d1d0;border-radius:99px;padding:.25rem .85rem;font-size:.9rem;font-weight:700;color:#fff!important;white-space:nowrap}
+.hl-tw{max-height:460px;overflow:auto;border:1px solid rgba(5,209,208,.55);border-radius:.9rem;margin:.2rem 0 .8rem;background:#06222d}
+.hl-tw table{width:100%;border-collapse:collapse;font-size:1.05rem}
+.hl-tw th{position:sticky;top:0;z-index:1;background:#0a5568;color:#fff;font-weight:800;text-align:left;padding:.6rem .8rem;white-space:nowrap;border-bottom:2px solid #05d1d0}
+.hl-tw td{padding:.55rem .8rem;color:#fff;font-weight:600;border-bottom:1px solid rgba(255,255,255,.12)}
+.hl-tw tr:nth-child(even) td{background:rgba(255,255,255,.06)}
+.hl-tw tr:hover td{background:rgba(5,209,208,.2)}
+.hl-tw td.n,.hl-tw th.n{text-align:right;font-variant-numeric:tabular-nums}
+.hl-tw td.z{color:#7fa3b3;font-weight:500}
+.hl-tw.lt{background:#fff}.hl-tw.lt th{background:#0a7f95}.hl-tw.lt td{color:#0c2a3a;border-bottom-color:#e3eef3}.hl-tw.lt td.z{color:#8aa3b0}
+.hl-tw.lt tr:nth-child(even) td{background:#f1f8fb}
 .hl-h{display:flex;align-items:center;gap:.6rem;margin:1.1rem 0 .45rem;padding:.45rem .8rem;border-left:.3rem solid #05c3c6;border-radius:.2rem .7rem .7rem .2rem;
  background:rgba(5,195,199,.14);font-weight:800;font-size:1.3rem;line-height:1.3;color:#0c2a3a}
 .hl-h.dk{color:#fff}
@@ -7903,6 +7913,25 @@ def hl_banner(icon, title, sub, chips=()):
 def hl_head(text, sub="", red=False):
     """Tiêu đề mục có vạch màu bên trái cho dễ thấy."""
     st.markdown(f'<div class="hl-h{" hl-red" if red else ""}{" dk" if globals().get("_dark") else ""}">{html.escape(text)}' + (f' <small>{html.escape(sub)}</small>' if sub else "") + '</div>',
+                unsafe_allow_html=True)
+
+
+def hl_table(rows, height=460, **_kw):
+    """Bảng HTML chữ to, rõ (thay st.dataframe, vốn vẽ chữ nhỏ và mờ trong giao diện tối)."""
+    if not rows:
+        return
+    cols = list(rows[0].keys())
+    isnum = {c: all(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows) for c in cols}
+    head = "".join(f'<th class="{"n" if isnum[c] else ""}">{html.escape(str(c))}</th>' for c in cols)
+    body = ""
+    for r in rows[:1000]:
+        tds = ""
+        for c in cols:
+            v = r.get(c, "")
+            cl = ("n" if isnum[c] else "") + (" z" if isnum[c] and v == 0 else "")
+            tds += f'<td class="{cl.strip()}">{html.escape(str(v))}</td>'
+        body += f"<tr>{tds}</tr>"
+    st.markdown(f'<div class="hl-tw{"" if globals().get("_dark") else " lt"}" style="max-height:{int(height)}px"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>',
                 unsafe_allow_html=True)
 
 
@@ -7959,7 +7988,7 @@ def teacher_students_ui():
               tx("Lần đầu", "First seen"): r["first"], tx("Gần nhất", "Last seen"): r["last"],
               tx("Số lần truy cập", "Visits"): r["visits"], tx("Tổng lượt", "Lookups"): r["total"],
               **{tx(k): r["by_kind"].get(k, 0) for k in kinds}} for r in rows]
-    st.dataframe(table, hide_index=True, width="stretch")
+    hl_table(table, hide_index=True, width="stretch")
 
     hl_head(tx("🔎 Từng lượt tra cứu của một học sinh", "🔎 One student's lookups"))
     by_slug = {r["slug"]: r for r in rows}
@@ -7975,7 +8004,7 @@ def teacher_students_ui():
     st.caption(tx(f'{r["name"]}: {r["visits"]} lần truy cập, lần gần nhất {r["last"]}. Hiện {len(shown)}/{len(items)} lượt tra cứu.',
                   f'{r["name"]}: {r["visits"]} visits, last seen {r["last"]}. Showing {len(shown)}/{len(items)} lookups.'))
     _nm, _cl = cr.split_student(r["name"])
-    st.dataframe([{tx("Học sinh", "Student"): _nm, tx("Lớp", "Class"): _cl, tx("Ngày", "Date"): h.get("d", ""), tx("Giờ", "Time"): h.get("t", ""),
+    hl_table([{tx("Học sinh", "Student"): _nm, tx("Lớp", "Class"): _cl, tx("Ngày", "Date"): h.get("d", ""), tx("Giờ", "Time"): h.get("t", ""),
                    "Tab": tx(KIND_TAB.get(h.get("k"), "")), tx("Loại", "Type"): tx(h.get("k", "")), tx("Nội dung tra cứu", "Lookup"): h.get("q", "")} for h in shown],
                  hide_index=True, width="stretch")
     with st.expander(tx("Các lần truy cập (mỗi lần học sinh đăng nhập)", "Visits (each time the student logged in)")):
