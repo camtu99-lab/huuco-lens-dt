@@ -2157,11 +2157,6 @@ def new_qstate(spec, aid=None, prior=None):
             "ok": p.get("ok", False), "res": None}
 
 
-def new_free(kind):
-    st.session_state.pq = new_qstate({"k": kind, "n": random.choice(BANK)[0]})
-    st.session_state["pr_pick"] = RANDOM_Q
-
-
 def _bump_hint(q):
     q["hints"] = min(3, q["hints"] + 1)
 
@@ -2300,35 +2295,6 @@ def render_question(q, allow_hints=True, next_cb=None, next_args=()):
             st.button(tx("↻ Thử lại", "↻ Try again"), on_click=_retry, args=(q,), key=f"pr_retry_{uid}_{q['tries']}")
     if st.session_state.get("_sub_err"):
         st.caption("⚠️ " + tx("Chưa ghi được bài nộp lên bảng chung: ", "Could not save the submission: ") + st.session_state["_sub_err"])
-
-
-def practice_free_ui():
-    st.session_state.setdefault("pq", None)
-    kind_lab = st.radio("Dạng bài", list(PRACTICE_KINDS.values()), horizontal=True, key="pr_kind")
-    kind = "draw" if kind_lab.startswith("✍️") else "name"
-    q = st.session_state.pq
-    if q is None or q["aid"] is not None or q["spec"]["k"] != kind:
-        new_free(kind)
-    names = [b[0] for b in BANK]
-    pick = st.selectbox("Chọn đề cụ thể (hoặc để ngẫu nhiên)", [RANDOM_Q] + names, key="pr_pick")
-    if pick != RANDOM_Q and pick != st.session_state.pq["spec"]["n"]:
-        st.session_state.pq = new_qstate({"k": kind, "n": pick})
-    render_question(st.session_state.pq, allow_hints=True, next_cb=new_free, next_args=(kind,))
-    hist = st.session_state.get("ph", [])
-    if hist:
-        st.divider()
-        n_ok = sum(1 for h in hist if h["Kết quả"] == "dung")
-        a, b, c = st.columns(3)
-        a.metric("Đã làm", len(hist))
-        b.metric("Đúng", n_ok)
-        c.metric("Tỉ lệ đúng", f"{round(100 * n_ok / len(hist))}%")
-        st.dataframe(hist, hide_index=True, width="stretch")
-        buf = io.StringIO()
-        w = csv.DictWriter(buf, fieldnames=list(hist[0].keys()))
-        w.writeheader()
-        w.writerows(hist)
-        st.download_button("⬇️ Tải phiếu kết quả (CSV, nộp cho giáo viên)", buf.getvalue().encode("utf-8-sig"),
-                           file_name="phieu_ket_qua.csv", mime="text/csv", key="pr_dl")
 
 
 def _q_label(i, qd, st_):
@@ -4059,8 +4025,8 @@ def practice_assign_ui(cat=None):
             st.info(tx("Tài khoản giáo viên không làm bài. Giao bài và xem kết quả ở tab Lịch sử tra cứu.",
                        "Teacher accounts do not take assignments. Assign work and see results in the History tab."))
         else:
-            st.info(tx("Cần đăng nhập để làm bài giáo viên giao và lưu kết quả. Tự luyện thì không cần đăng nhập.",
-                       "Log in to do assignments and save your results. Self practice needs no login."))
+            st.info(tx("Cần đăng nhập để làm bài giáo viên giao và lưu kết quả.",
+                       "Log in to do assignments and save your results."))
             if st.button(tx("🔐 Đăng nhập / Tham gia lớp", "🔐 Log in / Join a class"), key="pa_login", type="primary"):
                 auth_dialog()
         return
@@ -4109,12 +4075,7 @@ def practice_assign_ui(cat=None):
 
 
 def practice_ui():
-    mode = st.radio(tx("Chế độ", "Mode"), ["free", "asg"], horizontal=True, key="pr_mode",
-                    format_func=lambda m: tx("Tự luyện", "Self practice") if m == "free" else tx("Bài giáo viên giao", "Teacher's assignments"))
-    if mode == "free":
-        practice_free_ui()
-    else:
-        practice_assign_ui(cr.PRACTICE)
+    practice_assign_ui(cr.PRACTICE)
 
 
 # ---------------- Đánh giá độ chính xác (giáo viên / nhóm nghiên cứu) ----------------
@@ -8485,7 +8446,7 @@ def _tools_meta():
                ("Tạo sơ đồ tư duy từ chủ đề hoặc từ hình vẽ tay, tải về để chỉnh sửa.", "Build a mind map from a topic or a hand-drawn photo, then download it to edit."),
                [("Chọn chủ đề", "Topic"), ("Phân nhánh", "Branches"), ("Vẽ sơ đồ", "Draw"), ("Kết quả", "Result")], ("mm",)),
         PRACTICE_TAB: ("practice", ("Luyện tập hóa học", "Chemistry practice"),
-                       ("Làm bài tập giáo viên giao hoặc tự luyện, nhận gợi ý từng bước.", "Do assigned exercises or practise on your own with step-by-step hints."), None, ()),
+                       ("Làm bài tập giáo viên giao, nhận gợi ý từng bước.", "Do the exercises your teacher assigns, with step-by-step hints."), None, ()),
         TEST_TAB: ("test", ("Kiểm tra", "Tests"), ("", ""), None, ()),
         HISTORY_TAB: ("search", ("Lịch sử tra cứu", "Lookup history"), ("", ""), None, ()),
     }
@@ -9175,27 +9136,6 @@ def conn_state():
     return "warn", tx("Lưu tạm trên máy chủ", "Temporary server storage")
 
 
-_BANK_TOPIC = {}
-
-
-def bank_by_topic():
-    """{chủ đề: [tên chất]} tính từ ngân hàng đề bằng RDKit (cùng cách đặt chủ đề với bài nộp)."""
-    if not _BANK_TOPIC:
-        for b in BANK:
-            m = Chem.MolFromSmiles(b[1])
-            if m is not None:
-                _BANK_TOPIC.setdefault(topic_of(m), []).append(b[0])
-    return _BANK_TOPIC
-
-
-def _start_practice(name):
-    st.session_state["pr_mode"] = "free"
-    st.session_state["pr_kind"] = PRACTICE_KINDS["draw"]
-    st.session_state["pq"] = new_qstate({"k": "draw", "n": name})
-    st.session_state["pr_pick"] = name
-    go(PRACTICE_TAB)
-
-
 def _auth_form():
     # Nội dung hộp thoại: chọn vai trò, đăng ký lần đầu / đăng nhập lại, hiện-ẩn PIN, kiểm tra dữ liệu.
     st.checkbox(tx("Ghi nhớ đăng nhập trên thiết bị này (không dùng máy chung)", "Remember me on this device (not on shared computers)"), key="remember", value=True)
@@ -9300,22 +9240,6 @@ def _profile_body():
                 st.success(tx("Chưa sai chủ đề nào. Tiếp tục luyện thêm để giữ phong độ!", "No missed topics yet. Keep practising!"))
             for w in prof["weak"][:4]:
                 st.progress(w["pct"] / 100, text=tx(f'{w["topic"]}: sai {w["wrong"]}/{w["n"]} lượt ({w["pct"]}%)', f'{w["topic"]}: {w["wrong"]}/{w["n"]} wrong ({w["pct"]}%)'))
-            solved = {k.split(":", 1)[1] for k in prof["solved_keys"] if ":" in k}
-            recs = []
-            for w in prof["weak"][:3]:
-                todo = [n for n in bank_by_topic().get(w["topic"], []) if n not in solved][:3]
-                if todo:
-                    recs.append((w["topic"], todo))
-            if recs:
-                st.markdown("#### " + tx("Gợi ý ôn tập", "Suggested review"))
-                st.caption(tx("Dựa trên các câu em đã làm sai; chỉ gợi ý những chất em chưa làm đúng.", "Based on the questions you got wrong; only compounds you have not solved yet."))
-                for i, (topic, todo) in enumerate(recs):
-                    for j, n in enumerate(todo[:2]):
-                        a, b = st.columns([4, 1.6], vertical_alignment="center")
-                        a.markdown(f"**{html.escape(topic)}** → {html.escape(n)}")
-                        if b.button(tx("Luyện ngay", "Practise"), key=f"pf_rec_{i}_{j}"):
-                            _start_practice(n)
-                            st.rerun()
     with st.expander(tx("🔑 Đổi PIN", "🔑 Change PIN")):
         o = st.text_input(tx("PIN hiện tại", "Current PIN"), type="password", key="pf_old", max_chars=12)
         n1 = st.text_input(tx("PIN mới (4-12 ký tự)", "New PIN (4-12 characters)"), type="password", key="pf_new", max_chars=12)
