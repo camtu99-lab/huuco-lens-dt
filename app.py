@@ -7998,8 +7998,8 @@ def teacher_students_ui():
     r = by_slug[sel]
     items = cr.read_history(cur_auth(), r["name"])
     f1, f2 = st.columns(2)
-    tabs_pick = f1.multiselect(tx("Lọc theo tab", "Filter by tab"), sorted({KIND_TAB.get(h.get("k"), h.get("k", "")) for h in items}),
-                               format_func=tx, key="th_tabs")
+    _all_tabs = list(dict.fromkeys(KIND_TAB.values())) + sorted({h.get("k", "") for h in items if h.get("k") and h.get("k") not in KIND_TAB} - set(KIND_TAB.values()))
+    tabs_pick = f1.multiselect(tx("Lọc theo tab", "Filter by tab"), _all_tabs, format_func=tx, key="th_tabs")
     day_pick = f2.selectbox(tx("Lọc theo ngày", "Filter by date"), [""] + sorted({h.get("d", "") for h in items}, reverse=True),
                             format_func=lambda d: d or tx("Tất cả", "All"), key="th_day")
     shown = [h for h in items if (not tabs_pick or KIND_TAB.get(h.get("k"), h.get("k", "")) in tabs_pick) and (not day_pick or h.get("d") == day_pick)]
