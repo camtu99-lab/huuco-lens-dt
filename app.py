@@ -50,7 +50,7 @@ if _missing:      # app.py và classroom.py phải cùng một bản: báo rõ t
     st.stop()
 
 # Kiểm tra đủ file cùng một phiên bản (hay quên chép lại history_store.py / classroom.py / i18n.py khi cập nhật).
-_OLD = [n for n, ok in (("classroom.py", all(hasattr(cr, x) for x in ("make_auth", "is_student", "register", "profile", "read_history"))),
+_OLD = [n for n, ok in (("classroom.py", all(hasattr(cr, x) for x in ("make_auth", "is_student", "register", "profile", "read_history", "weak_by_student", "split_student"))),
                         ("history_store.py", hasattr(hs, "tbl_read")), ("i18n.py", hasattr(i18n, "install"))) if not ok]
 if _OLD:
     st.error("Các file của app chưa cùng phiên bản. File còn là bản cũ: " + ", ".join(_OLD) + ". Hãy chép LẠI TẤT CẢ file trong bản zip mới "
@@ -1314,7 +1314,6 @@ ISO_GROUPS = [
     ("xeton", "[#6][CX3](=O)[#6]"), ("axit cacboxylic", "[CX3](=O)[OX2H1]"), ("este", "[CX3](=O)[OX2][#6]"),
     ("amin bậc I", "[NX3;H2;!$(NC=[O,N,S])][#6]"), ("amin bậc II", "[NX3;H1;!$(NC=[O,N,S])]([#6])[#6]"),
     ("amin bậc III", "[NX3;H0;!$(NC=[O,N,S])]([#6])([#6])[#6]"), ("amit", "[NX3][CX3]=O"),
-    ("amin thơm (arylamine)", "[NX3;+0;!$(NC=[O,N,S])]c"),          # N gắn TRỰC TIẾP vào C của vòng thơm; benzylamin (N gắn vào CH2) không tính
     ("nitro", "[N+](=O)[O-]"), ("nitrin", "[CX2]#[NX1]"), ("anken (C=C)", "[CX3]=[CX3]"), ("ankin (C≡C)", "[CX2]#[CX2]"),
     ("hợp chất thơm", "a"), ("dẫn xuất halogen", "[#6][F,Cl,Br,I]"),
 ]
@@ -1397,7 +1396,6 @@ GROUP_VOCAB = {
     "axit cacboxylic": ["axit cacboxylic"], "este": ["este"],
     "amin": ["amin bậc I", "amin bậc II", "amin bậc III"], "amin bậc I": ["amin bậc I"],
     "amin bậc II": ["amin bậc II"], "amin bậc III": ["amin bậc III"], "amit": ["amit"], "nitro": ["nitro"],
-    "amin thơm": ["amin thơm (arylamine)"], "arylamine": ["amin thơm (arylamine)"],
     "nitrin": ["nitrin"], "dẫn xuất halogen": ["dẫn xuất halogen"],
 }
 PRESETS = {
@@ -1489,8 +1487,7 @@ def pass_filters(m, labels, p):
 
 
 PARSE_PROMPT = """Bạn là bộ PHÂN TÍCH CÂU HỎI Hóa học. Nhiệm vụ DUY NHẤT: trích tham số từ câu hỏi về đồng phân. TUYỆT ĐỐI không đếm, không liệt kê chất, không trả lời câu hỏi.
-Từ vựng nhóm (chỉ dùng đúng các chuỗi này): ankan, xicloankan, anken, ankin, thơm, ancol, ancol bậc I, ancol bậc II, ancol bậc III, phenol, ete, anđehit, xeton, axit cacboxylic, este, amin, amin bậc I, amin bậc II, amin bậc III, amin thơm, amit, nitro, nitrin, dẫn xuất halogen.
-Nhóm "amin thơm" (arylamine) chỉ dùng khi câu hỏi nói arylamine hoặc amin thơm: amin có nguyên tử N gắn TRỰC TIẾP vào vòng benzen (anilin, toluidin, N-metylanilin); benzylamin (N gắn vào nhóm CH2) KHÔNG thuộc nhóm này.
+Từ vựng nhóm (chỉ dùng đúng các chuỗi này): ankan, xicloankan, anken, ankin, thơm, ancol, ancol bậc I, ancol bậc II, ancol bậc III, phenol, ete, anđehit, xeton, axit cacboxylic, este, amin, amin bậc I, amin bậc II, amin bậc III, amit, nitro, nitrin, dẫn xuất halogen.
 Chỉ trả về MỘT đối tượng JSON, không markdown:
 {"cong_thuc":"công thức phân tử viết liền, ví dụ C4H8O2, hoặc null",
 "chat_goc":"tên hoặc SMILES của chất nếu câu hỏi nhắc một chất cụ thể thay vì công thức, hoặc null",
@@ -5097,17 +5094,6 @@ background:radial-gradient(21.429rem 11.429rem at 92% 0%,rgba(25,195,255,.35),rg
 .hrow.act b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hrow.act .actwhen{flex:0 0 auto;color:var(--mut);font-size:.75rem;white-space:nowrap}
 .st-key-hclear button{border:0;background:transparent;color:var(--pri);font-size:.78rem;padding:0;min-height:0;box-shadow:none}
-/* ===== Khung Lịch sử tra cứu nổi bật ===== */
-[class*="st-key-hbox_"]{margin-top:1.4rem;padding:1rem 1.2rem 1.1rem;border:2px solid var(--pri);border-radius:1.2rem;background:linear-gradient(135deg,rgba(10,165,181,.10),rgba(10,165,181,.03));box-shadow:0 .5rem 1.4rem rgba(10,165,181,.16)}
-.hhead{display:flex;align-items:center;gap:.6rem;margin-bottom:.35rem;font-size:1.12rem}
-.hhead .hico{display:grid;place-items:center;width:2.3rem;height:2.3rem;border-radius:.8rem;background:var(--pri);color:#fff}
-.hhead b{font-weight:800;letter-spacing:.01em}
-.hhead .hcnt{margin-left:auto;min-width:2rem;text-align:center;padding:.12rem .7rem;border-radius:99px;background:var(--pri);color:#fff;font-weight:800;font-size:.95rem}
-[class*="st-key-hrow_"]{margin:.45rem 0;padding:.55rem .8rem;border-left:5px solid var(--pri);border-radius:.8rem;background:rgba(255,255,255,.55);border-top:1px solid rgba(10,165,181,.18);border-right:1px solid rgba(10,165,181,.18);border-bottom:1px solid rgba(10,165,181,.18)}
-.hq{font-weight:700;font-size:1rem;line-height:1.3;word-break:break-word}
-.hm{opacity:.7;font-size:.8rem;margin-top:.1rem}
-.hnew{margin-left:.5rem;padding:.05rem .55rem;border-radius:99px;background:#ffcf4d;color:#4a3300;font-size:.7rem;font-weight:800;vertical-align:middle}
-.hnone{padding:.9rem 1rem;border:1.5px dashed var(--pri);border-radius:.8rem;opacity:.85;font-size:.92rem}
 .quote{display:flex;align-items:center;gap:1rem;border-radius:1.286rem;padding:0.714rem 1rem;margin-top:0;background:linear-gradient(135deg,#e4f1f7,#ecf5f9);border:1px solid #d8eaf4}
 .quote .lf{font-size:2.2rem;line-height:1}.quote p{margin:0;font-style:italic;color:#337d80;font-size:.85rem;line-height:1.5}.quote em{display:block;text-align:right;color:var(--pri);font-size:.8rem;font-weight:600;margin-top:0.286rem}
 
@@ -7226,34 +7212,28 @@ def clear_all_hist():
 
 
 def tab_history_ui(tab):
-    """Khung nổi bật cuối mỗi tab: các lượt tra cứu của học sinh ở đúng tab này (mới nhất ở trên), xem lại, tải CSV, xóa."""
+    """Khung gập cuối mỗi tab: các lượt tra cứu của học sinh ở đúng tab này, tra lại, tải CSV, xóa."""
     kinds = [k for k, t in KIND_TAB.items() if t == tab]
     who = student_name()
     items = [h for h in st.session_state.hist if h.get("k") in kinds]
-    ti = NAV_OPTS.index(tab) if tab in NAV_OPTS else 0
-    with st.container(key=f"hbox_{ti}"):
-        st.markdown(f'<div class="hhead"><span class="hico">{icon_svg("clock", "currentColor", 22, 2)}</span>'
-                    f'<b>{html.escape(tx("Lịch sử tra cứu ở tab này", "Lookup history in this tab"))}</b>'
-                    f'<span class="hcnt">{len(items)}</span></div>', unsafe_allow_html=True)
+    with st.expander(f'{tx("🕘 Lịch sử tra cứu ở tab này", "🕘 Lookup history in this tab")} · {len(items)}'):
         if who:
             st.caption(tx(f"Đang lưu lịch sử cho: {who}", f"Saving history for: {who}"))
         else:
             st.caption(tx("Bạn đang dùng với tư cách khách: lịch sử chỉ lưu trong phiên này. Đăng nhập để lưu cho lần sau.",
                           "You are a guest: history is kept for this session only. Log in to keep it for next time."))
         if not items:
-            st.markdown(f'<div class="hnone">{html.escape(tx("Chưa có lượt tra cứu nào ở tab này. Hãy tra cứu một lần, kết quả sẽ hiện ở đây để xem lại.", "No lookups in this tab yet. Run one and it will appear here to review."))}</div>', unsafe_allow_html=True)
+            st.caption(tx("Chưa có lượt tra cứu nào ở tab này.", "No lookups in this tab yet."))
             return
         for i, h in enumerate(items[:HIST_SHOW]):
-            with st.container(key=f"hrow_{ti}_{i}"):
-                c1, c2 = st.columns([5, 1.7], vertical_alignment="center")
-                when = f'{h.get("d", "")} {h.get("t", "")}'.strip()
-                new_pill = f'<span class="hnew">{html.escape(tx("Mới nhất", "Latest"))}</span>' if i == 0 else ""
-                c1.markdown(f'<div class="hq">{html.escape(h.get("q", "")[:90])}{new_pill}</div>'
-                            f'<div class="hm">{html.escape(when)} · {html.escape(tx(h.get("k", "")))}</div>', unsafe_allow_html=True)
-                if has_saved(h):
-                    c2.button(tx("👁️ Xem lại", "👁️ View again"), key=f"th_{tab}_{i}", on_click=open_saved, args=(h,), use_container_width=True)
-                elif can_rerun(h):
-                    c2.button(tx("↻ Tra lại", "↻ Look up again"), key=f"th_{tab}_{i}", on_click=rerun_hist, args=(h,), use_container_width=True)
+            c1, c2 = st.columns([5, 1.6], vertical_alignment="center")
+            when = f'{h.get("d", "")} {h.get("t", "")}'.strip()
+            c1.markdown(f'**{html.escape(h.get("q", "")[:90])}**<br><small>{html.escape(when)} · {html.escape(tx(h.get("k", "")))}</small>',
+                        unsafe_allow_html=True)
+            if has_saved(h):
+                c2.button(tx("👁️ Xem lại", "👁️ View again"), key=f"th_{tab}_{i}", on_click=open_saved, args=(h,))
+            elif can_rerun(h):
+                c2.button(tx("↻ Tra lại", "↻ Look up again"), key=f"th_{tab}_{i}", on_click=rerun_hist, args=(h,))
         if len(items) > HIST_SHOW:
             st.caption(tx(f"Hiện {HIST_SHOW} lượt mới nhất trong {len(items)} lượt (tệp CSV có đủ).",
                           f"Showing the latest {HIST_SHOW} of {len(items)} (the CSV has all of them)."))
@@ -7262,6 +7242,8 @@ def tab_history_ui(tab):
                           hs.to_csv([(who or "khách", h) for h in items], tab_of=lambda k: KIND_TAB.get(k, "")),
                           file_name=f"lich_su_{hs.slug(who) or 'khach'}.csv", mime="text/csv", key=f"thd_{tab}")
         b.button(tx("🗑️ Xóa lịch sử tab này", "🗑️ Clear this tab's history"), key=f"thc_{tab}", on_click=clear_tab_hist, args=(kinds,))
+
+
 
 
 def practice_progress(prof):
@@ -7320,8 +7302,6 @@ def my_history_ui():
     """Lịch sử của chính học sinh đang dùng, gom từ mọi tab."""
     who = student_name()
     items = st.session_state.hist
-    st.markdown(f'<div class="hhead"><span class="hico">{icon_svg("clock", "currentColor", 22, 2)}</span>'
-                f'<b>{html.escape(tx("Lịch sử tra cứu của tôi", "My lookup history"))}</b><span class="hcnt">{len(items)}</span></div>', unsafe_allow_html=True)
     if who:
         st.caption(tx(f"Lịch sử của: {who}. Mọi lượt tra cứu được lưu theo tài khoản này.",
                       f"History of: {who}. Every lookup is saved to this account."))
@@ -7831,56 +7811,120 @@ def teacher_weak_ui():
     try:
         subs = cr.submissions(cur_auth(), code=cls)
         summ = [r for r in cr.history_summary(cur_auth()) if r["name"].endswith(f"[{cls}]")]
+        cname = dict(cr.classes(cur_auth())).get(cls, "")
     except OSError:
         st.error(hs.last_error)
         return
-    st.markdown("#### " + tx("Chỗ cả lớp hay sai (từ bài làm)", "Where the class struggles (from submissions)"))
+    w = cr.weak_spots(subs) if subs else None
+    ws = cr.weak_by_student(subs) if subs else []
+    n_wrong_st = sum(1 for r in ws if r["wrong"])
+    hl_banner("⚠️", tx(f"Chỗ cả lớp hay sai · lớp {cls}", f"Where the class struggles · class {cls}"),
+              tx(f"{cname}. Cho biết câu nào, chủ đề nào sai nhiều và những em nào đã sai.", f"{cname}. Shows which questions and topics are missed most, and which students missed them."),
+              [tx(f"Lớp {cls}", f"Class {cls}"), tx(f"{len(subs)} lượt nộp", f"{len(subs)} submissions"), tx(f"{n_wrong_st} em có lượt sai", f"{n_wrong_st} students with wrong answers")])
     if not subs:
         st.info(tx("Chưa có bài nộp nào của lớp này.", "No submissions from this class yet."))
     else:
-        w = cr.weak_spots(subs)
-        cols = {tx("Chủ đề", "Topic"): "topic", tx("Dạng bài", "Type"): "kind", tx("Từng câu", "Question"): "question"}
-        for label, k in cols.items():
-            st.markdown(f"**{label}**")
-            data = [{tx("Mục", "Item"): r["key"], tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
-                     tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"]} for r in w[k][:12]]
+        cols = [(tx("Chủ đề", "Topic"), "topic"), (tx("Dạng bài", "Type"), "kind"), (tx("Từng câu", "Question"), "question")]
+        for label, k in cols:
+            hl_head(label, red=True)
+            data = [{tx("Mục", "Item"): r["key"], tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
+                     tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
+                     tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
             st.dataframe(data, hide_index=True, width="stretch")
         top = w["topic"][:8]
         if top:
             st.bar_chart({tx("Tỉ lệ sai %", "Wrong %"): {r["key"]: r["pct"] for r in top}})
         st.caption(tx("Chủ đề có tỉ lệ sai cao là chỗ nên ôn lại cho cả lớp.", "Topics with a high wrong rate are worth reviewing with the whole class."))
-    st.markdown("#### " + tx("Cả lớp tra cứu nhiều ở đâu", "What the class looks up most"))
+
+        hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), tx("(sai nhiều nhất ở trên)", "(most wrong first)"), red=True)
+        st.dataframe([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
+                       tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
+                       tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws],
+                     hide_index=True, width="stretch")
+
+        hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
+        bad = sorted((x for x in subs if x["result"] != "dung"), key=lambda x: x["ts"], reverse=True)
+        st.dataframe([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0], tx("Lớp", "Class"): cr.split_student(x["student"])[1] or x["code"],
+                       tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): x["q"], tx("Chủ đề", "Topic"): x["topic"],
+                       tx("Dạng", "Type"): {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(x["kind"], x["kind"]),
+                       tx("Lần thử", "Attempt"): x["attempt"]} for x in bad[:300]],
+                     hide_index=True, width="stretch")
+        if len(bad) > 300:
+            st.caption(tx(f"Hiện 300 lượt sai gần nhất trong {len(bad)} lượt.", f"Showing the latest 300 of {len(bad)} wrong attempts."))
+    hl_head(tx("🔍 Cả lớp tra cứu nhiều ở đâu", "🔍 What the class looks up most"))
     by = {}
     for r in summ:
         for k, v in r["by_kind"].items():
             by[KIND_TAB.get(k, k)] = by.get(KIND_TAB.get(k, k), 0) + v
     if by:
-        st.dataframe([{"Tab": tx(t), tx("Lượt tra cứu", "Lookups"): v} for t, v in sorted(by.items(), key=lambda x: -x[1])], hide_index=True, width="stretch")
+        st.dataframe([{"Tab": tx(t), tx("Lớp", "Class"): cls, tx("Lượt tra cứu", "Lookups"): v} for t, v in sorted(by.items(), key=lambda x: -x[1])], hide_index=True, width="stretch")
         quiet = [r["name"] for r in summ if r["total"] == 0 or r["last"][:10] < (_now().strftime("%Y-%m-%d"))]
         st.caption(tx(f"{len(summ)} học sinh của lớp đã có lịch sử; {len(quiet)} em chưa hoạt động hôm nay.",
                       f"{len(summ)} students of this class have history; {len(quiet)} were not active today."))
+        if quiet:
+            with st.expander(tx(f"Các em chưa hoạt động hôm nay ({len(quiet)})", f"Students not active today ({len(quiet)})")):
+                st.write(", ".join(cr.split_student(n)[0] for n in sorted(quiet, key=str.lower)))
     else:
         st.info(tx("Chưa có lịch sử tra cứu của học sinh lớp này (học sinh cần đăng nhập lớp).", "No lookup history from this class yet (students must log in to the class)."))
+
+
+_TCHR_CSS = """<style>
+.st-key-tchr [data-baseweb="tab-list"]{gap:.35rem;background:rgba(5,195,199,.12);border:1px solid rgba(5,209,208,.45);border-radius:1rem;padding:.35rem;overflow-x:auto}
+.st-key-tchr [data-baseweb="tab"]{border-radius:.75rem;padding:.55rem 1.05rem;height:auto;font-weight:700}
+.st-key-tchr [data-baseweb="tab"] p{font-size:1.02rem;font-weight:700}
+.st-key-tchr [data-baseweb="tab"][aria-selected="true"]{background:linear-gradient(90deg,#05b9bd,#2b9fe0);box-shadow:0 .25rem .8rem rgba(5,160,190,.35)}
+.st-key-tchr [data-baseweb="tab"][aria-selected="true"] p{color:#fff!important}
+.st-key-tchr [data-baseweb="tab-highlight"],.st-key-tchr [data-baseweb="tab-border"]{display:none}
+.hl-banner{display:flex;align-items:center;gap:1rem;margin:.2rem 0 .9rem;padding:.9rem 1.2rem;border-radius:1.1rem;color:#fff;
+ background:linear-gradient(100deg,#0a7f95 0%,#0aa5b5 55%,#2bb7e8 100%);box-shadow:0 .5rem 1.4rem rgba(5,150,180,.30)}
+.hl-banner .hl-ic{flex:0 0 auto;width:2.9rem;height:2.9rem;border-radius:.9rem;background:rgba(255,255,255,.2);display:grid;place-items:center;font-size:1.5rem}
+.hl-banner .hl-tx{flex:1 1 auto;min-width:0}.hl-banner b{display:block;font-size:1.25rem;line-height:1.25;color:#fff}
+.hl-banner span.hl-sub{display:block;font-size:.85rem;opacity:.92;color:#fff}
+.hl-banner .hl-chips{display:flex;flex-wrap:wrap;gap:.45rem;justify-content:flex-end}
+.hl-chip{background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.4);border-radius:99px;padding:.2rem .75rem;font-size:.82rem;font-weight:700;color:#fff;white-space:nowrap}
+.hl-h{display:flex;align-items:center;gap:.6rem;margin:1.1rem 0 .45rem;padding:.45rem .8rem;border-left:.3rem solid #05c3c6;border-radius:.2rem .7rem .7rem .2rem;
+ background:rgba(5,195,199,.14);font-weight:800;font-size:1.08rem}
+.hl-h small{font-weight:600;opacity:.8;font-size:.8rem}
+.hl-red{border-left-color:#ff6b6b;background:rgba(255,107,107,.14)}
+@media(max-width:640px){.hl-banner{flex-wrap:wrap}.hl-banner .hl-chips{justify-content:flex-start}}
+</style>"""
+
+
+def hl_banner(icon, title, sub, chips=()):
+    """Thanh tiêu đề nổi bật cho khu vực của giáo viên."""
+    ch = "".join(f'<span class="hl-chip">{html.escape(str(c))}</span>' for c in chips)
+    st.markdown(f'<div class="hl-banner"><div class="hl-ic">{icon}</div><div class="hl-tx"><b>{html.escape(title)}</b>'
+                f'<span class="hl-sub">{html.escape(sub)}</span></div>' + (f'<div class="hl-chips">{ch}</div>' if ch else "") + '</div>',
+                unsafe_allow_html=True)
+
+
+def hl_head(text, sub="", red=False):
+    """Tiêu đề mục có vạch màu bên trái cho dễ thấy."""
+    st.markdown(f'<div class="hl-h{" hl-red" if red else ""}">{html.escape(text)}' + (f' <small>{html.escape(sub)}</small>' if sub else "") + '</div>',
+                unsafe_allow_html=True)
 
 
 def teacher_ui():
     """Tab giáo viên: ai đã truy cập, khi nào, tra cứu gì ở tab nào. Dữ liệu đọc từ các tệp đã lưu nên vẫn còn sau khi tắt app."""
     if not cr.is_teacher(cur_auth()):
         return
-    t1, t2, t3, t4, t6, t5 = st.tabs([tx("Học sinh", "Students"), tx("Lớp & tài khoản", "Classes"), tx("Giao bài", "Assign"),
-                                      tx("📝 Kết quả kiểm tra", "📝 Test results"), tx("📘 Kết quả luyện tập", "📘 Practice results"), tx("Chỗ hay sai", "Weak spots")])
-    with t1:
-        teacher_students_ui()
-    with t2:
-        teacher_classes_ui()
-    with t3:
-        teacher_assign_ui()
-    with t4:
-        teacher_results_ui(cr.TEST)
-    with t6:
-        teacher_results_ui(cr.PRACTICE)
-    with t5:
-        teacher_weak_ui()
+    st.markdown(_TCHR_CSS, unsafe_allow_html=True)
+    with st.container(key="tchr"):
+        t1, t2, t3, t4, t6, t5 = st.tabs([tx("🕘 Lịch sử tra cứu", "🕘 Lookup history"), tx("Lớp & tài khoản", "Classes"), tx("Giao bài", "Assign"),
+                                          tx("📝 Kết quả kiểm tra", "📝 Test results"), tx("📘 Kết quả luyện tập", "📘 Practice results"),
+                                          tx("⚠️ Chỗ hay sai", "⚠️ Weak spots")])
+        with t1:
+            teacher_students_ui()
+        with t2:
+            teacher_classes_ui()
+        with t3:
+            teacher_assign_ui()
+        with t4:
+            teacher_results_ui(cr.TEST)
+        with t6:
+            teacher_results_ui(cr.PRACTICE)
+        with t5:
+            teacher_weak_ui()
 
 
 def teacher_students_ui():
@@ -7900,19 +7944,26 @@ def teacher_students_ui():
                    "No students saved yet. Students must log in for their history to be recorded."))
         return
     today = _now().strftime("%Y-%m-%d")
+    n_today = sum(1 for r in rows if r["last"].startswith(today))
+    hl_banner("🕘", tx("Lịch sử tra cứu của học sinh", "Students' lookup history"),
+              tx("Ai đã vào, vào lúc nào, tra cứu nội dung gì ở tab nào. Chọn một học sinh bên dưới để xem từng lượt.",
+                 "Who logged in, when, and what they looked up in which tab. Pick a student below to see each lookup."),
+              [tx(f"{len(rows)} học sinh", f"{len(rows)} students"), tx(f"{sum(r['total'] for r in rows)} lượt tra cứu", f"{sum(r['total'] for r in rows)} lookups"),
+               tx(f"{n_today} em hôm nay", f"{n_today} today")])
     a, b, c = st.columns(3)
     a.metric(tx("Số học sinh", "Students"), len(rows))
     b.metric(tx("Tổng lượt tra cứu", "Total lookups"), sum(r["total"] for r in rows))
-    c.metric(tx("Truy cập hôm nay", "Active today"), sum(1 for r in rows if r["last"].startswith(today)))
+    c.metric(tx("Truy cập hôm nay", "Active today"), n_today)
 
     kinds = list(KIND_TAB)
-    st.markdown("#### " + tx("Danh sách học sinh", "Student list"))
-    table = [{tx("Học sinh", "Student"): r["name"], tx("Lần đầu", "First seen"): r["first"], tx("Gần nhất", "Last seen"): r["last"],
+    hl_head(tx("👥 Danh sách học sinh", "👥 Student list"), tx("(mới truy cập nhất ở trên)", "(most recent first)"))
+    table = [{tx("Học sinh", "Student"): cr.split_student(r["name"])[0], tx("Lớp", "Class"): cr.split_student(r["name"])[1],
+              tx("Lần đầu", "First seen"): r["first"], tx("Gần nhất", "Last seen"): r["last"],
               tx("Số lần truy cập", "Visits"): r["visits"], tx("Tổng lượt", "Lookups"): r["total"],
               **{tx(k): r["by_kind"].get(k, 0) for k in kinds}} for r in rows]
     st.dataframe(table, hide_index=True, width="stretch")
 
-    st.markdown("#### " + tx("Chi tiết một học sinh", "Student details"))
+    hl_head(tx("🔎 Từng lượt tra cứu của một học sinh", "🔎 One student's lookups"))
     by_slug = {r["slug"]: r for r in rows}
     sel = st.selectbox(tx("Chọn học sinh", "Choose a student"), list(by_slug), format_func=lambda k: f'{by_slug[k]["name"]} ({by_slug[k]["total"]})', key="th_pick")
     r = by_slug[sel]
@@ -7925,8 +7976,9 @@ def teacher_students_ui():
     shown = [h for h in items if (not tabs_pick or KIND_TAB.get(h.get("k"), h.get("k", "")) in tabs_pick) and (not day_pick or h.get("d") == day_pick)]
     st.caption(tx(f'{r["name"]}: {r["visits"]} lần truy cập, lần gần nhất {r["last"]}. Hiện {len(shown)}/{len(items)} lượt tra cứu.',
                   f'{r["name"]}: {r["visits"]} visits, last seen {r["last"]}. Showing {len(shown)}/{len(items)} lookups.'))
-    st.dataframe([{tx("Ngày", "Date"): h.get("d", ""), tx("Giờ", "Time"): h.get("t", ""), "Tab": tx(KIND_TAB.get(h.get("k"), "")),
-                   tx("Loại", "Type"): tx(h.get("k", "")), tx("Nội dung tra cứu", "Lookup"): h.get("q", "")} for h in shown],
+    _nm, _cl = cr.split_student(r["name"])
+    st.dataframe([{tx("Học sinh", "Student"): _nm, tx("Lớp", "Class"): _cl, tx("Ngày", "Date"): h.get("d", ""), tx("Giờ", "Time"): h.get("t", ""),
+                   "Tab": tx(KIND_TAB.get(h.get("k"), "")), tx("Loại", "Type"): tx(h.get("k", "")), tx("Nội dung tra cứu", "Lookup"): h.get("q", "")} for h in shown],
                  hide_index=True, width="stretch")
     with st.expander(tx("Các lần truy cập (mỗi lần học sinh đăng nhập)", "Visits (each time the student logged in)")):
         st.write(", ".join(r["visit_log"][:60]) or "-")
@@ -8494,7 +8546,7 @@ def structure_result(r, from_img):
     common = r.get("ten_thuong_goi") if r.get("ten_thuong_goi") and r.get("ten_thuong_goi") != name else ""
     groups = " · ".join(r.get("nhom_chuc") or []) or "—"
     kind = r.get("loai_hop_chat") or ""
-    a, b = st.columns([1, 1.2], gap="medium")
+    a, b = st.columns([1, 1.5], gap="medium")
     with a:
         st.markdown('<div class="molbox">', unsafe_allow_html=True)
         st.image(mol_dark_png(mol))
@@ -8504,9 +8556,8 @@ def structure_result(r, from_img):
                 ("scale", tx("Khối lượng mol", "Molar mass"), f'{num["mass"]:.2f} g/mol'),
                 ("code", tx("Mã SMILES", "SMILES"), html.escape(smiles)),
                 ("isomer", tx("Nhóm chức", "Functional groups"), html.escape(groups))]
-        name_html = re.sub(r"([-,])", r"\1<wbr>", html.escape(name))     # cho phép xuống dòng ở dấu gạch/phẩy, không bẻ giữa chữ
         body = "".join(f'<div class="irow"><span>{icon_svg(ic, "currentColor", 20, 1.7)}</span><em>{html.escape(k)}</em><b>{v}</b></div>' for ic, k, v in rows)
-        st.markdown(f'<div class="rescard"><div class="rt"><h3>{name_html}</h3>' + (f'<span class="kind">{html.escape(kind)}</span>' if kind else "")
+        st.markdown(f'<div class="rescard"><div class="rt"><h3>{html.escape(name)}</h3>' + (f'<span class="kind">{html.escape(kind)}</span>' if kind else "")
                     + "</div>" + (f'<div class="chip">{html.escape(common)}</div>' if common else "") + body + "</div>", unsafe_allow_html=True)
     ok_groups = bool(r.get("nhom_chuc"))
     checks = [(True, tx("Kiểm tra hóa trị", "Valence check"), tx("Hóa trị các nguyên tử hợp lệ theo RDKit.", "All atom valences are valid (RDKit).")),
@@ -8629,14 +8680,14 @@ DARK_CSS = """
 /* thẻ kết quả cấu trúc */
 .molbox{background:radial-gradient(circle at 50% 55%,rgba(5,179,177,.28),transparent 70%);border-radius:1.2rem;padding:.4rem}
 .rescard{border:1.5px solid rgba(5,194,192,.55);background:rgba(7,38,54,.6);border-radius:1.2rem;padding:1rem 1.2rem;box-shadow:0 0 1.2rem rgba(5,173,176,.22)}
-.rescard .rt{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:.4rem .6rem}
-.block-container .rescard h3{margin:0;color:#fff;font-size:clamp(1.05rem,1.35vw,1.5rem);flex:1 1 100%;min-width:0;line-height:1.25;word-break:normal;overflow-wrap:break-word}
-.kind{font-size:.78rem;color:#c0deed;border:1px solid rgba(5,209,208,.5);border-radius:99px;padding:.15rem .7rem;white-space:normal}
+.rescard .rt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem .6rem}
+.block-container .rescard h3{margin:0;color:#fff;font-size:1.3rem;line-height:1.3;flex:1 1 100%;min-width:0;overflow-wrap:anywhere;word-break:normal}
+.kind{font-size:.78rem;color:#c0deed;border:1px solid rgba(5,209,208,.5);border-radius:99px;padding:.15rem .7rem;max-width:100%}
 .rescard .chip{display:inline-block;margin:.4rem 0 .5rem;background:rgba(5,195,199,.25);color:#e1eff6;border-radius:.6rem;padding:.1rem .7rem;font-weight:700;font-size:.9rem}
 .irow{display:flex;align-items:center;gap:.8rem;padding:.55rem 0;border-top:1px solid rgba(5,209,208,.22)}
 .irow span{color:#c0deed;display:grid;place-items:center;flex:0 0 auto}
-.irow em{font-style:normal;color:#aed4e7;font-size:.88rem;flex:0 0 7.5rem}
-.irow b{color:#fff;font-size:.95rem;word-break:normal;overflow-wrap:anywhere;min-width:0;flex:1 1 auto}
+.irow em{font-style:normal;color:#aed4e7;font-size:.88rem;flex:0 0 7rem;white-space:nowrap}
+.irow b{color:#fff;font-size:.95rem;flex:1 1 0;min-width:0;overflow-wrap:anywhere;word-break:normal}
 .verify{margin-top:1rem;border:1.5px solid rgba(6,232,203,.6);background:linear-gradient(180deg,rgba(7,51,72,.55),rgba(6,34,48,.6));border-radius:1.2rem;padding:.9rem 1.2rem;box-shadow:0 0 1.5rem rgba(6,225,199,.25)}
 .vh{display:flex;align-items:center;gap:.7rem;margin-bottom:.4rem}
 .vh b{color:#fff;font-size:1.3rem;font-weight:800}
@@ -9303,7 +9354,11 @@ with st.sidebar:
     _ACCT_SLOT = st.container(key="sbacct")   # điền ở cuối trang để số liệu phản ánh cả bài vừa nộp
     st.selectbox("🌐 " + {"vi": "Ngôn ngữ", "en": "Language"}.get(i18n.lang(), "Ngôn ngữ · Language"), i18n.LANGS, format_func=i18n.LANG_NAMES.get, key="lang", on_change=on_lang)
     st.session_state.setdefault("_ui_pref", "auto")
-    st.selectbox("🖥️ " + tx("Giao diện", "Layout"), ["auto", "desktop", "phone"], key="_ui_pref",
+    _ui_opts = ["auto", "desktop", "phone"]
+    _ui_wk = "_ui_pref_w_" + i18n.lang()      # khóa theo ngôn ngữ: đổi ngôn ngữ thì ô chọn được dựng lại, không còn giữ chữ cũ
+    st.session_state[_ui_wk] = st.session_state["_ui_pref"] if st.session_state["_ui_pref"] in _ui_opts else "auto"
+    st.selectbox("🖥️ " + tx("Giao diện", "Layout"), _ui_opts, key=_ui_wk,
+                 on_change=lambda k=_ui_wk: st.session_state.__setitem__("_ui_pref", st.session_state[k]),
                  format_func=lambda v: {"auto": tx("Tự động", "Auto"), "desktop": tx("💻 Máy tính", "💻 Computer"), "phone": tx("📱 Điện thoại", "📱 Phone")}[v])
 if _ui_mode() == "phone":                                   # giao diện điện thoại: chữ/nút to, lề gọn, áp dụng cho cả app
     st.markdown(_PHONE_CSS, unsafe_allow_html=True)

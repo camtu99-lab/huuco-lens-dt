@@ -2009,8 +2009,18 @@ def progress(assignment, subs):
     return out
 
 
+def split_student(full):
+    """'Nguyễn An [12A1]' -> ('Nguyễn An', '12A1'). Không có [lớp] thì lớp = ''."""
+    full = (full or "").strip()
+    if full.endswith("]") and " [" in full:
+        n, c = full.rsplit(" [", 1)
+        return n.strip(), c[:-1].strip()
+    return full, ""
+
+
 def weak_spots(subs):
-    """Thống kê chỗ hay sai: theo chủ đề và theo câu. Mỗi mục: lượt nộp, lượt sai, số học sinh sai, tỉ lệ sai (%)."""
+    """Thống kê chỗ hay sai: theo chủ đề, dạng bài và câu. Mỗi mục: lượt nộp, lượt sai, số học sinh sai, tỉ lệ sai (%),
+    cùng tên và lớp các học sinh đã sai (names, classes)."""
     def agg(keyfn):
         d = {}
         for s in subs:
@@ -2022,11 +2032,38 @@ def weak_spots(subs):
             if s["result"] != "dung":
                 x["wrong"] += 1
                 x["wrong_students"].add(s["student"])
-        rows = [{"key": k, "n": v["n"], "wrong": v["wrong"], "students": len(v["wrong_students"]),
-                 "pct": round(100 * v["wrong"] / v["n"]) if v["n"] else 0} for k, v in d.items()]
+        rows = []
+        for k, v in d.items():
+            who = sorted((split_student(x) for x in v["wrong_students"]), key=lambda t: (t[1].lower(), t[0].lower()))
+            rows.append({"key": k, "n": v["n"], "wrong": v["wrong"], "students": len(v["wrong_students"]),
+                         "pct": round(100 * v["wrong"] / v["n"]) if v["n"] else 0,
+                         "names": [n for n, _ in who], "classes": sorted({c for _, c in who if c}),
+                         "who": [f"{n} ({c})" if c else n for n, c in who]})
         return sorted(rows, key=lambda r: (-r["pct"], -r["wrong"]))
     return {"topic": agg(lambda s: s["topic"]), "question": agg(lambda s: s["q"]),
             "kind": agg(lambda s: {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(s["kind"], s["kind"]))}
+
+
+def weak_by_student(subs):
+    """Mỗi học sinh một dòng: tên, lớp, lượt nộp, lượt sai, tỉ lệ sai %, các câu và chủ đề đã sai. Sai nhiều nhất lên đầu."""
+    d = {}
+    for s in subs:
+        x = d.setdefault(s["student"], {"n": 0, "wrong": 0, "qs": [], "topics": {}})
+        x["n"] += 1
+        if s["result"] != "dung":
+            x["wrong"] += 1
+            if s["q"] not in x["qs"]:
+                x["qs"].append(s["q"])
+            if s["topic"]:
+                x["topics"][s["topic"]] = x["topics"].get(s["topic"], 0) + 1
+    out = []
+    for full, v in d.items():
+        n, c = split_student(full)
+        top = sorted(v["topics"].items(), key=lambda t: (-t[1], t[0]))
+        out.append({"name": n, "cls": c or "", "n": v["n"], "wrong": v["wrong"],
+                    "pct": round(100 * v["wrong"] / v["n"]) if v["n"] else 0,
+                    "questions": v["qs"], "topics": [t for t, _ in top]})
+    return sorted(out, key=lambda r: (-r["pct"], -r["wrong"], r["name"].lower()))
 
 
 def profile(subs, max_tries=3):
