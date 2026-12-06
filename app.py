@@ -7869,19 +7869,20 @@ def teacher_weak_ui():
 
 
 _TCHR_CSS = """<style>
-.st-key-tchr [data-baseweb="tab-list"]{gap:.35rem;background:rgba(5,195,199,.12);border:1px solid rgba(5,209,208,.45);border-radius:1rem;padding:.35rem;overflow-x:auto}
-.st-key-tchr [data-baseweb="tab"]{border-radius:.75rem;padding:.55rem 1.05rem;height:auto;font-weight:700}
-.st-key-tchr [data-baseweb="tab"] p{font-size:1.02rem;font-weight:700}
-.st-key-tchr [data-baseweb="tab"][aria-selected="true"]{background:linear-gradient(90deg,#05b9bd,#2b9fe0);box-shadow:0 .25rem .8rem rgba(5,160,190,.35)}
-.st-key-tchr [data-baseweb="tab"][aria-selected="true"] p{color:#fff!important}
-.st-key-tchr [data-baseweb="tab-highlight"],.st-key-tchr [data-baseweb="tab-border"]{display:none}
-.hl-banner{display:flex;align-items:center;gap:1rem;margin:.2rem 0 .9rem;padding:.9rem 1.2rem;border-radius:1.1rem;color:#fff;
- background:linear-gradient(100deg,#0a7f95 0%,#0aa5b5 55%,#2bb7e8 100%);box-shadow:0 .5rem 1.4rem rgba(5,150,180,.30)}
-.hl-banner .hl-ic{flex:0 0 auto;width:2.9rem;height:2.9rem;border-radius:.9rem;background:rgba(255,255,255,.2);display:grid;place-items:center;font-size:1.5rem}
-.hl-banner .hl-tx{flex:1 1 auto;min-width:0}.hl-banner b{display:block;font-size:1.25rem;line-height:1.25;color:#fff}
-.hl-banner span.hl-sub{display:block;font-size:.85rem;opacity:.92;color:#fff}
+.st-key-tchr [data-testid="stTabs"] [data-baseweb="tab-list"]{gap:.4rem!important;background:#042d3b!important;border:1px solid rgba(5,209,208,.6)!important;border-radius:1rem!important;padding:.4rem!important;overflow-x:auto}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"]{border-radius:.75rem!important;padding:.7rem 1.2rem!important;height:auto!important;background:transparent}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"] p{font-size:1.25rem!important;font-weight:800!important;color:#cfeaf4!important;line-height:1.3}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"]:hover p{color:#fff!important}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"]{background:linear-gradient(90deg,#05b9bd,#2b9fe0)!important;box-shadow:0 .25rem .8rem rgba(5,160,190,.4)}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] p{color:#fff!important}
+.st-key-tchr [data-testid="stTabs"] [data-baseweb="tab-highlight"],.st-key-tchr [data-testid="stTabs"] [data-baseweb="tab-border"]{display:none!important}
+.hl-banner{display:flex;align-items:center;gap:1rem;margin:.2rem 0 .9rem;padding:1rem 1.3rem;border-radius:1.1rem;color:#fff;
+ background:linear-gradient(100deg,#053a4a 0%,#075468 60%,#0a6c82 100%);border:1px solid rgba(5,209,208,.55);border-left:.4rem solid #05d1d0;box-shadow:0 .5rem 1.4rem rgba(3,37,54,.35)}
+.hl-banner .hl-ic{flex:0 0 auto;width:3rem;height:3rem;border-radius:.9rem;background:#05c3c6;display:grid;place-items:center;font-size:1.5rem}
+.hl-banner .hl-tx{flex:1 1 auto;min-width:0}.hl-banner b{display:block;font-size:1.45rem;font-weight:800;line-height:1.25;color:#fff!important;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.hl-banner span.hl-sub{display:block;font-size:.95rem;font-weight:500;margin-top:.15rem;color:#d9f3f8!important}
 .hl-banner .hl-chips{display:flex;flex-wrap:wrap;gap:.45rem;justify-content:flex-end}
-.hl-chip{background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.4);border-radius:99px;padding:.2rem .75rem;font-size:.82rem;font-weight:700;color:#fff;white-space:nowrap}
+.hl-chip{background:#032b38;border:1px solid #05d1d0;border-radius:99px;padding:.25rem .85rem;font-size:.9rem;font-weight:700;color:#fff!important;white-space:nowrap}
 .hl-h{display:flex;align-items:center;gap:.6rem;margin:1.1rem 0 .45rem;padding:.45rem .8rem;border-left:.3rem solid #05c3c6;border-radius:.2rem .7rem .7rem .2rem;
  background:rgba(5,195,199,.14);font-weight:800;font-size:1.3rem;line-height:1.3;color:#0c2a3a}
 .hl-h.dk{color:#fff}
@@ -7929,10 +7930,6 @@ def teacher_ui():
 
 
 def teacher_students_ui():
-    st.caption(tx("Nơi lưu: ", "Storage: ") + (tx("Google Sheets (bền, không mất khi khởi động lại)", "Google Sheets (durable, survives restarts)")
-                                               if hs.backend_name() == "Google Sheets"
-                                               else tx("tệp trên máy chủ (MẤT khi app khởi động lại, hãy cấu hình Google Sheets hoặc tải CSV)",
-                                                       "server files (LOST on restart; set up Google Sheets or download CSV)")))
     if st.button(tx("🔄 Tải lại dữ liệu", "🔄 Refresh data"), key="th_refresh"):
         st.session_state["_th_force"] = True
     try:
