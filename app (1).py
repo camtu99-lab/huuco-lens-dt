@@ -5097,6 +5097,17 @@ background:radial-gradient(21.429rem 11.429rem at 92% 0%,rgba(25,195,255,.35),rg
 .hrow.act b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hrow.act .actwhen{flex:0 0 auto;color:var(--mut);font-size:.75rem;white-space:nowrap}
 .st-key-hclear button{border:0;background:transparent;color:var(--pri);font-size:.78rem;padding:0;min-height:0;box-shadow:none}
+/* ===== Khung Lịch sử tra cứu nổi bật ===== */
+[class*="st-key-hbox_"]{margin-top:1.4rem;padding:1rem 1.2rem 1.1rem;border:2px solid var(--pri);border-radius:1.2rem;background:linear-gradient(135deg,rgba(10,165,181,.10),rgba(10,165,181,.03));box-shadow:0 .5rem 1.4rem rgba(10,165,181,.16)}
+.hhead{display:flex;align-items:center;gap:.6rem;margin-bottom:.35rem;font-size:1.12rem}
+.hhead .hico{display:grid;place-items:center;width:2.3rem;height:2.3rem;border-radius:.8rem;background:var(--pri);color:#fff}
+.hhead b{font-weight:800;letter-spacing:.01em}
+.hhead .hcnt{margin-left:auto;min-width:2rem;text-align:center;padding:.12rem .7rem;border-radius:99px;background:var(--pri);color:#fff;font-weight:800;font-size:.95rem}
+[class*="st-key-hrow_"]{margin:.45rem 0;padding:.55rem .8rem;border-left:5px solid var(--pri);border-radius:.8rem;background:rgba(255,255,255,.55);border-top:1px solid rgba(10,165,181,.18);border-right:1px solid rgba(10,165,181,.18);border-bottom:1px solid rgba(10,165,181,.18)}
+.hq{font-weight:700;font-size:1rem;line-height:1.3;word-break:break-word}
+.hm{opacity:.7;font-size:.8rem;margin-top:.1rem}
+.hnew{margin-left:.5rem;padding:.05rem .55rem;border-radius:99px;background:#ffcf4d;color:#4a3300;font-size:.7rem;font-weight:800;vertical-align:middle}
+.hnone{padding:.9rem 1rem;border:1.5px dashed var(--pri);border-radius:.8rem;opacity:.85;font-size:.92rem}
 .quote{display:flex;align-items:center;gap:1rem;border-radius:1.286rem;padding:0.714rem 1rem;margin-top:0;background:linear-gradient(135deg,#e4f1f7,#ecf5f9);border:1px solid #d8eaf4}
 .quote .lf{font-size:2.2rem;line-height:1}.quote p{margin:0;font-style:italic;color:#337d80;font-size:.85rem;line-height:1.5}.quote em{display:block;text-align:right;color:var(--pri);font-size:.8rem;font-weight:600;margin-top:0.286rem}
 
@@ -7215,28 +7226,34 @@ def clear_all_hist():
 
 
 def tab_history_ui(tab):
-    """Khung gập cuối mỗi tab: các lượt tra cứu của học sinh ở đúng tab này, tra lại, tải CSV, xóa."""
+    """Khung nổi bật cuối mỗi tab: các lượt tra cứu của học sinh ở đúng tab này (mới nhất ở trên), xem lại, tải CSV, xóa."""
     kinds = [k for k, t in KIND_TAB.items() if t == tab]
     who = student_name()
     items = [h for h in st.session_state.hist if h.get("k") in kinds]
-    with st.expander(f'{tx("🕘 Lịch sử tra cứu ở tab này", "🕘 Lookup history in this tab")} · {len(items)}'):
+    ti = NAV_OPTS.index(tab) if tab in NAV_OPTS else 0
+    with st.container(key=f"hbox_{ti}"):
+        st.markdown(f'<div class="hhead"><span class="hico">{icon_svg("clock", "currentColor", 22, 2)}</span>'
+                    f'<b>{html.escape(tx("Lịch sử tra cứu ở tab này", "Lookup history in this tab"))}</b>'
+                    f'<span class="hcnt">{len(items)}</span></div>', unsafe_allow_html=True)
         if who:
             st.caption(tx(f"Đang lưu lịch sử cho: {who}", f"Saving history for: {who}"))
         else:
             st.caption(tx("Bạn đang dùng với tư cách khách: lịch sử chỉ lưu trong phiên này. Đăng nhập để lưu cho lần sau.",
                           "You are a guest: history is kept for this session only. Log in to keep it for next time."))
         if not items:
-            st.caption(tx("Chưa có lượt tra cứu nào ở tab này.", "No lookups in this tab yet."))
+            st.markdown(f'<div class="hnone">{html.escape(tx("Chưa có lượt tra cứu nào ở tab này. Hãy tra cứu một lần, kết quả sẽ hiện ở đây để xem lại.", "No lookups in this tab yet. Run one and it will appear here to review."))}</div>', unsafe_allow_html=True)
             return
         for i, h in enumerate(items[:HIST_SHOW]):
-            c1, c2 = st.columns([5, 1.6], vertical_alignment="center")
-            when = f'{h.get("d", "")} {h.get("t", "")}'.strip()
-            c1.markdown(f'**{html.escape(h.get("q", "")[:90])}**<br><small>{html.escape(when)} · {html.escape(tx(h.get("k", "")))}</small>',
-                        unsafe_allow_html=True)
-            if has_saved(h):
-                c2.button(tx("👁️ Xem lại", "👁️ View again"), key=f"th_{tab}_{i}", on_click=open_saved, args=(h,))
-            elif can_rerun(h):
-                c2.button(tx("↻ Tra lại", "↻ Look up again"), key=f"th_{tab}_{i}", on_click=rerun_hist, args=(h,))
+            with st.container(key=f"hrow_{ti}_{i}"):
+                c1, c2 = st.columns([5, 1.7], vertical_alignment="center")
+                when = f'{h.get("d", "")} {h.get("t", "")}'.strip()
+                new_pill = f'<span class="hnew">{html.escape(tx("Mới nhất", "Latest"))}</span>' if i == 0 else ""
+                c1.markdown(f'<div class="hq">{html.escape(h.get("q", "")[:90])}{new_pill}</div>'
+                            f'<div class="hm">{html.escape(when)} · {html.escape(tx(h.get("k", "")))}</div>', unsafe_allow_html=True)
+                if has_saved(h):
+                    c2.button(tx("👁️ Xem lại", "👁️ View again"), key=f"th_{tab}_{i}", on_click=open_saved, args=(h,), use_container_width=True)
+                elif can_rerun(h):
+                    c2.button(tx("↻ Tra lại", "↻ Look up again"), key=f"th_{tab}_{i}", on_click=rerun_hist, args=(h,), use_container_width=True)
         if len(items) > HIST_SHOW:
             st.caption(tx(f"Hiện {HIST_SHOW} lượt mới nhất trong {len(items)} lượt (tệp CSV có đủ).",
                           f"Showing the latest {HIST_SHOW} of {len(items)} (the CSV has all of them)."))
@@ -7245,8 +7262,6 @@ def tab_history_ui(tab):
                           hs.to_csv([(who or "khách", h) for h in items], tab_of=lambda k: KIND_TAB.get(k, "")),
                           file_name=f"lich_su_{hs.slug(who) or 'khach'}.csv", mime="text/csv", key=f"thd_{tab}")
         b.button(tx("🗑️ Xóa lịch sử tab này", "🗑️ Clear this tab's history"), key=f"thc_{tab}", on_click=clear_tab_hist, args=(kinds,))
-
-
 
 
 def practice_progress(prof):
@@ -7305,6 +7320,8 @@ def my_history_ui():
     """Lịch sử của chính học sinh đang dùng, gom từ mọi tab."""
     who = student_name()
     items = st.session_state.hist
+    st.markdown(f'<div class="hhead"><span class="hico">{icon_svg("clock", "currentColor", 22, 2)}</span>'
+                f'<b>{html.escape(tx("Lịch sử tra cứu của tôi", "My lookup history"))}</b><span class="hcnt">{len(items)}</span></div>', unsafe_allow_html=True)
     if who:
         st.caption(tx(f"Lịch sử của: {who}. Mọi lượt tra cứu được lưu theo tài khoản này.",
                       f"History of: {who}. Every lookup is saved to this account."))
