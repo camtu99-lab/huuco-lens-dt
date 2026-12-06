@@ -910,7 +910,7 @@ def render_reaction(r: dict, header: bool = True):
                 mols.append(m)
                 legends.append(sp.get("cong_thuc") or "")
     if rows:
-        st.dataframe(rows, hide_index=True, width="stretch")
+        hl_table(rows)
     if mols:
         try:
             st.image(Draw.MolsToGridImage(mols, molsPerRow=3, subImgSize=(260, 190), legends=legends))
@@ -4190,7 +4190,7 @@ def bench_ui():
             st.dataframe([{"Nhóm": g, **{k: v for k, v in bench_summary([r for r in rows if r["nhom"] == g]).items()
                                          if k in ("n", "khop_cau_tao", "khop_cong_thuc", "hop_le")}} for g in grp],
                          hide_index=True, width="stretch")
-        st.dataframe(rows, hide_index=True, width="stretch")
+        hl_table(rows)
         buf = io.StringIO()
         w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
         w.writeheader()
@@ -7734,9 +7734,9 @@ def _tests_overview(cls, tests, cat):
             done += 1 if r else 0
         row[tx("Đã nộp", "Submitted")] = f"{done}/{len(cols)}"
         rows.append(row)
-    st.markdown("#### " + (tx("Bảng điểm kiểm tra của cả lớp", "Class test scores") if cat == cr.TEST else tx("Bảng điểm luyện tập của cả lớp", "Class practice scores")))
+    hl_head("📊 " + (tx("Bảng điểm kiểm tra của cả lớp", "Class test scores") if cat == cr.TEST else tx("Bảng điểm luyện tập của cả lớp", "Class practice scores")))
     st.caption(tx("Mỗi dòng là một học sinh, mỗi cột là một bài (điểm lần nộp gần nhất). – là chưa nộp.", "One row per student, one column per assignment (latest attempt). – means not submitted."))
-    st.dataframe(rows, hide_index=True, width="stretch")
+    hl_table(rows)
     if rows:
         buf = io.StringIO()
         w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
@@ -7793,7 +7793,7 @@ def teacher_results_ui(cat=cr.TEST):
         total_ok += ok
         rows.append(row)
     st.caption(tx("✓ đúng lần đầu · ✓(n) đúng sau n lần · ✗(n) sai n lần · – chưa làm", "✓ first try · ✓(n) correct after n tries · ✗(n) wrong n times · – not started"))
-    st.dataframe(rows, hide_index=True, width="stretch")
+    hl_table(rows)
     if rows:
         st.metric(tx("Tỉ lệ đúng trung bình", "Average correct"), f"{round(100 * total_ok / (len(rows) * max(1, len(qs))))}%")
         buf = io.StringIO()
@@ -7885,12 +7885,13 @@ _TCHR_CSS = """<style>
 .hl-chip{background:#032b38;border:1px solid #05d1d0;border-radius:99px;padding:.25rem .85rem;font-size:.9rem;font-weight:700;color:#fff!important;white-space:nowrap}
 .hl-tw{max-height:460px;overflow:auto;border:1px solid rgba(5,209,208,.55);border-radius:.9rem;margin:.2rem 0 .8rem;background:#06222d}
 .hl-tw table{width:100%;border-collapse:collapse;font-size:1.05rem}
-.hl-tw th{position:sticky;top:0;z-index:1;background:#0a5568;color:#fff;font-weight:800;text-align:left;padding:.6rem .8rem;white-space:nowrap;border-bottom:2px solid #05d1d0}
+.hl-tw th{position:sticky;top:0;z-index:1;background:#0a5568;color:#fff;font-weight:800;text-align:left;padding:.6rem .8rem;white-space:normal;vertical-align:bottom;min-width:6.5rem;border-bottom:2px solid #05d1d0}
 .hl-tw td{white-space:nowrap;padding:.55rem .8rem;color:#fff;font-weight:600;border-bottom:1px solid rgba(255,255,255,.12)}
 .hl-tw tr:nth-child(even) td{background:rgba(255,255,255,.06)}
 .hl-tw tr:hover td{background:rgba(5,209,208,.2)}
 .hl-tw td:first-child{min-width:17rem;font-size:1.1rem}
 .hl-tw td.w{white-space:normal;min-width:24rem}
+.hl-tw td.c,.hl-tw th.c{text-align:center}
 .hl-tw td.n,.hl-tw th.n{text-align:right;font-variant-numeric:tabular-nums}
 .hl-tw td.z{color:#7fa3b3;font-weight:500}
 .hl-tw.lt{background:#fff}.hl-tw.lt th{background:#0a7f95}.hl-tw.lt td{color:#0c2a3a;border-bottom-color:#e3eef3}.hl-tw.lt td.z{color:#8aa3b0}
@@ -7924,13 +7925,14 @@ def hl_table(rows, height=460, **_kw):
         return
     cols = list(rows[0].keys())
     isnum = {c: all(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows) for c in cols}
-    head = "".join(f'<th class="{"n" if isnum[c] else ""}">{html.escape(str(c))}</th>' for c in cols)
+    short = {c: (not isnum[c]) and c != cols[0] and all(len(str(r.get(c, ""))) <= 9 for r in rows) for c in cols}
+    head = "".join(f'<th class="{"n" if isnum[c] else "c" if short[c] else ""}">{html.escape(str(c))}</th>' for c in cols)
     body = ""
     for r in rows[:1000]:
         tds = ""
         for c in cols:
             v = r.get(c, "")
-            cl = ("n" if isnum[c] else "") + (" z" if isnum[c] and v == 0 else "") + (" w" if len(str(v)) > 40 else "")
+            cl = ("n" if isnum[c] else "c" if short[c] else "") + (" z" if (isnum[c] and v == 0) or v == "–" else "") + (" w" if len(str(v)) > 40 else "")
             tds += f'<td class="{cl.strip()}">{html.escape(str(v))}</td>'
         body += f"<tr>{tds}</tr>"
     st.markdown(f'<div class="hl-tw{"" if globals().get("_dark") else " lt"}" style="max-height:{int(height)}px"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>',
