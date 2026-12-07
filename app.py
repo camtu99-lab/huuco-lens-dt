@@ -27,6 +27,7 @@ from rdkit.Chem import Descriptors, Draw, rdMolDescriptors
 from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
 
 import classroom as cr
+import exam_skin as es
 import history_store as hs
 import i18n
 from i18n import tx
@@ -3129,21 +3130,20 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
 
 
 _EXAM_CSS = """<style>
-.exam{font-family:'Times New Roman',Times,serif;font-size:1.05rem;line-height:1.55;color:#f4fafd;
-  background:rgba(1,10,16,.62);padding:.15rem 1.3rem;margin:0;border-left:3px solid rgba(34,211,238,.55)}
-.exam,.exam p,.exam div,.exam span,.exam li,.exam td,.exam th,.exam b,.exam strong,.exam em,.exam i,.exam u,.exam sub,.exam sup,.exam h1,.exam h2,.exam h3{color:#f4fafd!important;-webkit-text-fill-color:#f4fafd}
+.exam{line-height:1.5;margin:0}
 .exam p{margin:.3em 0}.exam table{border-collapse:collapse;margin:.5em 0;max-width:100%}
-.exam td,.exam th{border:1px solid rgba(200,232,244,.6);padding:4px 8px;vertical-align:top}
-.exam img{max-width:100%;height:auto;background:#fff;border-radius:6px;padding:3px}
+.exam td,.exam th{padding:4px 8px;vertical-align:top}
+.exam img{max-width:100%;height:auto;border-radius:6px;padding:3px}
 """
-_EXAM_CSS += _FMT_RULES + "</style>"
+_EXAM_CSS += _FMT_RULES + "</style>" + es.SKIN_CSS
 
 
 def _show_html(h):
+    h, cls = es.pillify(h)
     if hasattr(st, "html"):
-        st.html(f'<div class="exam">{h}</div>')
+        st.html(f'<div class="exam{cls}">{h}</div>')
     else:
-        st.markdown(f'<div class="exam">{h}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="exam{cls}">{h}</div>', unsafe_allow_html=True)
 
 
 def _student_blocks(blocks):
@@ -3238,7 +3238,7 @@ def _review_ui(a, sh, plan, last, key):
 
 def _exam_timer(aid, remaining, top="3.2rem"):
     """Đồng hồ đếm ngược dính ở đầu trang; hết giờ tự bấm nút Nộp bài (làm bằng JavaScript trong khung nhúng)."""
-    st.markdown(f'<style>.st-key-examtimer_{aid}{{position:sticky;top:{top};z-index:99;background:rgba(255,255,255,.95);padding:4px 0;border-radius:10px}}</style>',
+    st.markdown(f'<style>.st-key-examtimer_{aid},div[data-testid="stLayoutWrapper"]:has(>.st-key-examtimer_{aid}){{position:sticky;top:{top};z-index:99;background:rgba(255,255,255,.95);padding:4px 0;border-radius:10px}}</style>',
                 unsafe_allow_html=True)
     _l1, _l2 = json.dumps(tx("Còn lại", "Time left")), json.dumps(tx("Hết giờ, đang nộp bài…", "Time is up, submitting…"))
     with st.container(key=f"examtimer_{aid}"):
@@ -3336,17 +3336,32 @@ def answer_sheet_ui(a, atts=(), side=None):
 
     def widget(w):
         k = w[0]
-        if k == "mc":
-            mc[w[1]] = st.radio(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}")
-        elif k == "tf":
-            v = st.radio(tx(f"Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"Q{w[1] + 1} {'abcdefgh'[w[2]]})") if side is not None else tx(f"✅ Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"✅ Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
-                         index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}")
-            tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
-        elif k == "tl":
-            tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
-                                    height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây, hoặc tải ảnh/tệp bài làm ở mục \"Nộp bài tự luận bằng ảnh / tệp\" bên dưới đề.", "Type your answer here, or upload a photo/file in the essay upload section below the test."))
-        else:
-            sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
+        head = plan is None                                     # đề chưa ghép vào phiếu: thẻ tự có nhãn "Câu N." (đánh số liền mạch, khớp "Câu x / N" ở thanh tiêu đề)
+        qn = tx("Câu", "Q")
+        base = {"mc": 0, "tf": len(sh["mc"]), "sa": len(sh["mc"]) + len(sh["tf"]), "tl": len(sh["mc"]) + len(sh["tf"]) + len(sh["sa"])}[k] + w[1] + 1
+        part = {"mc": tx("Phần I", "Part I"), "tf": tx("Phần II", "Part II"), "sa": tx("Phần III", "Part III"), "tl": tx("Phần IV", "Part IV")}[k]
+        with st.container(key=f"qc_{aid}_{n}_{k}_{w[1]}_{w[2] if len(w) > 2 else 0}"):
+            if k == "mc":
+                if head:
+                    st.markdown(f'<span class="qpill">{qn} {base}.</span><span class="qtxt">{part} · {tx("chọn 1 đáp án", "pick one answer")}</span>', unsafe_allow_html=True)
+                mc[w[1]] = st.radio(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}", label_visibility="collapsed")
+            elif k == "tf":
+                if head:
+                    st.markdown(f'<span class="qpill">{qn} {base}.</span><span class="qtxt">{part} · {tx("ý", "item")} <b>{"abcdefgh"[w[2]]})</b></span>', unsafe_allow_html=True)
+                v = st.radio(tx(f"Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
+                             index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}", label_visibility="collapsed")
+                tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
+            elif k == "tl":
+                if head:
+                    st.markdown(f'<span class="qpill">{qn} {base}.</span><span class="qtxt">{part} · {tx("tự luận (giáo viên chấm)", "essay (graded by your teacher)")}</span>', unsafe_allow_html=True)
+                tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
+                                        height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây, hoặc tải ảnh/tệp bài làm ở mục \"Nộp bài tự luận bằng ảnh / tệp\" bên dưới đề.", "Type your answer here, or upload a photo/file in the essay upload section below the test."),
+                                        label_visibility="collapsed" if head else "visible")
+            else:
+                if head:
+                    st.markdown(f'<span class="qpill">{qn} {base}.</span><span class="qtxt">{part} · {tx("nhập đáp án", "type your answer")}</span>', unsafe_allow_html=True)
+                sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60,
+                                         placeholder=tx("Nhập đáp án…", "Type your answer…"), label_visibility="collapsed")
 
     blocks = _exam_blocks(au, atts)
     plan = exam_plan(blocks, sh) if blocks else None
@@ -3359,6 +3374,7 @@ def answer_sheet_ui(a, atts=(), side=None):
             essay_upload_ui(aid)
         return
     mins, t0, expired = int(a.get("mins") or 0), None, False
+    timer_args = None
     if not mins:
         st.caption(tx("⏱️ Bài này chưa đặt giờ làm bài (giáo viên đặt trong Quản lý lớp > Giờ làm bài).", "⏱️ No time limit has been set for this one."))
     if mins:
@@ -3394,7 +3410,7 @@ def answer_sheet_ui(a, atts=(), side=None):
                     st.error(hs.last_error)
             return
         expired = left <= 3
-        _exam_timer(aid, left, top="0" if side is not None else "3.2rem")
+        timer_args = (aid, left)
     is_test = a.get("cat") == cr.TEST
     if is_test:
         st.caption(tx("⚠️ Bài kiểm tra: rời khỏi trang này (chuyển tab, thu nhỏ trình duyệt) là bài tự nộp.", "⚠️ Test: leaving this page (switching tabs, minimizing) submits it automatically."))
@@ -3402,52 +3418,54 @@ def answer_sheet_ui(a, atts=(), side=None):
     if side is not None:                                     # đề nằm khung trái, cuộn riêng
         with side:
             _exam_viewer(au, atts)
-    with st.form(f"sheet_{aid}_{n}"):
-        if plan:
-            st.markdown(_EXAM_CSS, unsafe_allow_html=True)
-            for h, ws in plan:
-                if h == _LEFT:
-                    st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
-                else:
-                    _show_html(h)
-                for w in ws:
-                    widget(w)
-        else:
-            if blocks:
+    hdr_top = "0" if side is not None else "3.2rem"
+    n_q = len(sh["mc"]) + len(sh["tf"]) + len(sh["sa"]) + len(sh.get("tl", []))
+    go = go_left = False
+    with st.container(key=f"qskin_{aid}"):
+        st.markdown(es.SKIN_CSS + es.sticky_css(aid, hdr_top) + "\n" + es.head_html(tx("Làm bài kiểm tra", "Take the test") if is_test else tx("Làm bài luyện tập", "Practice"), n_q), unsafe_allow_html=True)
+        if timer_args:
+            _exam_timer(timer_args[0], timer_args[1], top=f"calc({hdr_top} + 6.2rem)")
+        components.html(es.js(aid, [len(sh["mc"]), len(sh["tf"]), len(sh["sa"]), len(sh.get("tl", []))],
+                              (tx("Quay lại", "Back"), tx("Câu tiếp theo", "Next"), tx("Câu", "Q"))), height=0)
+        with st.form(f"sheet_{aid}_{n}"):
+            if plan:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
-                for h in blocks:
-                    _show_html(h)
-                st.caption(tx("Chọn đáp án ở phiếu dưới đây.", "Answer on the sheet below."))
-            if sh["mc"]:
-                st.markdown("**" + tx("Phần I. Chọn 1 đáp án", "Part I. Pick one answer") + "**")
-                cols = st.columns(2 if side is not None else 3)
-                for i in range(len(sh["mc"])):
-                    with cols[i % len(cols)]:
+                for h, ws in plan:
+                    if h == _LEFT:
+                        st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
+                    else:
+                        _show_html(h)
+                    for w in ws:
+                        widget(w)
+            else:
+                if blocks:
+                    st.markdown(_EXAM_CSS, unsafe_allow_html=True)
+                    for h in blocks:
+                        _show_html(h)
+                    st.caption(tx("Chọn đáp án ở phiếu dưới đây.", "Answer on the sheet below."))
+                if sh["mc"]:
+                    st.markdown("**" + tx("Phần I. Chọn 1 đáp án", "Part I. Pick one answer") + "**")
+                    for i in range(len(sh["mc"])):
                         widget(("mc", i))
-            if sh["tf"]:
-                st.markdown("**" + tx("Phần II. Đúng / Sai từng ý", "Part II. True / False per statement") + "**")
-                for i, items in enumerate(sh["tf"]):
-                    st.markdown(tx(f"Câu {i + 1}", f"Q{i + 1}"))
-                    cols = st.columns(2 if side is not None else len(items))
-                    for j in range(len(items)):
-                        with cols[j % len(cols)]:
+                if sh["tf"]:
+                    st.markdown("**" + tx("Phần II. Đúng / Sai từng ý", "Part II. True / False per statement") + "**")
+                    for i, items in enumerate(sh["tf"]):
+                        for j in range(len(items)):
                             widget(("tf", i, j))
-            if sh["sa"]:
-                st.markdown("**" + tx("Phần III. Trả lời ngắn", "Part III. Short answer") + "**")
-                cols = st.columns(2 if side is not None else 3)
-                for i in range(len(sh["sa"])):
-                    with cols[i % len(cols)]:
+                if sh["sa"]:
+                    st.markdown("**" + tx("Phần III. Trả lời ngắn", "Part III. Short answer") + "**")
+                    for i in range(len(sh["sa"])):
                         widget(("sa", i))
+                if sh.get("tl"):
+                    st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
+                    for i in range(len(sh["tl"])):
+                        widget(("tl", i))
             if sh.get("tl"):
-                st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
-                for i in range(len(sh["tl"])):
-                    widget(("tl", i))
-        if sh.get("tl"):
-            st.markdown("**📎 " + tx("Nộp bài tự luận bằng ảnh / tệp (không bắt buộc)", "Submit the essay part as a photo / file (optional)") + "**")
-            ess_files = st.file_uploader(tx("Chụp ảnh bài viết tay hoặc chọn file Word/PDF. Tệp được lưu khi em bấm Nộp bài.", "Photo of your handwritten answer, or a Word/PDF file. Saved when you press Submit."),
-                                         type=sorted(cr.ALLOWED_EXT), accept_multiple_files=True, key=f"sef_{aid}_{n}")
-        go = st.form_submit_button(tx("📨 Nộp bài", "📨 Submit"), type="primary")
-        go_left = st.form_submit_button(tx("Rời khỏi bài thi", "Left the exam")) if is_test else False      # nút phụ, bị ẩn; chỉ _exam_guard bấm
+                st.markdown("**📎 " + tx("Nộp bài tự luận bằng ảnh / tệp (không bắt buộc)", "Submit the essay part as a photo / file (optional)") + "**")
+                ess_files = st.file_uploader(tx("Chụp ảnh bài viết tay hoặc chọn file Word/PDF. Tệp được lưu khi em bấm Nộp bài.", "Photo of your handwritten answer, or a Word/PDF file. Saved when you press Submit."),
+                                             type=sorted(cr.ALLOWED_EXT), accept_multiple_files=True, key=f"sef_{aid}_{n}")
+            go = st.form_submit_button(tx("Nộp bài", "Submit"), type="primary")
+            go_left = st.form_submit_button(tx("Rời khỏi bài thi", "Left the exam")) if is_test else False      # nút phụ, bị ẩn; chỉ _exam_guard bấm
     if go or go_left:
         ans = {"mc": [mc.get(i) or "" for i in range(len(sh["mc"]))],
                "tf": [[tf.get((i, j)) for j in range(len(items))] for i, items in enumerate(sh["tf"])],
@@ -3593,19 +3611,26 @@ def student_quiz_ui(a, x):
     else:
         st.markdown(tx("**Cách làm:** chọn đáp án cho tất cả các câu, rồi bấm nút **📨 Nộp bài** ở cuối phần này."))
     ans = []
-    for i, q in enumerate(qs):
-        if q["options"]:
-            v = st.radio(f"{i + 1}. {q['q']}", q["options"], index=None, key=f"{k}_{i}")
-            ans.append((v or "")[:1])
-        else:
-            ans.append(st.text_input(f"{i + 1}. {q['q']}", key=f"{k}_{i}", max_chars=60))
-    got = sum(1 for v in ans if v)
-    if st.button(tx(f"📨 Nộp bài ({got}/{len(qs)} câu đã trả lời)"), key=f"{k}_go", type="primary", width="stretch"):
-        try:
-            st.session_state[k + "_res"] = cr.submit_quiz(au, a["id"], x["n"], ans, _now().strftime("%Y-%m-%d %H:%M"))
-            st.rerun()
-        except (OSError, cr.Denied) as e:
-            st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+    with st.container(key=f"qskin_{k}"):
+        st.markdown(es.SKIN_CSS + es.sticky_css(k, "3.2rem") + "\n" + es.head_html(tx("Làm bài trắc nghiệm", "Quiz"), len(qs)), unsafe_allow_html=True)
+        components.html(es.js(k, [sum(1 for q in qs if q["options"]), 0, sum(1 for q in qs if not q["options"]), 0],
+                              (tx("Quay lại", "Back"), tx("Câu tiếp theo", "Next"), tx("Câu", "Q"))), height=0)
+        for i, q in enumerate(qs):
+            kind, idx = ("mc", sum(1 for z in qs[:i] if z["options"])) if q["options"] else ("sa", sum(1 for z in qs[:i] if not z["options"]))
+            with st.container(key=f"qc_{k}_{kind}_{idx}_0"):
+                st.markdown(f'<span class="qpill">{tx("Câu", "Q")} {i + 1}.</span><span class="qtxt">{html.escape(str(q["q"]))}</span>', unsafe_allow_html=True)
+                if q["options"]:
+                    v = st.radio(f"{i + 1}. {q['q']}", q["options"], index=None, key=f"{k}_{i}", label_visibility="collapsed")
+                    ans.append((v or "")[:1])
+                else:
+                    ans.append(st.text_input(f"{i + 1}. {q['q']}", key=f"{k}_{i}", max_chars=60, placeholder=tx("Nhập đáp án…", "Type your answer…"), label_visibility="collapsed"))
+        got = sum(1 for v in ans if v)
+        if st.button(tx("Nộp bài", "Submit"), key=f"{k}_go", type="primary", width="stretch"):
+            try:
+                st.session_state[k + "_res"] = cr.submit_quiz(au, a["id"], x["n"], ans, _now().strftime("%Y-%m-%d %H:%M"))
+                st.rerun()
+            except (OSError, cr.Denied) as e:
+                st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
 
 
 def quiz_editor_ui(a, x):
