@@ -3135,7 +3135,7 @@ _EXAM_CSS = """<style>
 .exam td,.exam th{padding:4px 8px;vertical-align:top}
 .exam img{max-width:100%;height:auto;border-radius:6px;padding:3px}
 """
-_EXAM_CSS += _FMT_RULES + "</style>" + es.SKIN_CSS
+_EXAM_CSS += _FMT_RULES + "</style>\n" + es.SKIN_CSS
 
 
 def _show_html(h):
@@ -3422,7 +3422,7 @@ def answer_sheet_ui(a, atts=(), side=None):
     n_q = len(sh["mc"]) + len(sh["tf"]) + len(sh["sa"]) + len(sh.get("tl", []))
     go = go_left = False
     with st.container(key=f"qskin_{aid}"):
-        st.markdown(es.SKIN_CSS + es.sticky_css(aid, hdr_top) + "\n" + es.head_html(tx("Làm bài kiểm tra", "Take the test") if is_test else tx("Làm bài luyện tập", "Practice"), n_q), unsafe_allow_html=True)
+        st.markdown(es.SKIN_CSS + "\n" + es.sticky_css(aid, hdr_top) + "\n" + es.head_html(tx("Làm bài kiểm tra", "Take the test") if is_test else tx("Làm bài luyện tập", "Practice"), n_q), unsafe_allow_html=True)
         if timer_args:
             _exam_timer(timer_args[0], timer_args[1], top=f"calc({hdr_top} + 6.2rem)")
         components.html(es.js(aid, [len(sh["mc"]), len(sh["tf"]), len(sh["sa"]), len(sh.get("tl", []))],
@@ -3612,7 +3612,7 @@ def student_quiz_ui(a, x):
         st.markdown(tx("**Cách làm:** chọn đáp án cho tất cả các câu, rồi bấm nút **📨 Nộp bài** ở cuối phần này."))
     ans = []
     with st.container(key=f"qskin_{k}"):
-        st.markdown(es.SKIN_CSS + es.sticky_css(k, "3.2rem") + "\n" + es.head_html(tx("Làm bài trắc nghiệm", "Quiz"), len(qs)), unsafe_allow_html=True)
+        st.markdown(es.SKIN_CSS + "\n" + es.sticky_css(k, "3.2rem") + "\n" + es.head_html(tx("Làm bài trắc nghiệm", "Quiz"), len(qs)), unsafe_allow_html=True)
         components.html(es.js(k, [sum(1 for q in qs if q["options"]), 0, sum(1 for q in qs if not q["options"]), 0],
                               (tx("Quay lại", "Back"), tx("Câu tiếp theo", "Next"), tx("Câu", "Q"))), height=0)
         for i, q in enumerate(qs):
