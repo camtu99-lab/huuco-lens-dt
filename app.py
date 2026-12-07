@@ -2,6 +2,7 @@ import base64
 import copy
 import csv
 import hashlib
+from formula_input import formula_to_smiles
 import hmac
 import html
 import io
@@ -2231,7 +2232,7 @@ def render_question(q, allow_hints=True, next_cb=None, next_args=()):
         if not finished and q["res"] is None:
             sfx = f"{uid}_{q['tries']}"
             if is_draw:
-                how = st.radio("Nộp bài bằng", ["🖼️ Ảnh bài làm", "📷 Chụp ảnh", "⌨️ Nhập SMILES"], horizontal=True, key=f"pr_how_{uid}")
+                how = st.radio("Nộp bài bằng", ["🖼️ Ảnh bài làm", "📷 Chụp ảnh", "⌨️ Nhập công thức"], horizontal=True, key=f"pr_how_{uid}")
                 if how.startswith("🖼️"):
                     f = st.file_uploader("Ảnh bài làm", type=["jpg", "jpeg", "png", "webp"], key=f"pr_up_{sfx}")
                     img = f.getvalue() if f else None
@@ -2239,7 +2240,7 @@ def render_question(q, allow_hints=True, next_cb=None, next_args=()):
                     f = st.camera_input("Chụp bài làm", key=f"pr_cam_{sfx}")
                     img = f.getvalue() if f else None
                 else:
-                    ans = st.text_input("SMILES bài làm", key=f"pr_smi_{sfx}").strip()
+                    ans = st.text_input("Công thức bài làm", placeholder="Ví dụ: CH3CH2OH", key=f"pr_smi_{sfx}").strip()
             else:
                 ans = st.text_input("Tên chất (theo SGK)", key=f"pr_ans_{sfx}").strip()
             go = st.button("Nộp bài", type="primary", disabled=not (img or ans), key=f"pr_go_{sfx}")
@@ -2253,6 +2254,8 @@ def render_question(q, allow_hints=True, next_cb=None, next_args=()):
             graded = False
             try:
                 note, given = "", ans
+                if is_draw and not img:
+                    given = formula_to_smiles(ans)[0] or ans      # học sinh gõ công thức thu gọn; không đọc được thì chấm như cú pháp sai
                 if is_draw:
                     if img:
                         with st.spinner("Đang đọc bài làm…"):
@@ -5569,7 +5572,7 @@ def structure_ui():
 
     PL, PR = tool_panels(("Chọn phương thức nhập dữ liệu cấu trúc phân tử.", "Choose how to enter the molecular structure."))
     with PL:
-        mode = st.radio("Cách nhập", ["🖼️ Tải ảnh lên", "📷 Chụp ảnh", "⌨️ Nhập SMILES"], horizontal=True, key="st_mode", label_visibility="collapsed")
+        mode = st.radio("Cách nhập", ["🖼️ Tải ảnh lên", "📷 Chụp ảnh", "⌨️ Nhập công thức"], horizontal=True, key="st_mode", label_visibility="collapsed")
         img_bytes, smi_in = None, None
         if mode.startswith("📷"):
             f = st.camera_input("Chụp công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)", key="st_cam")
@@ -5578,19 +5581,33 @@ def structure_ui():
             f = st.file_uploader("Chọn ảnh công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)", type=["jpg", "jpeg", "png", "webp"], key="st_up")
             img_bytes = f.getvalue() if f else None
         else:
-            smi_in = st.text_input("Mã SMILES", placeholder="Ví dụ: CC(=O)O", key="st_smi").strip()
+            smi_in = st.text_input("Công thức", placeholder="Ví dụ: C2H5OH, CH3COOH, CH3CH(OH)CH3", key="st_smi").strip()
+            st.caption(tx("Viết công thức thu gọn: nối đôi dùng =, nối ba dùng ≡ (hoặc #), nhánh trong ngoặc, ví dụ CH2=CH-CH3, (CH3)2CHOH.",
+                          "Write a condensed formula: = for double, ≡ (or #) for triple bonds, branches in brackets, e.g. CH2=CH-CH3, (CH3)2CHOH."))
 
         if st.button(_one("Phân tích cấu trúc", "Analyse structure"), type="primary", disabled=not (img_bytes or smi_in), key="st_go", icon=":material/hub:"):
-            _run_structure(top, img_bytes=img_bytes, smi=smi_in)
+            if img_bytes:
+                _run_structure(top, img_bytes=img_bytes)
+            else:
+                _smi, _note = formula_to_smiles(smi_in)
+                if _smi is None:
+                    show_top_error(top, _note)
+                else:
+                    if _note:
+                        st.session_state["_st_note"] = _note
+                    _run_structure(top, smi=_smi)
         if st.button(_one("Sử dụng dữ liệu mẫu", "Use sample data"), key="st_demo", icon=":material/layers:"):
             _run_structure(top, smi="OC(=O)c1ccccc1")   # axit benzoic
     with PR:
         if not st.session_state.res:
             empty_state("structure", ("Chưa có dữ liệu để phân tích", "No data to analyse yet"),
-                        ("Vui lòng nhập hình ảnh công thức hoặc mã SMILES và nhấn \"Phân tích cấu trúc\" để xem kết quả.", "Add a formula image or SMILES code and press \"Analyse structure\" to see the result."),
-                        [("Tên hợp chất", "Compound name"), ("Công thức phân tử", "Molecular formula"), ("Khối lượng mol", "Molar mass"), ("Mã SMILES", "SMILES"), ("Nhóm chức", "Functional groups")])
+                        ("Vui lòng nhập hình ảnh công thức hoặc gõ công thức (ví dụ C2H5OH) và nhấn \"Phân tích cấu trúc\" để xem kết quả.", "Add a formula image or type a formula (e.g. C2H5OH) and press \"Analyse structure\" to see the result."),
+                        [("Tên hợp chất", "Compound name"), ("Công thức phân tử", "Molecular formula"), ("Khối lượng mol", "Molar mass"), ("Nhóm chức", "Functional groups")])
         else:
             r, from_img = st.session_state.res
+            _nt = st.session_state.pop("_st_note", "")
+            if _nt:
+                st.info(_nt)
             smiles_r = (r.get("smiles") or "").strip()
             _, err_r = parse_student(smiles_r) if smiles_r else (None, None)
             if err_r:
@@ -5602,18 +5619,21 @@ def structure_ui():
                         st.image(im)
                     if r.get("luu_y"):
                         st.caption("Ghi chú khi đọc ảnh: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
-                st.info("Vì công thức sai hóa trị nên chưa thể gọi tên hay tính khối lượng mol. Hãy sửa lại hình vẽ hoặc sửa SMILES ở ô bên dưới.")
+                st.info("Vì công thức sai hóa trị nên chưa thể gọi tên hay tính khối lượng mol. Hãy sửa lại hình vẽ hoặc nhập lại công thức ở ô bên dưới.")
             else:
                 structure_result(r, from_img)
             st.divider()
-            fix = st.text_input("Nhận dạng sai? Sửa SMILES rồi phân tích lại", value=r.get("smiles", ""), key="st_fix").strip()
-            if st.button("Phân tích lại từ SMILES đã sửa", key="st_fix_go") and fix:
-                if over_quota():
+            fix = st.text_input("Nhận dạng sai? Nhập lại công thức rồi phân tích lại", placeholder="Ví dụ: CH3CH2OH", key="st_fix").strip()
+            if st.button("Phân tích lại từ công thức đã nhập", key="st_fix_go") and fix:
+                _fsmi, _fnote = formula_to_smiles(fix)
+                if _fsmi is None:
+                    show_top_error(top, _fnote)
+                elif over_quota():
                     show_top_error(top, "Đã hết số lượt của phiên này.")
                 else:
                     with st.spinner("Đang phân tích…"):
                         try:
-                            st.session_state.res = (analyze_smiles(fix), False)
+                            st.session_state.res = (analyze_smiles(_fsmi), False)
                             st.session_state.n += 1
                             _log_result()
                             st.rerun()
@@ -6974,7 +6994,7 @@ PRACTICE_TAB = "Luyện tập"
 TEST_TAB = "Kiểm tra"
 HISTORY_TAB = "Lịch sử tra cứu"
 SECTIONS = [
-    ("Công thức cấu tạo", "Công thức cấu tạo viết tay", "Chụp ảnh công thức vẽ tay kiểu SGK → mã SMILES, tên gọi, khối lượng mol, tính chất.", structure_ui, "structure"),
+    ("Công thức cấu tạo", "Công thức cấu tạo viết tay", "Chụp ảnh công thức vẽ tay kiểu SGK hoặc gõ công thức (C2H5OH) → tên gọi, khối lượng mol, tính chất, mô hình 3D.", structure_ui, "structure"),
     ("Phương trình phản ứng", "Phương trình phản ứng", "Đọc phương trình, cho biết loại phản ứng và kiểm tra đã cân bằng chưa.", reaction_ui, "flask"),
     ("Đồng phân", "Đồng phân", "Hỏi bằng tiếng Việt hoặc gõ công thức, máy sinh và đếm đồng phân chính xác.", isomer_ui, "isomer"),
     ("Dụng cụ hóa học", "Dụng cụ hóa học", "Chụp ảnh dụng cụ để biết tên, công dụng, cách dùng, hoặc gõ tên thí nghiệm để xem phim mô phỏng.", equipment_ui, "equipment"),
@@ -7021,7 +7041,7 @@ def quick_lookup(text):
     if not t:
         return False
     if smiles_like(t):  # giống SMILES: phân tích cấu tạo ngay
-        st.session_state.st_mode = "⌨️ Nhập SMILES"
+        st.session_state.st_mode = "⌨️ Nhập công thức"
         st.session_state.st_smi = t
         st.session_state.pending_smi = t
         go(STRUCT)
@@ -7089,7 +7109,7 @@ def rerun_hist(h):
     """Đưa một lượt cũ trở lại ô nhập của tab tương ứng (Công thức và Hỏi đáp tự chạy, Đồng phân chỉ điền sẵn)."""
     k, p = h.get("k"), h.get("p") or {}
     if k == "Công thức" and p.get("smi"):
-        st.session_state.st_mode = "⌨️ Nhập SMILES"
+        st.session_state.st_mode = "⌨️ Nhập công thức"
         st.session_state.st_smi = p["smi"]
         st.session_state.pending_smi = p["smi"]
         go(STRUCT)
@@ -8282,7 +8302,7 @@ def tips_dialog():
                 "- Viết công thức rõ nét, nền sáng, mỗi ảnh chỉ một chất.\n"
                 "- Chụp thẳng góc, đủ sáng, tránh bóng đổ và nếp gấp giấy.\n"
                 "- Công thức sai hóa trị sẽ được máy chỉ rõ nguyên tử sai, hãy sửa lại hình vẽ rồi chụp lại.\n"
-                "- Có thể sửa mã SMILES rồi phân tích lại ngay dưới kết quả.\n\n"
+                "- Nếu nhận dạng sai, nhập lại công thức rồi phân tích lại ngay dưới kết quả.\n\n"
                 "**Gọi tên và quy tắc hay dùng (theo SGK)**\n"
                 "- Danh pháp thay thế: chọn mạch chính dài nhất có nhóm chức, đánh số từ phía gần nhóm chức, "
                 "gọi tên nhánh theo thứ tự chữ cái.\n"
@@ -8468,7 +8488,7 @@ DARK_TABS = None   # điền sau khi biết các hằng số tab
 def _tools_meta():
     return {
         STRUCT: ("structure", ("Phân tích cấu trúc phân tử", "Molecular structure analysis"),
-                 ("Nhận dạng, phân tích và kiểm chứng cấu trúc hóa học từ hình ảnh hoặc mã SMILES.", "Recognise, analyse and verify chemical structures from images or SMILES codes."),
+                 ("Nhận dạng, phân tích và kiểm chứng cấu trúc hóa học từ hình ảnh hoặc công thức gõ vào.", "Recognise, analyse and verify chemical structures from images or typed formulas."),
                  [("Nhập dữ liệu", "Input"), ("Nhận dạng", "Recognise"), ("Kiểm chứng", "Verify"), ("Kết quả", "Result")], ("res",)),
         REACT: ("flask", ("Nhận dạng phương trình phản ứng", "Reaction equation recognition"),
                 ("Đọc phương trình từ ảnh hoặc chữ, phân loại phản ứng và kiểm tra cân bằng.", "Read equations from images or text, classify the reaction and check the balance."),
@@ -8687,7 +8707,6 @@ def structure_result(r, from_img):
     with b:
         rows = [("structure", tx("Công thức phân tử", "Molecular formula"), num["formula"]),
                 ("scale", tx("Khối lượng mol", "Molar mass"), f'{num["mass"]:.2f} g/mol'),
-                ("code", tx("Mã SMILES", "SMILES"), html.escape(smiles)),
                 ("isomer", tx("Nhóm chức", "Functional groups"), html.escape(groups))]
         body = "".join(f'<div class="irow"><span>{icon_svg(ic, "currentColor", 20, 1.7)}</span><em>{html.escape(k)}</em><b>{v}</b></div>' for ic, k, v in rows)
         st.markdown(f'<div class="rescard"><div class="rt"><h3>{html.escape(name)}</h3>' + (f'<span class="kind">{html.escape(kind)}</span>' if kind else "")
@@ -8696,7 +8715,7 @@ def structure_result(r, from_img):
     render_3d(smiles)
     ok_groups = bool(r.get("nhom_chuc"))
     checks = [(True, tx("Kiểm tra hóa trị", "Valence check"), tx("Hóa trị các nguyên tử hợp lệ theo RDKit.", "All atom valences are valid (RDKit).")),
-              (True, tx("Tính hợp lệ cấu trúc", "Structure validity"), tx("Mã SMILES đọc được và đúng quy tắc hóa học.", "The SMILES parses and follows chemical rules.")),
+              (True, tx("Tính hợp lệ cấu trúc", "Structure validity"), tx("Công thức đọc được và đúng hóa trị theo quy tắc hóa học.", "The formula parses and follows valence rules.")),
               (ok_groups, tx("Nhận dạng nhóm chức", "Functional groups"), (tx("Nhóm chức: ", "Groups: ") + groups + tx(" (do AI nhận dạng).", " (identified by AI).")) if ok_groups else tx("Chưa nhận dạng được nhóm chức.", "No functional group identified.")),
               (True, tx("Số liệu tính trực tiếp", "Computed values"), tx("Công thức phân tử và khối lượng mol tính bằng RDKit, không qua AI.", "Formula and molar mass computed by RDKit, not by AI."))]
     li = "".join(f'<div class="chk {"ok" if ok else "no"}"><i>{"✓" if ok else "–"}</i><b>{html.escape(t)}</b><span>{html.escape(d)}</span></div>' for ok, t, d in checks)
