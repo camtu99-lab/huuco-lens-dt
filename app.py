@@ -5582,8 +5582,6 @@ def structure_ui():
             img_bytes = f.getvalue() if f else None
         else:
             smi_in = st.text_input("Công thức", placeholder="Ví dụ: C2H5OH, CH3COOH, CH3CH(OH)CH3", key="st_smi").strip()
-            st.caption(tx("Viết công thức thu gọn: nối đôi dùng =, nối ba dùng ≡ (hoặc #), nhánh trong ngoặc, ví dụ CH2=CH-CH3, (CH3)2CHOH.",
-                          "Write a condensed formula: = for double, ≡ (or #) for triple bonds, branches in brackets, e.g. CH2=CH-CH3, (CH3)2CHOH."))
 
         if st.button(_one("Phân tích cấu trúc", "Analyse structure"), type="primary", disabled=not (img_bytes or smi_in), key="st_go", icon=":material/hub:"):
             if img_bytes:
@@ -5596,8 +5594,6 @@ def structure_ui():
                     if _note:
                         st.session_state["_st_note"] = _note
                     _run_structure(top, smi=_smi)
-        if st.button(_one("Sử dụng dữ liệu mẫu", "Use sample data"), key="st_demo", icon=":material/layers:"):
-            _run_structure(top, smi="OC(=O)c1ccccc1")   # axit benzoic
     with PR:
         if not st.session_state.res:
             empty_state("structure", ("Chưa có dữ liệu để phân tích", "No data to analyse yet"),
