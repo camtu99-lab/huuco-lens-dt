@@ -8564,6 +8564,93 @@ def render_props(r):
         st.info("Lưu ý: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
 
 
+@st.cache_data(show_spinner=False, max_entries=64)
+def mol_3d_block(smiles):
+    """Tọa độ 3D (có H) dạng MolBlock cho SMILES; None nếu quá lớn hoặc không dựng được."""
+    from rdkit.Chem import AllChem
+    m = Chem.MolFromSmiles(smiles or "")
+    if m is None or m.GetNumHeavyAtoms() > 150:
+        return None
+    mh = Chem.AddHs(m)
+    ok = AllChem.EmbedMolecule(mh, randomSeed=42)
+    if ok != 0:
+        ok = AllChem.EmbedMolecule(mh, randomSeed=42, useRandomCoords=True, maxAttempts=200)
+    if ok != 0:
+        return None
+    try:
+        AllChem.MMFFOptimizeMolecule(mh, maxIters=500)
+    except Exception:
+        try:
+            AllChem.UFFOptimizeMolecule(mh, maxIters=500)
+        except Exception:
+            pass
+    return Chem.MolToMolBlock(mh)
+
+
+_3D_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>
+html,body{margin:0;height:100%;background:transparent;font-family:system-ui,sans-serif}
+#w{position:relative;width:100%;height:__H__px;border:1.5px solid rgba(5,194,192,.55);border-radius:16px;overflow:hidden;background:#061f2b}
+#v{position:absolute;inset:0;touch-action:none;-webkit-user-select:none;user-select:none}#v canvas{touch-action:none}
+#v.pg,#v.pg canvas{touch-action:pan-y}
+#lk{display:none}@media(pointer:coarse){#lk{display:inline-block}#bar button{padding:9px 13px;font-size:14px}}
+#bar{position:absolute;left:8px;top:8px;z-index:5;display:flex;flex-wrap:wrap;gap:6px}
+#bar button{cursor:pointer;border:1px solid rgba(5,209,208,.7);background:rgba(6,40,56,.88);color:#e1eff6;border-radius:10px;padding:6px 11px;font-size:13px;font-weight:600}
+#bar button.on{background:linear-gradient(90deg,#05b9bd,#2b9fe0);color:#fff;border-color:#3cd0ff}
+#msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#d5e9f3;text-align:center;padding:20px;font-size:14px}
+#hint{position:absolute;right:10px;bottom:8px;color:#8fd2e0;font-size:12px;z-index:5;pointer-events:none}
+</style></head><body><div id="w"><div id="v"></div>
+<div id="bar"><button data-s="bs" class="on">__BS__</button><button data-s="st">__ST__</button><button data-s="sp">__SP__</button>
+<button id="spin">__SPIN__</button><button id="hy" class="on">__HY__</button><button id="lb">__LB__</button><button id="lk">__SCR__</button></div>
+<div id="hint" data-d="__HINT__" data-t="__HINTT__">__HINT__</div><div id="msg">__ERR__</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.4.2/3Dmol-min.js"></script>
+<script>
+(function(){
+  var msg=document.getElementById('msg');
+  if(typeof $3Dmol==='undefined'){msg.style.display='flex';return;}
+  var v=$3Dmol.createViewer('v',{backgroundColor:'#061f2b'});
+  v.addModel(__MB__,'sdf');
+  var style='bs',showH=true,labels=false,spin=false;
+  function apply(){
+    v.removeAllLabels();
+    var sel=showH?{}:{not:{elem:'H'}};
+    v.setStyle({},{});
+    if(style==='bs')v.setStyle(sel,{stick:{radius:.14,colorscheme:'Jmol'},sphere:{scale:.26,colorscheme:'Jmol'}});
+    else if(style==='st')v.setStyle(sel,{stick:{radius:.2,colorscheme:'Jmol'}});
+    else v.setStyle(sel,{sphere:{scale:.85,colorscheme:'Jmol'}});
+    if(labels){v.addPropertyLabels('elem',sel,{fontSize:13,fontColor:'white',backgroundOpacity:.0,showBackground:false,alignment:'center'});}
+    v.render();
+  }
+  document.querySelectorAll('#bar button[data-s]').forEach(function(b){b.onclick=function(){
+    style=b.dataset.s;document.querySelectorAll('#bar button[data-s]').forEach(function(x){x.classList.toggle('on',x===b)});apply();};});
+  document.getElementById('spin').onclick=function(){spin=!spin;this.classList.toggle('on',spin);v.spin(spin?'y':false,1);};
+  document.getElementById('hy').onclick=function(){showH=!showH;this.classList.toggle('on',showH);apply();};
+  document.getElementById('lb').onclick=function(){labels=!labels;this.classList.toggle('on',labels);apply();};
+  var vv=document.getElementById('v'),lk=document.getElementById('lk');
+  lk.onclick=function(){var on=!lk.classList.contains('on');lk.classList.toggle('on',on);vv.classList.toggle('pg',on);};
+  var hint=document.getElementById('hint');
+  if(window.matchMedia&&matchMedia('(pointer:coarse)').matches){hint.textContent=hint.dataset.t;}
+  apply();v.zoomTo();v.zoom(1.25);v.render();
+})();
+</script></body></html>"""
+
+
+def render_3d(smiles, height=430):
+    """Khung xem mô hình 3D: kéo chuột để xoay, cuộn để phóng to/thu nhỏ (3Dmol.js)."""
+    mb = mol_3d_block(smiles)
+    if not mb:
+        st.caption(tx("Chưa dựng được mô hình 3D cho chất này.", "Could not build a 3D model for this compound."))
+        return
+    page = (_3D_PAGE.replace("__H__", str(height - 6)).replace("__MB__", json.dumps(mb))
+            .replace("__BS__", html.escape(tx("Cầu và que", "Ball & stick"))).replace("__ST__", html.escape(tx("Que", "Stick")))
+            .replace("__SP__", html.escape(tx("Cầu", "Spacefill"))).replace("__SPIN__", html.escape(tx("Tự xoay", "Auto spin")))
+            .replace("__HY__", html.escape(tx("Hiện H", "Show H"))).replace("__LB__", html.escape(tx("Nhãn", "Labels")))
+            .replace("__HINTT__", html.escape(tx("Vuốt để xoay · 2 ngón để phóng to", "Swipe to rotate · pinch to zoom")))
+            .replace("__SCR__", html.escape(tx("Cuộn trang", "Scroll page")))
+            .replace("__HINT__", html.escape(tx("Kéo chuột để xoay · cuộn để phóng to", "Drag to rotate · scroll to zoom")))
+            .replace("__ERR__", html.escape(tx("Không tải được thư viện 3D (cần kết nối Internet).", "Could not load the 3D library (Internet needed)."))))
+    components.html(page, height=height)
+
+
 def structure_result(r, from_img):
     """Thẻ kết quả + khung kiểm chứng của tab Công thức cấu tạo (số liệu tính bằng RDKit)."""
     smiles = (r.get("smiles") or "").strip()
@@ -8588,6 +8675,8 @@ def structure_result(r, from_img):
         body = "".join(f'<div class="irow"><span>{icon_svg(ic, "currentColor", 20, 1.7)}</span><em>{html.escape(k)}</em><b>{v}</b></div>' for ic, k, v in rows)
         st.markdown(f'<div class="rescard"><div class="rt"><h3>{html.escape(name)}</h3>' + (f'<span class="kind">{html.escape(kind)}</span>' if kind else "")
                     + "</div>" + (f'<div class="chip">{html.escape(common)}</div>' if common else "") + body + "</div>", unsafe_allow_html=True)
+    st.markdown(f'<div class="ph r"><b>🧬 {html.escape(tx("Mô hình 3D: dùng chuột xoay trong không gian", "3D model: rotate it with the mouse"))}</b></div>', unsafe_allow_html=True)
+    render_3d(smiles)
     ok_groups = bool(r.get("nhom_chuc"))
     checks = [(True, tx("Kiểm tra hóa trị", "Valence check"), tx("Hóa trị các nguyên tử hợp lệ theo RDKit.", "All atom valences are valid (RDKit).")),
               (True, tx("Tính hợp lệ cấu trúc", "Structure validity"), tx("Mã SMILES đọc được và đúng quy tắc hóa học.", "The SMILES parses and follows chemical rules.")),
