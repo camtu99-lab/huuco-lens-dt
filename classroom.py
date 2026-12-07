@@ -947,7 +947,41 @@ def detect_structure(text):
                 nums.setdefault(cur, set()).add(int(m.group(1)))
     for k, v in nums.items():
         out[k] = len(v)
+    if not any(out.values()):                  # đề đánh số bằng danh sách Word ("1.", "2.") nên không có "Câu N.": đếm theo hình dạng câu
+        out.update(_count_by_shape(text))
     return out
+
+
+def _count_by_shape(text):
+    """Đếm câu đúng/sai (một dãy ý a) b) c)...) và câu trắc nghiệm (dãy đáp án A. B. C. D.) khi đề không có chữ "Câu N."."""
+    ls = [x.strip() for x in text.splitlines() if x.strip()]
+    st = [bool(re.match(r"[a-d]\s*\)", x)) for x in ls]
+    tf = mc = 0
+    i = 0
+    while i < len(ls):
+        if st[i] and ls[i][0] == "a" and (i == 0 or not st[i - 1]):
+            j = i
+            while j + 1 < len(ls) and st[j + 1]:
+                j += 1
+            tf += 1 if j > i else 0
+            i = j + 1
+        else:
+            i += 1
+    i = 0
+    while i < len(ls):
+        letters = re.findall(r"(?:^|\s)([A-D])\s*[.)]\s", ls[i] + " ")
+        if len(set(letters)) >= 3:                                  # cả bốn đáp án trên một dòng
+            mc += 1
+            i += 1
+        elif re.match(r"A\s*[.)]\s", ls[i]):                        # mỗi đáp án một dòng
+            j = i
+            while j + 1 < len(ls) and re.match(r"[B-D]\s*[.)]\s", ls[j + 1]):
+                j += 1
+            mc += 1 if j - i >= 2 else 0
+            i = j + 1
+        else:
+            i += 1
+    return {"mc": mc, "tf": tf}
 
 
 def _tf_bools(s):

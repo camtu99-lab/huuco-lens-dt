@@ -3570,6 +3570,9 @@ def answer_sheet_ui(a, atts=(), side=None):
                             _show_html(h)
                         for w in ws:
                             widget(w)
+                    if is_q and not any(ws for _, ws in items_):
+                        st.caption(tx("⚠️ Câu này chưa có ô trả lời vì phiếu đáp án của bài chưa khai câu này. Em báo giáo viên bổ sung (giáo viên: vào Giao bài, mục phiếu đáp án, tăng số câu).",
+                                      "⚠️ This question has no answer box because the answer sheet doesn't include it yet. Ask your teacher to add it."))
         else:
             if blocks:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
