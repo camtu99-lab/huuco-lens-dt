@@ -3161,13 +3161,16 @@ div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label,div[da
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label *,
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextArea"] > label *{color:#0f2a5c!important;font-weight:700}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [role="radiogroup"]{display:flex;flex-wrap:wrap;gap:.7rem;width:100%}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"]{flex:1 1 8rem;min-width:6.5rem;margin:0!important;padding:.7rem 1rem!important;
-  background:#fff;border:2px solid #4d94ea;border-radius:16px;justify-content:center;cursor:pointer;transition:.15s}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"]:hover{background:#eef6ff;border-color:#1f6fe5}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked){background:#dcecff;border-color:#0f4fc0;box-shadow:0 0 0 3px rgba(20,86,200,.20)}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"] p{font-size:1.3rem!important;font-weight:800!important;color:#12327a!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child{border-color:#2d7be5!important;background-color:#fff!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) > div:first-child{background-color:#1457c4!important;border-color:#1457c4!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]){flex:1 1 8rem;min-width:6.5rem;margin:0!important;padding:.7rem 1rem!important;
+  background:#fff!important;border:2px solid #4d94ea!important;border-radius:16px!important;justify-content:center;cursor:pointer;transition:.15s}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]):hover{background:#eef6ff!important;border-color:#1f6fe5!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]){background:#dcecff!important;border-color:#0f4fc0!important;box-shadow:0 0 0 3px rgba(20,86,200,.20)}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.3rem!important;font-weight:800!important;color:#12327a!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div > div:first-child{border-color:#2d7be5!important;background-color:#fff!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#1457c4!important;border-color:#1457c4!important}
+div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"]{background:#fff;border:1.5px solid #c9ddf7;border-radius:22px;padding:1rem 1.15rem 1.15rem;margin:.8rem 0;box-shadow:0 .4rem 1.2rem rgba(40,100,200,.14);gap:.55rem}
+div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
+div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam.stmt{background:#eaf2fd!important;border-radius:14px!important;padding:.6rem .9rem!important;margin:.3rem 0!important}
 div[data-testid="stForm"]:has(.exam-mark) input[type="text"],div[data-testid="stForm"]:has(.exam-mark) textarea{background:#fff!important;color:#0f2a5c!important;-webkit-text-fill-color:#0f2a5c!important;
   border:2px solid #7fb0ee!important;border-radius:14px!important;font-size:1.15rem!important;font-weight:600}
 div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="input"],div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="textarea"]{background:#fff!important;border-radius:14px!important}
@@ -3192,7 +3195,7 @@ _EXAM_PROGRESS_JS = """<script>
 (function(){var P=window.parent.document;
 function upd(){var f=[].slice.call(P.querySelectorAll('[data-testid="stForm"]')).filter(function(x){return x.querySelector('.exam-mark')})[0];if(!f)return;
  var tot=0,done=0;
- f.querySelectorAll('[data-testid="stRadio"]').forEach(function(r){tot++;if(r.querySelector('input:checked'))done++;});
+ f.querySelectorAll('[data-testid="stRadio"]').forEach(function(r){tot++;if(r.querySelector('input:checked,[data-selected="true"]'))done++;});
  f.querySelectorAll('[data-testid="stTextInput"] input').forEach(function(i){tot++;if((i.value||'').trim())done++;});
  var a=f.querySelector('.eh-done'),b=f.querySelector('.eh-tot'),bar=f.querySelector('.eh-bar i');
  if(a)a.textContent=done;if(b)b.textContent=tot;if(bar)bar.style.width=(tot?Math.round(100*done/tot):0)+'%';}
@@ -3412,16 +3415,18 @@ def answer_sheet_ui(a, atts=(), side=None):
     def widget(w):
         k = w[0]
         if k == "mc":
-            mc[w[1]] = st.radio(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}")
+            mc[w[1]] = st.radio(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}",
+                                label_visibility="collapsed" if plan else "visible")
         elif k == "tf":
             v = st.radio(tx(f"Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"Q{w[1] + 1} {'abcdefgh'[w[2]]})") if side is not None else tx(f"✅ Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"✅ Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
-                         index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}")
+                         index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}", label_visibility="collapsed" if plan else "visible")
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
         elif k == "tl":
             tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
                                     height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây, hoặc tải ảnh/tệp bài làm ở mục \"Nộp bài tự luận bằng ảnh / tệp\" bên dưới đề.", "Type your answer here, or upload a photo/file in the essay upload section below the test."))
         else:
-            sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
+            sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60,
+                                   placeholder=tx("Nhập đáp án của em", "Type your answer") if plan else None, label_visibility="collapsed" if plan else "visible")
 
     blocks = _exam_blocks(au, atts)
     plan = exam_plan(blocks, sh) if blocks else None
@@ -3482,13 +3487,26 @@ def answer_sheet_ui(a, atts=(), side=None):
         st.markdown(_EXAM2_CSS + _exam_head(is_test, _total), unsafe_allow_html=True)
         if plan:
             st.markdown(_EXAM_CSS, unsafe_allow_html=True)
+            groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
             for h, ws in plan:
-                if h == _LEFT:
-                    st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
+                t_ = "" if h == _LEFT else _plain(h)
+                if h != _LEFT and re.match(r"\s*Câu\s*\d+\s*[.:)]?(?=\s|$)", t_):
+                    groups.append([True, [(h, ws)]])
+                elif h == _LEFT or cr.part_head(t_) or re.match(r"^[-–—\s]*HẾT\b", t_, re.I):
+                    groups.append([False, [(h, ws)]])
+                elif groups and groups[-1][0]:
+                    groups[-1][1].append((h, ws))
                 else:
-                    _show_html(h)
-                for w in ws:
-                    widget(w)
+                    groups.append([False, [(h, ws)]])
+            for gi, (is_q, items_) in enumerate(groups):
+                with (st.container(key=f"qc_{aid}_{n}_{gi}") if is_q else st.container()):
+                    for h, ws in items_:
+                        if h == _LEFT:
+                            st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
+                        else:
+                            _show_html(h)
+                        for w in ws:
+                            widget(w)
         else:
             if blocks:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
