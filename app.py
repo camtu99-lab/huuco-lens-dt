@@ -2591,6 +2591,31 @@ def tidy_exam(blocks, student=False):
     return out
 
 
+_Q_START = re.compile(r"^\s*(?:Câu\s*\d+\s*[.:)]?|\d+\s*[.)]\s*(?=\S))", re.I)
+
+
+def _infer_types(bl):
+    """Đề không có tiêu đề PHẦN I/II/III: đoán loại từng câu theo nội dung. Câu bắt đầu bằng "Câu N", "1." hoặc mục đánh số của Word (<ol>/<li>).
+    Có các ý a) b) c) -> đúng/sai; có đáp án A. B. C. D. -> trắc nghiệm; còn lại -> trả lời ngắn. Trả về {chỉ số khối: loại}."""
+    starts = []
+    for k, b in enumerate(bl):
+        t = _plain(b)
+        if not t or cr.part_head(t):
+            continue
+        if _Q_START.match(t) or (re.match(r"\s*<(?:ol|li)\b", b) and not re.match(r"[a-hA-H]\s*[\).]", t)):
+            starts.append(k)
+    out = {}
+    for n, k in enumerate(starts):
+        end = starts[n + 1] if n + 1 < len(starts) else len(bl)
+        seg = [html.unescape(re.sub(r"<[^>]+>", " ", x)).strip() for x in bl[k:end]]       # thẻ -> khoảng trắng, để ô bảng A. B. C. D. tách nhau
+        if sum(1 for x in seg[1:] if re.match(r"[a-d]\s*\)", x)) >= 2:
+            out[k] = "tf"
+            continue
+        letters = set(re.findall(r"(?:^|[\s>|])([A-D])\s*[.)]\s", " ".join(seg) + " "))
+        out[k] = "mc" if len(letters) >= 3 else "sa"
+    return out
+
+
 def exam_plan(blocks, sh):
     """Gắn ô trả lời vào đúng chỗ trong đề. Trả về [[html, [ô...]], ...]; câu của phiếu không gắn được xếp ở cuối (html = _LEFT). None nếu không gắn được câu nào."""
     names = cr.PART_NAMES
@@ -2612,7 +2637,10 @@ def exam_plan(blocks, sh):
         placed.add((part, i))
         cur, last, placed_items = None, None, set()
 
-    for b in _split_br(blocks):
+    bl = _split_br(blocks)
+    has_heads = any(cr.part_head(_plain(b)) for b in bl)
+    qtypes = {} if has_heads else _infer_types(bl)
+    for k_, b in enumerate(bl):
         t = _plain(b)
         mp = cr.part_head(t)
         if mp:
@@ -2625,6 +2653,8 @@ def exam_plan(blocks, sh):
             plan.append([b, []])
             continue
         mq = re.match(r"Câu\s+(\d+)\s*[.:)]?(?=\s|$)", t)
+        if k_ in qtypes:
+            mq, section = True, qtypes[k_]
         if mq and section:
             flush()
             i = counter[section]                       # theo thứ tự trong phần (đề có thể đánh số nối tiếp 19, 20, …)
@@ -3154,7 +3184,9 @@ div[data-testid="stForm"]:has(.exam-mark) .exam{background:transparent!important
   padding:.15rem 1.15rem!important;margin:.35rem 0!important;font-size:1.18rem;line-height:1.6;text-align:justify}
 div[data-testid="stForm"]:has(.exam-mark) .exam,div[data-testid="stForm"]:has(.exam-mark) .exam *{color:#0f2a5c!important;-webkit-text-fill-color:#0f2a5c!important}
 div[data-testid="stForm"]:has(.exam-mark) .exam td,div[data-testid="stForm"]:has(.exam-mark) .exam th{border-color:#9ebce6!important}
-div[data-testid="stForm"]:has(.exam-mark) .exam.stmt{background:#e3eefb!important;border-color:#c5dbf6!important;box-shadow:none;margin:.25rem 0 .1rem!important}
+div[data-testid="stForm"]:has(.exam-mark) .exam.stmt{background:transparent!important;border:0!important;box-shadow:none!important;padding:.1rem 1.15rem!important;margin:.15rem 0!important}
+div[data-testid="stForm"]:has(.exam-mark) .exam.opts table{border-collapse:separate!important;border-spacing:.5rem 0!important;border:0!important;width:100%}
+div[data-testid="stForm"]:has(.exam-mark) .exam.opts td,div[data-testid="stForm"]:has(.exam-mark) .exam.opts th{border:0!important;padding:.25rem .5rem!important}
 .exam .qb{display:inline-block;background:#1457c4;color:#fff!important;-webkit-text-fill-color:#fff!important;border-radius:14px;padding:.12rem .85rem;margin-right:.5rem;font-weight:800;font-size:1.08rem}
 div[data-testid="stForm"]:has(.exam-mark) .exam .qb{color:#fff!important;-webkit-text-fill-color:#fff!important}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label *,
@@ -3171,7 +3203,7 @@ div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#1457c4!important;border-color:#1457c4!important}
 div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"]{background:#fff;border:1.5px solid #c9ddf7;border-radius:22px;padding:1rem 1.15rem 1.15rem;margin:.8rem 0;box-shadow:0 .4rem 1.2rem rgba(40,100,200,.14);gap:.55rem}
 div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
-div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam.stmt{background:#eaf2fd!important;border-radius:14px!important;padding:.6rem .9rem!important;margin:.3rem 0!important}
+div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam.stmt{background:transparent!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
 div[data-testid="stForm"]:has(.exam-mark) input[type="text"],div[data-testid="stForm"]:has(.exam-mark) textarea{background:#fff!important;color:#0f2a5c!important;-webkit-text-fill-color:#0f2a5c!important;
   border:2px solid #7fb0ee!important;border-radius:14px!important;font-size:1.15rem!important;font-weight:600}
 div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="input"],div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="textarea"]{background:#fff!important;border-radius:14px!important}
@@ -3214,6 +3246,8 @@ def _decorate_exam(h):
         h = h[:m.start()] + f'<span class="qb">{m.group(1)}</span>' + h[m.end():]
     elif re.match(r"\s*(?:<[^>]+>)*\s*[a-d]\)", h):
         cls += " stmt"
+    if "<table" in h and len(set(re.findall(r"<t[dh][^>]*>\s*(?:<[^>]+>)*\s*([A-D])\s*[.)]", h))) >= 3:
+        cls += " opts"               # bảng đáp án A. B. C. D.: bỏ đường kẻ khung
     return cls, h
 
 
@@ -3491,7 +3525,7 @@ def answer_sheet_ui(a, atts=(), side=None):
             groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
             for h, ws in plan:
                 t_ = "" if h == _LEFT else _plain(h)
-                if h != _LEFT and re.match(r"\s*Câu\s*\d+\s*[.:)]?(?=\s|$)", t_):
+                if h != _LEFT and not cr.part_head(t_) and (_Q_START.match(t_) or re.match(r"\s*<(?:ol|li)\b", h)):
                     groups.append([True, [(h, ws)]])
                 elif h == _LEFT or cr.part_head(t_) or re.match(r"^[-–—\s]*HẾT\b", t_, re.I):
                     groups.append([False, [(h, ws)]])
