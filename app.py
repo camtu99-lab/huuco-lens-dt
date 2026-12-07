@@ -2594,6 +2594,11 @@ def tidy_exam(blocks, student=False):
 _Q_START = re.compile(r"^\s*(?:Câu\s*\d+\s*[.:)]?|\d+\s*[.)]\s*(?=\S))", re.I)
 
 
+class _Plan(list):
+    """Danh sách [html, [ô...]] kèm `qs`: chỉ số các khối mở đầu một câu (để gom mỗi câu vào một thẻ)."""
+    qs = frozenset()
+
+
 def _infer_types(bl):
     """Đề không có tiêu đề PHẦN I/II/III: đoán loại từng câu theo nội dung. Câu bắt đầu bằng "Câu N", "1." hoặc mục đánh số của Word (<ol>/<li>).
     Có các ý a) b) c) -> đúng/sai; có đáp án A. B. C. D. -> trắc nghiệm; còn lại -> trả lời ngắn. Trả về {chỉ số khối: loại}."""
@@ -2604,6 +2609,22 @@ def _infer_types(bl):
             continue
         if _Q_START.match(t) or (re.match(r"\s*<(?:ol|li)\b", b) and not re.match(r"[a-hA-H]\s*[\).]", t)):
             starts.append(k)
+    isst = [bool(re.match(r"[a-d]\s*\)", _plain(b))) for b in bl]
+    prev_end = -1
+    for j, st_ in enumerate(isst):                          # đoạn ý a) b) c) mà phía trên chưa có câu dẫn đánh số: lấy đoạn chữ gần nhất làm câu dẫn
+        if not st_ or (j > 0 and isst[j - 1]):
+            continue
+        e = j
+        while e + 1 < len(isst) and isst[e + 1]:
+            e += 1
+        if e > j and not any(prev_end < k < j for k in starts):
+            for k in range(j - 1, prev_end, -1):
+                t_ = _plain(bl[k])
+                if t_ and not cr.part_head(t_) and not isst[k]:
+                    starts.append(k)
+                    break
+        prev_end = e
+    starts = sorted(set(starts))
     out = {}
     for n, k in enumerate(starts):
         end = starts[n + 1] if n + 1 < len(starts) else len(bl)
@@ -2619,7 +2640,7 @@ def _infer_types(bl):
 def exam_plan(blocks, sh):
     """Gắn ô trả lời vào đúng chỗ trong đề. Trả về [[html, [ô...]], ...]; câu của phiếu không gắn được xếp ở cuối (html = _LEFT). None nếu không gắn được câu nào."""
     names = cr.PART_NAMES
-    plan, section, cur, last, placed_items = [], None, None, None, set()
+    plan, section, cur, last, placed_items = _Plan(), None, None, None, set()
     placed = set()
     counter = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}
 
@@ -2639,7 +2660,8 @@ def exam_plan(blocks, sh):
 
     bl = _split_br(blocks)
     has_heads = any(cr.part_head(_plain(b)) for b in bl)
-    qtypes = {} if has_heads else _infer_types(bl)
+    qtypes = _infer_types(bl)
+    qs = set()
     for k_, b in enumerate(bl):
         t = _plain(b)
         mp = cr.part_head(t)
@@ -2654,7 +2676,11 @@ def exam_plan(blocks, sh):
             continue
         mq = re.match(r"Câu\s+(\d+)\s*[.:)]?(?=\s|$)", t)
         if k_ in qtypes:
-            mq, section = True, qtypes[k_]
+            mq = True
+            if not section or not has_heads:           # có tiêu đề PHẦN thì theo tiêu đề; không thì theo nội dung câu
+                section = qtypes[k_]
+        if mq:
+            qs.add(len(plan))
         if mq and section:
             flush()
             i = counter[section]                       # theo thứ tự trong phần (đề có thể đánh số nối tiếp 19, 20, …)
@@ -2685,6 +2711,7 @@ def exam_plan(blocks, sh):
                 miss.append((k, i))
     if miss:
         plan.append([_LEFT, miss])
+    plan.qs = frozenset(qs)
     return plan
 
 
@@ -3523,9 +3550,10 @@ def answer_sheet_ui(a, atts=(), side=None):
         if plan:
             st.markdown(_EXAM_CSS, unsafe_allow_html=True)
             groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
-            for h, ws in plan:
+            qs_ = getattr(plan, "qs", frozenset())
+            for pi_, (h, ws) in enumerate(plan):
                 t_ = "" if h == _LEFT else _plain(h)
-                if h != _LEFT and not cr.part_head(t_) and (_Q_START.match(t_) or re.match(r"\s*<(?:ol|li)\b", h)):
+                if h != _LEFT and not cr.part_head(t_) and (pi_ in qs_ or _Q_START.match(t_) or re.match(r"\s*<(?:ol|li)\b", h)):
                     groups.append([True, [(h, ws)]])
                 elif h == _LEFT or cr.part_head(t_) or re.match(r"^[-–—\s]*HẾT\b", t_, re.I):
                     groups.append([False, [(h, ws)]])
