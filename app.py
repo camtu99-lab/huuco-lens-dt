@@ -8592,6 +8592,7 @@ html,body{margin:0;height:100%;background:transparent;font-family:system-ui,sans
 #w{position:relative;width:100%;height:__H__px;border:1.5px solid rgba(5,194,192,.55);border-radius:16px;overflow:hidden;background:#061f2b}
 #v{position:absolute;inset:0;touch-action:none;-webkit-user-select:none;user-select:none}#v canvas{touch-action:none}
 #v.pg,#v.pg canvas{touch-action:pan-y}
+#w:fullscreen{height:100vh!important;border-radius:0;border:0}#w:-webkit-full-screen{height:100vh!important;border-radius:0;border:0}
 #lk{display:none}@media(pointer:coarse){#lk{display:inline-block}#bar button{padding:9px 13px;font-size:14px}}
 #bar{position:absolute;left:8px;top:8px;z-index:5;display:flex;flex-wrap:wrap;gap:6px}
 #bar button{cursor:pointer;border:1px solid rgba(5,209,208,.7);background:rgba(6,40,56,.88);color:#e1eff6;border-radius:10px;padding:6px 11px;font-size:13px;font-weight:600}
@@ -8600,7 +8601,7 @@ html,body{margin:0;height:100%;background:transparent;font-family:system-ui,sans
 #hint{position:absolute;right:10px;bottom:8px;color:#8fd2e0;font-size:12px;z-index:5;pointer-events:none}
 </style></head><body><div id="w"><div id="v"></div>
 <div id="bar"><button data-s="bs" class="on">__BS__</button><button data-s="st">__ST__</button><button data-s="sp">__SP__</button>
-<button id="spin">__SPIN__</button><button id="hy" class="on">__HY__</button><button id="lb">__LB__</button><button id="lk">__SCR__</button></div>
+<button id="spin">__SPIN__</button><button id="hy" class="on">__HY__</button><button id="lb">__LB__</button><button id="lk">__SCR__</button><button id="fs" data-x="__FSX__">__FS__</button></div>
 <div id="hint" data-d="__HINT__" data-t="__HINTT__">__HINT__</div><div id="msg">__ERR__</div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.4.2/3Dmol-min.js"></script>
 <script>
@@ -8627,6 +8628,14 @@ html,body{margin:0;height:100%;background:transparent;font-family:system-ui,sans
   document.getElementById('lb').onclick=function(){labels=!labels;this.classList.toggle('on',labels);apply();};
   var vv=document.getElementById('v'),lk=document.getElementById('lk');
   lk.onclick=function(){var on=!lk.classList.contains('on');lk.classList.toggle('on',on);vv.classList.toggle('pg',on);};
+  var W=document.getElementById('w'),fs=document.getElementById('fs');
+  var reqFS=W.requestFullscreen||W.webkitRequestFullscreen,exitFS=document.exitFullscreen||document.webkitExitFullscreen;
+  function inFS(){return document.fullscreenElement||document.webkitFullscreenElement;}
+  if(!reqFS){fs.style.display='none';}
+  fs.onclick=function(){if(inFS()){exitFS.call(document);}else{try{var r=reqFS.call(W);if(r&&r.catch)r.catch(function(){fs.style.display='none';});}catch(e){fs.style.display='none';}}};
+  function onFS(){var on=!!inFS();fs.textContent=on?fs.dataset.x:fs.dataset.e;fs.classList.toggle('on',on);setTimeout(function(){v.resize();v.zoomTo();v.zoom(1.25);v.render();},120);}
+  document.addEventListener('fullscreenchange',onFS);document.addEventListener('webkitfullscreenchange',onFS);
+  fs.dataset.e=fs.textContent;
   var hint=document.getElementById('hint');
   if(window.matchMedia&&matchMedia('(pointer:coarse)').matches){hint.textContent=hint.dataset.t;}
   apply();v.zoomTo();v.zoom(1.25);v.render();
@@ -8634,7 +8643,12 @@ html,body{margin:0;height:100%;background:transparent;font-family:system-ui,sans
 </script></body></html>"""
 
 
-def render_3d(smiles, height=430):
+@st.dialog("🧬 Mô hình 3D", width="large")
+def _dlg_3d(smiles):
+    render_3d(smiles, height=640, big=False)
+
+
+def render_3d(smiles, height=430, big=True):
     """Khung xem mô hình 3D: kéo chuột để xoay, cuộn để phóng to/thu nhỏ (3Dmol.js)."""
     mb = mol_3d_block(smiles)
     if not mb:
@@ -8646,9 +8660,12 @@ def render_3d(smiles, height=430):
             .replace("__HY__", html.escape(tx("Hiện H", "Show H"))).replace("__LB__", html.escape(tx("Nhãn", "Labels")))
             .replace("__HINTT__", html.escape(tx("Vuốt để xoay · 2 ngón để phóng to", "Swipe to rotate · pinch to zoom")))
             .replace("__SCR__", html.escape(tx("Cuộn trang", "Scroll page")))
+            .replace("__FSX__", html.escape(tx("✕ Thoát toàn màn hình", "✕ Exit fullscreen"))).replace("__FS__", html.escape(tx("⛶ Toàn màn hình", "⛶ Fullscreen")))
             .replace("__HINT__", html.escape(tx("Kéo chuột để xoay · cuộn để phóng to", "Drag to rotate · scroll to zoom")))
             .replace("__ERR__", html.escape(tx("Không tải được thư viện 3D (cần kết nối Internet).", "Could not load the 3D library (Internet needed)."))))
     components.html(page, height=height)
+    if big and st.button(tx("🔍 Mở cửa sổ lớn để xem", "🔍 Open in a large window"), key="3d_big_" + hashlib.md5(smiles.encode()).hexdigest()[:8]):
+        _dlg_3d(smiles)
 
 
 def structure_result(r, from_img):
