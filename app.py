@@ -8709,17 +8709,8 @@ def structure_result(r, from_img):
                     + "</div>" + (f'<div class="chip">{html.escape(common)}</div>' if common else "") + body + "</div>", unsafe_allow_html=True)
     st.markdown(f'<div class="ph r"><b>🧬 {html.escape(tx("Mô hình 3D: dùng chuột xoay trong không gian", "3D model: rotate it with the mouse"))}</b></div>', unsafe_allow_html=True)
     render_3d(smiles)
-    ok_groups = bool(r.get("nhom_chuc"))
-    checks = [(True, tx("Kiểm tra hóa trị", "Valence check"), tx("Hóa trị các nguyên tử hợp lệ theo RDKit.", "All atom valences are valid (RDKit).")),
-              (True, tx("Tính hợp lệ cấu trúc", "Structure validity"), tx("Công thức đọc được và đúng hóa trị theo quy tắc hóa học.", "The formula parses and follows valence rules.")),
-              (ok_groups, tx("Nhận dạng nhóm chức", "Functional groups"), (tx("Nhóm chức: ", "Groups: ") + groups + tx(" (do AI nhận dạng).", " (identified by AI).")) if ok_groups else tx("Chưa nhận dạng được nhóm chức.", "No functional group identified.")),
-              (True, tx("Số liệu tính trực tiếp", "Computed values"), tx("Công thức phân tử và khối lượng mol tính bằng RDKit, không qua AI.", "Formula and molar mass computed by RDKit, not by AI."))]
-    li = "".join(f'<div class="chk {"ok" if ok else "no"}"><i>{"✓" if ok else "–"}</i><b>{html.escape(t)}</b><span>{html.escape(d)}</span></div>' for ok, t, d in checks)
-    conf = ""
     if from_img and isinstance(r.get("do_tin_cay"), (int, float)):
-        conf = f'<div class="conf">{html.escape(tx("Độ tin cậy nhận dạng ảnh", "Image recognition confidence"))}: <b>{round(max(0.0, min(1.0, float(r["do_tin_cay"]))) * 100)}%</b></div>'
-    st.markdown(f'<div class="verify"><div class="vh">{icon_svg("shield", "#7fe3ff", 28, 1.7)}<b>{html.escape(tx("Kiểm chứng khoa học", "Scientific verification"))}</b>'
-                f'<span class="vbadge">✓ {html.escape(tx("Cấu trúc hợp lệ", "Valid structure"))}</span></div>{li}{conf}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="conf">{html.escape(tx("Độ tin cậy nhận dạng ảnh", "Image recognition confidence"))}: <b>{round(max(0.0, min(1.0, float(r["do_tin_cay"]))) * 100)}%</b></div>', unsafe_allow_html=True)
     with st.expander(tx("Xem đầy đủ tính chất", "Show all properties")):
         render_props(r)
 
