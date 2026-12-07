@@ -3150,8 +3150,8 @@ div[data-testid="stForm"]:has(.exam-mark) .eh{margin:0 -1.1rem 1.1rem;padding:.9
 .eh .eh-pill b{color:#ffd23f!important;font-size:1.25rem}
 .eh .eh-bar{margin-top:.7rem;height:12px;border-radius:99px;background:#e6f0ff;overflow:hidden}
 .eh .eh-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#1fc33a,#52e05a);transition:width .35s}
-div[data-testid="stForm"]:has(.exam-mark) .exam{background:#fff!important;border:1.5px solid #d3e4fa!important;border-left:1.5px solid #d3e4fa!important;border-radius:20px;
-  padding:.85rem 1.2rem!important;margin:.55rem 0 .2rem!important;box-shadow:0 .3rem 1rem rgba(40,100,200,.10);font-size:1.18rem;line-height:1.6}
+div[data-testid="stForm"]:has(.exam-mark) .exam{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+  padding:.15rem 1.15rem!important;margin:.35rem 0!important;font-size:1.18rem;line-height:1.6;text-align:justify}
 div[data-testid="stForm"]:has(.exam-mark) .exam,div[data-testid="stForm"]:has(.exam-mark) .exam *{color:#0f2a5c!important;-webkit-text-fill-color:#0f2a5c!important}
 div[data-testid="stForm"]:has(.exam-mark) .exam td,div[data-testid="stForm"]:has(.exam-mark) .exam th{border-color:#9ebce6!important}
 div[data-testid="stForm"]:has(.exam-mark) .exam.stmt{background:#e3eefb!important;border-color:#c5dbf6!important;box-shadow:none;margin:.25rem 0 .1rem!important}
@@ -3160,12 +3160,13 @@ div[data-testid="stForm"]:has(.exam-mark) .exam .qb{color:#fff!important;-webkit
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label *,
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label *,
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextArea"] > label *{color:#0f2a5c!important;font-weight:700}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [role="radiogroup"]{display:flex;flex-wrap:wrap;gap:.7rem;width:100%}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]){flex:1 1 8rem;min-width:6.5rem;margin:0!important;padding:.7rem 1rem!important;
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [role="radiogroup"]{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:.5rem;width:100%;align-items:flex-start!important;align-content:flex-start}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]){flex:1 1 3.6rem;min-width:0;height:auto!important;min-height:0!important;max-height:4.6rem;align-self:flex-start;display:flex;align-items:center;margin:0!important;padding:.6rem .8rem!important;
   background:#fff!important;border:2px solid #4d94ea!important;border-radius:16px!important;justify-content:center;cursor:pointer;transition:.15s}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]):hover{background:#eef6ff!important;border-color:#1f6fe5!important}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]){background:#dcecff!important;border-color:#0f4fc0!important;box-shadow:0 0 0 3px rgba(20,86,200,.20)}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.3rem!important;font-weight:800!important;color:#12327a!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.3rem!important;font-weight:800!important;color:#12327a!important;margin:0!important;line-height:1.2!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div{height:auto!important;min-height:0!important;margin:0!important;padding:0!important;gap:.5rem}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div > div:first-child{border-color:#2d7be5!important;background-color:#fff!important}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#1457c4!important;border-color:#1457c4!important}
 div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"]{background:#fff;border:1.5px solid #c9ddf7;border-radius:22px;padding:1rem 1.15rem 1.15rem;margin:.8rem 0;box-shadow:0 .4rem 1.2rem rgba(40,100,200,.14);gap:.55rem}
