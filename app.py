@@ -174,7 +174,7 @@ def _ai_key(contents, temperature):
     return h.hexdigest()
 
 
-def ask_ai(contents, temperature=None, lang_note=True, cache=True):
+def ask_ai(contents, temperature=None, lang_note=True, cache=True, fast=False):
     """Gọi Gemini có nhớ kết quả: cùng nội dung + cùng ngôn ngữ trong 24 giờ thì dùng lại, không tốn lượt gọi AI.
     lang_note: thêm chỉ thị song ngữ/tiếng Anh theo ngôn ngữ đang chọn."""
     contents = list(contents) if isinstance(contents, (list, tuple)) else [contents]
@@ -193,7 +193,7 @@ def ask_ai(contents, temperature=None, lang_note=True, cache=True):
             hit = box["d"].get(key)
         if hit and time.time() - hit[0] < AI_CACHE_TTL:
             return copy.deepcopy(hit[1])
-    out = _ask_ai_raw(contents, temperature)
+    out = _ask_ai_raw(contents, temperature, fast)
     if key:
         with box["lock"]:
             if len(box["d"]) >= AI_CACHE_MAX:
@@ -202,7 +202,7 @@ def ask_ai(contents, temperature=None, lang_note=True, cache=True):
     return out
 
 
-def _ask_ai_raw(contents, temperature=None):
+def _ask_ai_raw(contents, temperature=None, fast=False):
     """Gọi Gemini, tự thử lại khi máy chủ quá tải (503) hoặc hết lượt tạm thời (429), rồi chuyển sang mô hình dự phòng."""
     models = [MODEL]
     fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
@@ -218,6 +218,7 @@ def _ask_ai_raw(contents, temperature=None):
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         **({} if temperature is None else {"temperature": temperature}),
+                        **({"thinking_config": types.ThinkingConfig(thinking_budget=0)} if fast and "2.5-flash" in m else {}),   # tra tên, tính chất: bỏ bước suy nghĩ cho nhanh
                     ),
                 )
                 text = (resp.text or "").replace("```json", "").replace("```", "").strip()
@@ -372,7 +373,7 @@ def analyze_smiles(smiles: str):
         + f"\n\nChất có SMILES: {smiles}\nGiữ nguyên SMILES này trong khóa \"smiles\", đặt do_tin_cay=1 và cung cấp tên cùng tính chất.\n"
         + FMT
     )
-    return ask_ai([prompt])
+    return ask_ai([prompt], fast=True)
 
 
 def chem_numbers(smiles: str):
@@ -400,14 +401,17 @@ def bullets(title, items):
             st.markdown(f"- {t}")
 
 
-@st.cache_data(show_spinner=False, max_entries=500, ttl=86400)
+@st.cache_data(show_spinner=False, max_entries=500, ttl=3600)
 def _pubchem_iupac(smiles):
-    """Tên IUPAC (tiếng Anh) tra từ PubChem. Lỗi mạng sẽ ném ra ngoài nên không bị lưu đệm."""
+    """Tên IUPAC (tiếng Anh) tra từ PubChem. Lỗi mạng trả về rỗng và cũng được nhớ 1 giờ để không phải chờ lại."""
     import urllib.parse, urllib.request
     req = urllib.request.Request("https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/property/IUPACName/JSON",
                                  data=urllib.parse.urlencode({"smiles": smiles}).encode())
-    with urllib.request.urlopen(req, timeout=8) as res:
-        return json.load(res)["PropertyTable"]["Properties"][0].get("IUPACName", "")
+    try:
+        with urllib.request.urlopen(req, timeout=3) as res:
+            return json.load(res)["PropertyTable"]["Properties"][0].get("IUPACName", "")
+    except Exception:
+        return ""
 
 
 def iupac_reader(smiles, r):
@@ -945,6 +949,13 @@ def render_reaction(r: dict, header: bool = True):
                 legends.append(sp.get("cong_thuc") or "")
     if rows:
         hl_table(rows)
+    seen = set()   # nút đọc tên cho từng chất hữu cơ, mỗi chất một lần
+    for sp in left + right:
+        smi = sp.get("smiles") or ""
+        m = Chem.MolFromSmiles(smi)
+        if m is not None and smi not in seen and any(x.GetSymbol() == "C" for x in m.GetAtoms()):
+            seen.add(smi)
+            iupac_reader(smi, {})
     if mols:
         try:
             st.image(Draw.MolsToGridImage(mols, molsPerRow=3, subImgSize=(260, 190), legends=legends))
