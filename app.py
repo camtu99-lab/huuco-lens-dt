@@ -33,14 +33,7 @@ from i18n import tx
 
 RDLogger.DisableLog("rdApp.*")
 
-def _model(key, default):
-    """Tên mô hình trong Secrets; dòng 2.5 đã ngừng cho người dùng mới nên tự đổi sang mặc định."""
-    m = st.secrets.get(key, default)
-    return default if str(m).startswith("gemini-2.") else m
-
-
-MODEL = _model("GEMINI_MODEL", "gemini-3.5-flash-lite")
-FALLBACK = _model("GEMINI_FALLBACK_MODEL", "gemini-3.8-flash")
+MODEL = st.secrets.get("GEMINI_MODEL", "gemini-2.5-flash")
 MAX_PER_SESSION = int(st.secrets.get("MAX_PER_SESSION", 15))
 MAX_PER_DAY = int(st.secrets.get("MAX_PER_DAY", 0) or 0)   # 0 = không giới hạn; tính theo từng học sinh có tên
 BENCH_MAX = int(st.secrets.get("BENCH_MAX", 30))
@@ -142,7 +135,7 @@ _flush_token_push()
 RULES = """Bạn là giáo viên Hóa hữu cơ Việt Nam kiêm chuyên gia nhận dạng công thức. Quy ước trong SGK Việt Nam: công thức khai triển/thu gọn (CH3-CH2-OH, CH3COOH), công thức khung (mỗi đầu mút/đỉnh là C, H gắn vào C không vẽ), vòng benzen vẽ lục giác với 3 liên kết đôi xen kẽ hoặc có vòng tròn bên trong, C6H5- hoặc Ph là phenyl, nhóm chức như -OH, -CHO, -COOH, -COO-, -CO-, -NH2, -NO2, -C≡N, -X. Đếm cẩn thận số C, vị trí nhánh và nhóm thế trên vòng (o-, m-, p-). Danh pháp dùng cách đọc tiếng Việt theo SGK (metan, etanol, propan-2-ol, axit etanoic, etanal, benzen, phenol, anilin, toluen, etyl axetat...), kèm tên thường gọi nếu có."""
 
 FMT = """Chỉ trả về MỘT đối tượng JSON, không markdown, không lời dẫn, các khóa:
-{"smiles":"SMILES chuẩn (không có H tường minh)","do_tin_cay":số 0-1,"ten_danh_phap":"tên thay thế/IUPAC đọc kiểu SGK Việt Nam","ten_iupac":"tên IUPAC tiếng Anh đầy đủ","ten_thuong_goi":"tên thông thường hoặc rỗng","loai_hop_chat":"ví dụ: ancol no đơn chức","nhom_chuc":["..."],"trang_thai_nhiet_do":"thể ở điều kiện thường, nhận xét nhiệt độ sôi/tan","tinh_tan":"tính tan trong nước và trong dung môi thường gặp (etanol, ete...): nêu rõ tan nhiều, ít tan hay không tan; chỉ ghi độ tan bằng số khi chắc chắn, không chắc thì nói rõ, không bịa số","tinh_chat_vat_ly":["..."],"tinh_chat_hoa_hoc":["phản ứng đặc trưng kèm phương trình ngắn, điều kiện"],"dieu_che_ung_dung":["..."],"dong_phan":"nhận xét ngắn nếu có ý nghĩa","luu_y":["điều chưa chắc chắn trong ảnh, nét vẽ mơ hồ, cảnh báo an toàn"]}
+{"smiles":"SMILES chuẩn (không có H tường minh)","do_tin_cay":số 0-1,"ten_danh_phap":"tên thay thế/IUPAC đọc kiểu SGK Việt Nam","ten_thuong_goi":"tên thông thường hoặc rỗng","loai_hop_chat":"ví dụ: ancol no đơn chức","nhom_chuc":["..."],"trang_thai_nhiet_do":"thể ở điều kiện thường, nhận xét nhiệt độ sôi/tan","tinh_tan":"tính tan trong nước và trong dung môi thường gặp (etanol, ete...): nêu rõ tan nhiều, ít tan hay không tan; chỉ ghi độ tan bằng số khi chắc chắn, không chắc thì nói rõ, không bịa số","tinh_chat_vat_ly":["..."],"tinh_chat_hoa_hoc":["phản ứng đặc trưng kèm phương trình ngắn, điều kiện"],"dieu_che_ung_dung":["..."],"dong_phan":"nhận xét ngắn nếu có ý nghĩa","luu_y":["điều chưa chắc chắn trong ảnh, nét vẽ mơ hồ, cảnh báo an toàn"]}
 Nếu ảnh không phải công thức hóa học hoặc không đọc được, đặt "smiles":"" và giải thích trong luu_y."""
 
 SUB = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
@@ -181,7 +174,7 @@ def _ai_key(contents, temperature):
     return h.hexdigest()
 
 
-def ask_ai(contents, temperature=None, lang_note=True, cache=True, fast=False):
+def ask_ai(contents, temperature=None, lang_note=True, cache=True):
     """Gọi Gemini có nhớ kết quả: cùng nội dung + cùng ngôn ngữ trong 24 giờ thì dùng lại, không tốn lượt gọi AI.
     lang_note: thêm chỉ thị song ngữ/tiếng Anh theo ngôn ngữ đang chọn."""
     contents = list(contents) if isinstance(contents, (list, tuple)) else [contents]
@@ -200,7 +193,7 @@ def ask_ai(contents, temperature=None, lang_note=True, cache=True, fast=False):
             hit = box["d"].get(key)
         if hit and time.time() - hit[0] < AI_CACHE_TTL:
             return copy.deepcopy(hit[1])
-    out = _ask_ai_raw(contents, temperature, fast)
+    out = _ask_ai_raw(contents, temperature)
     if key:
         with box["lock"]:
             if len(box["d"]) >= AI_CACHE_MAX:
@@ -209,16 +202,15 @@ def ask_ai(contents, temperature=None, lang_note=True, cache=True, fast=False):
     return out
 
 
-def _ask_ai_raw(contents, temperature=None, fast=False):
+def _ask_ai_raw(contents, temperature=None):
     """Gọi Gemini, tự thử lại khi máy chủ quá tải (503) hoặc hết lượt tạm thời (429), rồi chuyển sang mô hình dự phòng."""
     models = [MODEL]
-    fb = FALLBACK
+    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
     if fb and fb != MODEL:
         models.append(fb)
     last = None
     for m in models:
-        for i in range(2 if fast else 3):   # nhận dạng ảnh: thử lại ít lần, quá lâu thì chuyển mô hình
-            t0 = time.time()
+        for i in range(3):
             try:
                 resp = get_client().models.generate_content(
                     model=m,
@@ -226,35 +218,23 @@ def _ask_ai_raw(contents, temperature=None, fast=False):
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         **({} if temperature is None else {"temperature": temperature}),
-                        **({"http_options": types.HttpOptions(timeout=40000)} if fast else {}),
                     ),
                 )
-                print(f"AI {m} {fast or ''}: {time.time() - t0:.1f}s", flush=True)   # xem ở Manage app
                 text = (resp.text or "").replace("```json", "").replace("```", "").strip()
                 return json.loads(text[text.index("{"): text.rindex("}") + 1])
             except errors.ServerError as e:
-                print(f"AI {m}: lỗi {e.code} sau {time.time() - t0:.1f}s", flush=True)
                 last = e
-                if not fast:
-                    time.sleep(2 * (i + 1))
+                time.sleep(2 * (i + 1))
             except errors.ClientError as e:
                 code = getattr(e, "code", None)
                 if code == 429:
                     last = e
-                    print(f"AI {m}: hết lượt (429)", flush=True)
-                    if not fast:
-                        time.sleep(3 * (i + 1))
+                    time.sleep(3 * (i + 1))
                 elif code == 404:
                     last = e
                     break  # mô hình này không còn dùng được, chuyển sang mô hình tiếp theo
                 else:
                     raise
-            except Exception as e:   # quá thời gian chờ: tên lớp lỗi tùy thư viện mạng mà google-genai đang dùng
-                if "timeout" not in type(e).__name__.lower():
-                    raise
-                print(f"AI {m}: quá thời gian chờ", flush=True)
-                last = e
-                break
     raise last
 
 
@@ -267,7 +247,7 @@ VOICE_PROMPT = ("Chép lại đúng lời nói trong đoạn ghi âm bằng ti�
 def voice_to_text(audio_bytes, mime="audio/wav"):
     """Chuyển giọng nói thành chữ bằng Gemini (thử lại khi quá tải, chuyển mô hình dự phòng)."""
     models = [MODEL]
-    fb = FALLBACK
+    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
     if fb and fb != MODEL:
         models.append(fb)
     last = None
@@ -392,7 +372,7 @@ def analyze_smiles(smiles: str):
         + f"\n\nChất có SMILES: {smiles}\nGiữ nguyên SMILES này trong khóa \"smiles\", đặt do_tin_cay=1 và cung cấp tên cùng tính chất.\n"
         + FMT
     )
-    return ask_ai([prompt], fast="name")
+    return ask_ai([prompt])
 
 
 def chem_numbers(smiles: str):
@@ -420,39 +400,6 @@ def bullets(title, items):
             st.markdown(f"- {t}")
 
 
-@st.cache_data(show_spinner=False, max_entries=500, ttl=3600)
-def _pubchem_iupac(smiles):
-    """Tên IUPAC (tiếng Anh) tra từ PubChem. Lỗi mạng trả về rỗng và cũng được nhớ 1 giờ để không phải chờ lại."""
-    import urllib.parse, urllib.request
-    req = urllib.request.Request("https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/property/IUPACName/JSON",
-                                 data=urllib.parse.urlencode({"smiles": smiles}).encode())
-    try:
-        with urllib.request.urlopen(req, timeout=3) as res:
-            return json.load(res)["PropertyTable"]["Properties"][0].get("IUPACName", "")
-    except Exception:
-        return ""
-
-
-def iupac_reader(smiles, r):
-    """Hiện tên IUPAC và nút đọc to (giọng tiếng Anh của trình duyệt, không tốn hạn mức Gemini)."""
-    try:
-        name, source = _pubchem_iupac(smiles), "PubChem"
-    except Exception:
-        name = ""
-    if not name:
-        name, source = str(r.get("ten_iupac") or "").strip(), tx("AI đề xuất, cần kiểm tra lại", "AI suggestion, please verify")
-    if not name:
-        return
-    st.markdown(f'**{tx("Tên IUPAC", "IUPAC name")}:** `{name}`')
-    st.caption(tx("Nguồn: ", "Source: ") + source)
-    spoken = json.dumps(name.replace("-", " ")).replace("<", "\\u003c")
-    label = html.escape(tx("🔊 Đọc tên IUPAC", "🔊 Read IUPAC name"))
-    components.html(f"""<button id="b" style="font:600 15px sans-serif;padding:8px 16px;border-radius:10px;border:0;background:#0a8f9e;color:#fff;cursor:pointer">{label}</button>
-<script>document.getElementById("b").onclick=()=>{{const s=window.speechSynthesis;if(!s)return;s.cancel();
-const u=new SpeechSynthesisUtterance({spoken});u.lang="en-US";u.rate=0.75;
-const v=s.getVoices().find(x=>/^en[-_]/i.test(x.lang));if(v)u.voice=v;s.speak(u);}};</script>""", height=46)
-
-
 def render(r: dict, from_image: bool):
     smiles = (r.get("smiles") or "").strip()
     if not smiles:
@@ -472,8 +419,6 @@ def render(r: dict, from_image: bool):
             st.markdown(f"**Tên (danh pháp):** {r['ten_danh_phap']}")
         if r.get("ten_thuong_goi"):
             st.markdown(f"**Tên thường gọi:** {r['ten_thuong_goi']}")
-        if mol is not None:
-            iupac_reader(smiles, r)
         if r.get("loai_hop_chat"):
             st.markdown(f"**Loại hợp chất:** {r['loai_hop_chat']}")
         if num:
@@ -968,13 +913,6 @@ def render_reaction(r: dict, header: bool = True):
                 legends.append(sp.get("cong_thuc") or "")
     if rows:
         hl_table(rows)
-    seen = set()   # nút đọc tên cho từng chất hữu cơ, mỗi chất một lần
-    for sp in left + right:
-        smi = sp.get("smiles") or ""
-        m = Chem.MolFromSmiles(smi)
-        if m is not None and smi not in seen and any(x.GetSymbol() == "C" for x in m.GetAtoms()):
-            seen.add(smi)
-            iupac_reader(smi, {})
     if mols:
         try:
             st.image(Draw.MolsToGridImage(mols, molsPerRow=3, subImgSize=(260, 190), legends=legends))
@@ -2152,7 +2090,7 @@ def graph_to_smiles(g):
 
 
 def transcribe_student(img):
-    r = ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"), GRAPH_PROMPT], temperature=0, lang_note=False, fast="read")
+    r = ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"), GRAPH_PROMPT], temperature=0, lang_note=False)
     try:
         smi = graph_to_smiles(r)
     except Exception:
@@ -3867,7 +3805,7 @@ def activity_files_editor_ui(a, acts):
 
 
 def _gemini_json(prompt):
-    models = [MODEL] + ([FALLBACK] if FALLBACK != MODEL else [])
+    models = [MODEL] + ([st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")] if st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite") != MODEL else [])
     for m in models:
         for i in range(2):
             try:
@@ -5873,7 +5811,7 @@ SOCRATIC_NOTE = (" CHẾ ĐỘ GỢI Ý TỪNG BƯỚC: khi học sinh nhờ gi�
 def chat_ai(history):
     contents = [types.Content(role="user" if m["role"] == "user" else "model", parts=[types.Part.from_text(text=m["text"])]) for m in history]
     models = [MODEL]
-    fb = FALLBACK
+    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
     if fb and fb != MODEL:
         models.append(fb)
     last = None
@@ -7671,7 +7609,7 @@ def ai_draft_activities(files):
     if st.session_state.get("_ai_drafts", 0) >= 5:
         raise ValueError("Đã dùng 5 lần gợi ý AI trong phiên này. Hãy chỉnh tay hoặc tải lại trang.")
     st.session_state["_ai_drafts"] = st.session_state.get("_ai_drafts", 0) + 1
-    models = [MODEL] + ([FALLBACK] if FALLBACK != MODEL else [])
+    models = [MODEL] + ([st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")] if st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite") != MODEL else [])
     last = None
     for m in models:
         for i in range(2):
@@ -8937,7 +8875,6 @@ def structure_result(r, from_img):
         body = "".join(f'<div class="irow"><span>{icon_svg(ic, "currentColor", 20, 1.7)}</span><em>{html.escape(k)}</em><b>{v}</b></div>' for ic, k, v in rows)
         st.markdown(f'<div class="rescard"><div class="rt"><h3>{html.escape(name)}</h3>' + (f'<span class="kind">{html.escape(kind)}</span>' if kind else "")
                     + "</div>" + (f'<div class="chip">{html.escape(common)}</div>' if common else "") + body + "</div>", unsafe_allow_html=True)
-        iupac_reader(smiles, r)
     st.markdown(f'<div class="ph r"><b>🧬 {html.escape(tx("Mô hình 3D: dùng chuột xoay trong không gian", "3D model: rotate it with the mouse"))}</b></div>', unsafe_allow_html=True)
     render_3d(smiles)
     if from_img and isinstance(r.get("do_tin_cay"), (int, float)):
