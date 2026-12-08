@@ -922,8 +922,6 @@ def render_reaction(r: dict, header: bool = True):
     if left and right:
         render_balance(r, left, right)
         render_redox(r)
-    if r.get("luu_y"):
-        st.info("Lưu ý: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
 
 
 def _as_list(v):
@@ -1082,8 +1080,6 @@ def render_reactions(res):
         with st.container(key=f"rxcard_{i}"):
             _rx_card_head(i, n, it)
             render_reaction(it, header=False)
-    if general:
-        st.info("Lưu ý: " + " • ".join(general))
 
 
 def reaction_ui():
