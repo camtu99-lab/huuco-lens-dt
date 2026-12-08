@@ -5,7 +5,6 @@ import hashlib
 from formula_input import formula_to_smiles
 import hmac
 import html
-import httpx
 import io
 import json
 import math
@@ -229,10 +228,6 @@ def _ask_ai_raw(contents, temperature=None, fast=False):
                 print(f"AI {m} {fast or ''}: {time.time() - t0:.1f}s", flush=True)   # xem ở Manage app
                 text = (resp.text or "").replace("```json", "").replace("```", "").strip()
                 return json.loads(text[text.index("{"): text.rindex("}") + 1])
-            except httpx.TimeoutException as e:
-                print(f"AI {m}: quá thời gian chờ", flush=True)
-                last = e
-                break
             except errors.ServerError as e:
                 print(f"AI {m}: lỗi {e.code} sau {time.time() - t0:.1f}s", flush=True)
                 last = e
@@ -250,6 +245,12 @@ def _ask_ai_raw(contents, temperature=None, fast=False):
                     break  # mô hình này không còn dùng được, chuyển sang mô hình tiếp theo
                 else:
                     raise
+            except Exception as e:   # quá thời gian chờ: tên lớp lỗi tùy thư viện mạng mà google-genai đang dùng
+                if "timeout" not in type(e).__name__.lower():
+                    raise
+                print(f"AI {m}: quá thời gian chờ", flush=True)
+                last = e
+                break
     raise last
 
 
