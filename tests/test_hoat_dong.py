@@ -9,7 +9,7 @@ ok = []
 def check(name, cond):
     ok.append(bool(cond)); print(("PASS " if cond else "FAIL ") + name)
 
-T = cr.make_auth(cr.TEACHER)
+T = cr.make_auth(cr.TEACHER, "*", "")
 def new(title="B"): return cr.create_assignment(T, "11A1", title, [], "2026-11-20", True, "2026-11-10 08:00")
 S = lambda n: cr.make_auth(cr.STUDENT, "11A1", n)
 K = lambda n: hs.slug(cr.identity("11A1", n))

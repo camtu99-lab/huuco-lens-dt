@@ -2,6 +2,7 @@ import base64
 import copy
 import csv
 import hashlib
+from formula_input import formula_to_smiles
 import hmac
 import html
 import io
@@ -42,7 +43,7 @@ APP_ICON = st.secrets.get("APP_ICON", "🧪")
 
 st.set_page_config(page_title=APP_NAME, page_icon=APP_ICON, layout="wide", initial_sidebar_state="auto")
 _NEED_CR = ["activity_submission_files", "submit_activity_file", "submit_quiz", "set_questions", "activity_states", "is_sequential", "grade_activity", "attempts", "reset_attempts",
-            "set_activity_files", "refresh_mastery", "parse_ai_activities", "AUTO_QUIZ", "save_review", "reviews", "review_prompt", "make_teacher_token", "verify_teacher_token", "teacher_salt"]
+            "set_activity_files", "refresh_mastery", "parse_ai_activities", "AUTO_QUIZ", "save_review", "reviews", "review_prompt", "make_teacher_token", "verify_teacher_token", "teacher_salt", "parse_teacher_token", "tid_of", "owned_codes"]
 _missing = [n for n in _NEED_CR if not hasattr(cr, n)]
 if _missing:      # app.py và classroom.py phải cùng một bản: báo rõ thay vì để app sập khó hiểu
     st.error("Hai tệp của app đang lệch phiên bản: **classroom.py** trên máy chủ còn là bản cũ (thiếu: " + ", ".join(_missing[:3]) + "…). "
@@ -50,7 +51,7 @@ if _missing:      # app.py và classroom.py phải cùng một bản: báo rõ t
     st.stop()
 
 # Kiểm tra đủ file cùng một phiên bản (hay quên chép lại history_store.py / classroom.py / i18n.py khi cập nhật).
-_OLD = [n for n, ok in (("classroom.py", all(hasattr(cr, x) for x in ("make_auth", "is_student", "register", "profile", "read_history"))),
+_OLD = [n for n, ok in (("classroom.py", all(hasattr(cr, x) for x in ("make_auth", "is_student", "register", "profile", "read_history", "weak_by_student", "split_student"))),
                         ("history_store.py", hasattr(hs, "tbl_read")), ("i18n.py", hasattr(i18n, "install"))) if not ok]
 if _OLD:
     st.error("Các file của app chưa cùng phiên bản. File còn là bản cũ: " + ", ".join(_OLD) + ". Hãy chép LẠI TẤT CẢ file trong bản zip mới "
@@ -85,6 +86,7 @@ except Exception as _e:
 # Học sinh giữ đăng nhập khi tải lại trang bằng mã ký (?tk=...), không chứa PIN; giáo viên luôn nhập lại mã sau khi tải lại trang.
 _SECRET = str(st.secrets.get("APP_SECRET", "") or st.secrets.get("TEACHER_CODE", "") or st.secrets.get("GEMINI_API_KEY", ""))
 _TEACHER_CODE = str(st.secrets.get("TEACHER_CODE", "") or "")
+cr.LEGACY_OPEN = not _TEACHER_CODE      # chưa có mã chung (quản trị): lớp cũ chưa có chủ vẫn hiện cho giáo viên và có thể nhận
 st.session_state.setdefault("auth", None)
 
 
@@ -106,13 +108,13 @@ if st.session_state["auth"] is None and not st.session_state.get("_tk_tried"):
     try:
         _tk = st.query_params.get("tk")
         _v = cr.verify_token(_SECRET, _tk) if _tk else None
-        _tv = bool(_tk) and not _v and cr.verify_teacher_token(_SECRET, _tk, _TEACHER_CODE)
+        _tv = cr.parse_teacher_token(_SECRET, _tk, _TEACHER_CODE) if (_tk and not _v) else None
     except Exception:
         pass
     if _v:
         st.session_state["auth"] = cr.make_auth(cr.STUDENT, _v[0], _v[1])
     elif _tv:
-        st.session_state["auth"] = cr.make_auth(cr.TEACHER)
+        st.session_state["auth"] = cr.make_auth(cr.TEACHER, _tv[1], "" if _tv[0] == "*" else _tv[0])
         try:
             st.query_params.pop("tk", None)           # mã giáo viên không để lại trên địa chỉ trang
         except Exception:
@@ -905,12 +907,12 @@ def render_reaction(r: dict, header: bool = True):
             m = Chem.MolFromSmiles(sp.get("smiles") or "")
             mass = f"{Descriptors.MolWt(m):.2f}" if m is not None else "—"
             rows.append({"Vai trò": role, "Hệ số": to_int(sp.get("he_so")), "Tên": sp.get("ten", ""),
-                         "Công thức": sp.get("cong_thuc", ""), "M (g/mol)": mass, "SMILES": sp.get("smiles", "")})
+                         "Công thức": sp.get("cong_thuc", ""), "M (g/mol)": mass})
             if m is not None and m.GetNumHeavyAtoms() > 1:
                 mols.append(m)
                 legends.append(sp.get("cong_thuc") or "")
     if rows:
-        st.dataframe(rows, hide_index=True, width="stretch")
+        hl_table(rows)
     if mols:
         try:
             st.image(Draw.MolsToGridImage(mols, molsPerRow=3, subImgSize=(260, 190), legends=legends))
@@ -941,7 +943,7 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .rxhead{display:flex;align-items:center;gap:.7rem;margin-bottom:.7rem}
 .rxnum{flex:0 0 2.6rem;height:2.6rem;border-radius:50%;display:grid;place-items:center;font-size:1.25rem;font-weight:800;color:#fff;background:linear-gradient(135deg,#08aaaa,#0ca2bd);box-shadow:0 0.4rem 1rem rgba(14,161,169,.4)}
 .rxttl{font-weight:800;font-size:1.05rem;color:#163240}
-.rxttl em{font-style:normal;font-weight:600;font-size:.85rem;color:#0f9db3;background:#ddedf5;border-radius:2rem;padding:.12rem .6rem;margin-left:.4rem}
+.rxttl em{font-style:normal;font-weight:700;font-size:.85rem;color:#0a7f90!important;background:#ddedf5;border-radius:2rem;padding:.12rem .6rem;margin-left:.4rem}
 .rxeq{font-size:1.3rem;font-weight:700;line-height:1.9;color:#0d2532;background:linear-gradient(135deg,#e9f3f9,#eaf4f9);border:1px solid #d5e9f3;border-radius:1.1rem;padding:.8rem 1rem;overflow-x:auto;margin-bottom:.8rem}
 .rxeq .ar{color:#0f9db3;font-weight:900;margin:0 .35rem}
 .rxpills{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:.8rem}
@@ -963,6 +965,8 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .rxrole.ox{background:#ffe9e0;border:1px solid #ffc9b3}.rxrole.ox small{color:#b42318}
 .rxrole.rd{background:#e1eff6;border:1px solid #b4d8e9}.rxrole.rd small{color:#138f8f}
 .rxhalf{margin-top:.6rem;font-size:.95rem;line-height:1.75;color:#0d2532}.rxhalf u{text-decoration:none;font-weight:800;color:#b45309}
+[class*="st-key-rxcard"] [data-testid="stMarkdownContainer"] :is(p,li,strong),[class*="st-key-rxcard"] [data-testid="stCaptionContainer"] *,.rxq :is(p,li,h4,strong){color:#163240!important}
+[class*="st-key-rxcard"] [data-testid="stMarkdownContainer"] p{font-size:1.02rem;line-height:1.7}
 .rxsec{font-weight:800;font-size:1.25rem;color:#163240;margin:1.2rem 0 .7rem;padding-left:.7rem;border-left:.3rem solid #0f9db3}
 .rxq{background:#fff;border:1px solid #d5e9f3;border-radius:1.4rem;padding:1.1rem 1.2rem;margin-bottom:1.2rem;box-shadow:0 1rem 2.2rem rgba(14,161,169,.13)}
 .rxq h4{margin:0 0 .5rem;font-size:1.15rem;color:#163240;line-height:1.4}
@@ -2157,11 +2161,6 @@ def new_qstate(spec, aid=None, prior=None):
             "ok": p.get("ok", False), "res": None}
 
 
-def new_free(kind):
-    st.session_state.pq = new_qstate({"k": kind, "n": random.choice(BANK)[0]})
-    st.session_state["pr_pick"] = RANDOM_Q
-
-
 def _bump_hint(q):
     q["hints"] = min(3, q["hints"] + 1)
 
@@ -2235,7 +2234,7 @@ def render_question(q, allow_hints=True, next_cb=None, next_args=()):
         if not finished and q["res"] is None:
             sfx = f"{uid}_{q['tries']}"
             if is_draw:
-                how = st.radio("Nộp bài bằng", ["🖼️ Ảnh bài làm", "📷 Chụp ảnh", "⌨️ Nhập SMILES"], horizontal=True, key=f"pr_how_{uid}")
+                how = st.radio("Nộp bài bằng", ["🖼️ Ảnh bài làm", "📷 Chụp ảnh", "⌨️ Nhập công thức"], horizontal=True, key=f"pr_how_{uid}")
                 if how.startswith("🖼️"):
                     f = st.file_uploader("Ảnh bài làm", type=["jpg", "jpeg", "png", "webp"], key=f"pr_up_{sfx}")
                     img = f.getvalue() if f else None
@@ -2243,7 +2242,7 @@ def render_question(q, allow_hints=True, next_cb=None, next_args=()):
                     f = st.camera_input("Chụp bài làm", key=f"pr_cam_{sfx}")
                     img = f.getvalue() if f else None
                 else:
-                    ans = st.text_input("SMILES bài làm", key=f"pr_smi_{sfx}").strip()
+                    ans = st.text_input("Công thức bài làm", placeholder="Ví dụ: CH3CH2OH", key=f"pr_smi_{sfx}").strip()
             else:
                 ans = st.text_input("Tên chất (theo SGK)", key=f"pr_ans_{sfx}").strip()
             go = st.button("Nộp bài", type="primary", disabled=not (img or ans), key=f"pr_go_{sfx}")
@@ -2257,6 +2256,8 @@ def render_question(q, allow_hints=True, next_cb=None, next_args=()):
             graded = False
             try:
                 note, given = "", ans
+                if is_draw and not img:
+                    given = formula_to_smiles(ans)[0] or ans      # học sinh gõ công thức thu gọn; không đọc được thì chấm như cú pháp sai
                 if is_draw:
                     if img:
                         with st.spinner("Đang đọc bài làm…"):
@@ -2300,35 +2301,6 @@ def render_question(q, allow_hints=True, next_cb=None, next_args=()):
             st.button(tx("↻ Thử lại", "↻ Try again"), on_click=_retry, args=(q,), key=f"pr_retry_{uid}_{q['tries']}")
     if st.session_state.get("_sub_err"):
         st.caption("⚠️ " + tx("Chưa ghi được bài nộp lên bảng chung: ", "Could not save the submission: ") + st.session_state["_sub_err"])
-
-
-def practice_free_ui():
-    st.session_state.setdefault("pq", None)
-    kind_lab = st.radio("Dạng bài", list(PRACTICE_KINDS.values()), horizontal=True, key="pr_kind")
-    kind = "draw" if kind_lab.startswith("✍️") else "name"
-    q = st.session_state.pq
-    if q is None or q["aid"] is not None or q["spec"]["k"] != kind:
-        new_free(kind)
-    names = [b[0] for b in BANK]
-    pick = st.selectbox("Chọn đề cụ thể (hoặc để ngẫu nhiên)", [RANDOM_Q] + names, key="pr_pick")
-    if pick != RANDOM_Q and pick != st.session_state.pq["spec"]["n"]:
-        st.session_state.pq = new_qstate({"k": kind, "n": pick})
-    render_question(st.session_state.pq, allow_hints=True, next_cb=new_free, next_args=(kind,))
-    hist = st.session_state.get("ph", [])
-    if hist:
-        st.divider()
-        n_ok = sum(1 for h in hist if h["Kết quả"] == "dung")
-        a, b, c = st.columns(3)
-        a.metric("Đã làm", len(hist))
-        b.metric("Đúng", n_ok)
-        c.metric("Tỉ lệ đúng", f"{round(100 * n_ok / len(hist))}%")
-        st.dataframe(hist, hide_index=True, width="stretch")
-        buf = io.StringIO()
-        w = csv.DictWriter(buf, fieldnames=list(hist[0].keys()))
-        w.writeheader()
-        w.writerows(hist)
-        st.download_button("⬇️ Tải phiếu kết quả (CSV, nộp cho giáo viên)", buf.getvalue().encode("utf-8-sig"),
-                           file_name="phieu_ket_qua.csv", mime="text/csv", key="pr_dl")
 
 
 def _q_label(i, qd, st_):
@@ -2621,10 +2593,56 @@ def tidy_exam(blocks, student=False):
     return out
 
 
+_Q_START = re.compile(r"^\s*(?:Câu\s*\d+\s*[.:)]?|\d+\s*[.)]\s*(?=\S))", re.I)
+
+
+class _Plan(list):
+    """Danh sách [html, [ô...]] kèm `qs`: chỉ số các khối mở đầu một câu (để gom mỗi câu vào một thẻ)."""
+    qs = frozenset()
+
+
+def _infer_types(bl):
+    """Đề không có tiêu đề PHẦN I/II/III: đoán loại từng câu theo nội dung. Câu bắt đầu bằng "Câu N", "1." hoặc mục đánh số của Word (<ol>/<li>).
+    Có các ý a) b) c) -> đúng/sai; có đáp án A. B. C. D. -> trắc nghiệm; còn lại -> trả lời ngắn. Trả về {chỉ số khối: loại}."""
+    starts = []
+    for k, b in enumerate(bl):
+        t = _plain(b)
+        if not t or cr.part_head(t):
+            continue
+        if _Q_START.match(t) or (re.match(r"\s*<(?:ol|li)\b", b) and not re.match(r"[a-hA-H]\s*[\).]", t)):
+            starts.append(k)
+    isst = [bool(re.match(r"[a-d]\s*\)", _plain(b))) for b in bl]
+    prev_end = -1
+    for j, st_ in enumerate(isst):                          # đoạn ý a) b) c) mà phía trên chưa có câu dẫn đánh số: lấy đoạn chữ gần nhất làm câu dẫn
+        if not st_ or (j > 0 and isst[j - 1]):
+            continue
+        e = j
+        while e + 1 < len(isst) and isst[e + 1]:
+            e += 1
+        if e > j and not any(prev_end < k < j for k in starts):
+            for k in range(j - 1, prev_end, -1):
+                t_ = _plain(bl[k])
+                if t_ and not cr.part_head(t_) and not isst[k]:
+                    starts.append(k)
+                    break
+        prev_end = e
+    starts = sorted(set(starts))
+    out = {}
+    for n, k in enumerate(starts):
+        end = starts[n + 1] if n + 1 < len(starts) else len(bl)
+        seg = [html.unescape(re.sub(r"<[^>]+>", " ", x)).strip() for x in bl[k:end]]       # thẻ -> khoảng trắng, để ô bảng A. B. C. D. tách nhau
+        if sum(1 for x in seg[1:] if re.match(r"[a-d]\s*\)", x)) >= 2:
+            out[k] = "tf"
+            continue
+        letters = set(re.findall(r"(?:^|[\s>|])([A-D])\s*[.)]\s", " ".join(seg) + " "))
+        out[k] = "mc" if len(letters) >= 3 else "sa"
+    return out
+
+
 def exam_plan(blocks, sh):
     """Gắn ô trả lời vào đúng chỗ trong đề. Trả về [[html, [ô...]], ...]; câu của phiếu không gắn được xếp ở cuối (html = _LEFT). None nếu không gắn được câu nào."""
     names = cr.PART_NAMES
-    plan, section, cur, last, placed_items = [], None, None, None, set()
+    plan, section, cur, last, placed_items = _Plan(), None, None, None, set()
     placed = set()
     counter = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}
 
@@ -2642,7 +2660,11 @@ def exam_plan(blocks, sh):
         placed.add((part, i))
         cur, last, placed_items = None, None, set()
 
-    for b in _split_br(blocks):
+    bl = _split_br(blocks)
+    has_heads = any(cr.part_head(_plain(b)) for b in bl)
+    qtypes = _infer_types(bl)
+    qs = set()
+    for k_, b in enumerate(bl):
         t = _plain(b)
         mp = cr.part_head(t)
         if mp:
@@ -2655,6 +2677,12 @@ def exam_plan(blocks, sh):
             plan.append([b, []])
             continue
         mq = re.match(r"Câu\s+(\d+)\s*[.:)]?(?=\s|$)", t)
+        if k_ in qtypes:
+            mq = True
+            if not section or not has_heads:           # có tiêu đề PHẦN thì theo tiêu đề; không thì theo nội dung câu
+                section = qtypes[k_]
+        if mq:
+            qs.add(len(plan))
         if mq and section:
             flush()
             i = counter[section]                       # theo thứ tự trong phần (đề có thể đánh số nối tiếp 19, 20, …)
@@ -2685,6 +2713,7 @@ def exam_plan(blocks, sh):
                 miss.append((k, i))
     if miss:
         plan.append([_LEFT, miss])
+    plan.qs = frozenset(qs)
     return plan
 
 
@@ -3169,11 +3198,94 @@ _EXAM_CSS = """<style>
 _EXAM_CSS += _FMT_RULES + "</style>"
 
 
+_EXAM2_CSS = """<style>
+div[data-testid="stForm"]:has(.exam-mark){background:linear-gradient(180deg,#e6f1ff 0%,#f5f9ff 60%,#eaf3ff 100%)!important;border:1.5px solid #bcd6f6!important;
+  border-radius:26px!important;padding:0 1.1rem 1.2rem!important;overflow:hidden;box-shadow:0 .6rem 1.8rem rgba(20,86,200,.18)}
+div[data-testid="stForm"]:has(.exam-mark) .eh{margin:0 -1.1rem 1.1rem;padding:.9rem 1.3rem .8rem;background:linear-gradient(95deg,#0a47a8 0%,#145fcf 60%,#1d78e6 100%);
+  border-radius:0 0 26px 26px;color:#fff;box-shadow:0 .4rem 1rem rgba(10,71,168,.35)}
+.eh .eh-top{display:flex;align-items:center;gap:.8rem}.eh .eh-ic{font-size:1.9rem;line-height:1}
+.eh .eh-t{flex:1 1 auto;font-size:1.5rem;font-weight:800;color:#fff!important;line-height:1.2}
+.eh .eh-pill{flex:0 0 auto;border:1.5px solid rgba(255,255,255,.55);border-radius:99px;padding:.3rem 1.1rem;font-size:1.1rem;font-weight:700;color:#fff!important;background:rgba(255,255,255,.12);white-space:nowrap}
+.eh .eh-pill b{color:#ffd23f!important;font-size:1.25rem}
+.eh .eh-bar{margin-top:.7rem;height:12px;border-radius:99px;background:#e6f0ff;overflow:hidden}
+.eh .eh-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#1fc33a,#52e05a);transition:width .35s}
+div[data-testid="stForm"]:has(.exam-mark) .exam{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+  padding:.15rem 1.15rem!important;margin:.35rem 0!important;font-size:1.18rem;line-height:1.6;text-align:justify}
+div[data-testid="stForm"]:has(.exam-mark) .exam,div[data-testid="stForm"]:has(.exam-mark) .exam *{color:#0f2a5c!important;-webkit-text-fill-color:#0f2a5c!important}
+div[data-testid="stForm"]:has(.exam-mark) .exam td,div[data-testid="stForm"]:has(.exam-mark) .exam th{border-color:#9ebce6!important}
+div[data-testid="stForm"]:has(.exam-mark) .exam.stmt{background:transparent!important;border:0!important;box-shadow:none!important;padding:.1rem 1.15rem!important;margin:.15rem 0!important}
+div[data-testid="stForm"]:has(.exam-mark) .exam.opts table{border-collapse:separate!important;border-spacing:.5rem 0!important;border:0!important;width:100%}
+div[data-testid="stForm"]:has(.exam-mark) .exam.opts td,div[data-testid="stForm"]:has(.exam-mark) .exam.opts th{border:0!important;padding:.25rem .5rem!important}
+.exam .qb{display:inline-block;background:#1457c4;color:#fff!important;-webkit-text-fill-color:#fff!important;border-radius:14px;padding:.12rem .85rem;margin-right:.5rem;font-weight:800;font-size:1.08rem}
+div[data-testid="stForm"]:has(.exam-mark) .exam .qb{color:#fff!important;-webkit-text-fill-color:#fff!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label *,
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label *,
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextArea"] > label *{color:#0f2a5c!important;font-weight:700}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [role="radiogroup"]{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:.5rem;width:100%;align-items:flex-start!important;align-content:flex-start}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]){flex:1 1 3.6rem;min-width:0;height:auto!important;min-height:0!important;max-height:4.6rem;align-self:flex-start;display:flex;align-items:center;margin:0!important;padding:.6rem .8rem!important;
+  background:#fff!important;border:2px solid #4d94ea!important;border-radius:16px!important;justify-content:center;cursor:pointer;transition:.15s}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]):hover{background:#eef6ff!important;border-color:#1f6fe5!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]){background:#dcecff!important;border-color:#0f4fc0!important;box-shadow:0 0 0 3px rgba(20,86,200,.20)}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.3rem!important;font-weight:800!important;color:#12327a!important;margin:0!important;line-height:1.2!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div{height:auto!important;min-height:0!important;margin:0!important;padding:0!important;gap:.5rem}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div > div:first-child{border-color:#2d7be5!important;background-color:#fff!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#1457c4!important;border-color:#1457c4!important}
+div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"]{background:#fff;border:1.5px solid #c9ddf7;border-radius:22px;padding:1rem 1.15rem 1.15rem;margin:.8rem 0;box-shadow:0 .4rem 1.2rem rgba(40,100,200,.14);gap:.55rem}
+div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
+div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam.stmt{background:transparent!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
+div[data-testid="stForm"]:has(.exam-mark) input[type="text"],div[data-testid="stForm"]:has(.exam-mark) textarea{background:#fff!important;color:#0f2a5c!important;-webkit-text-fill-color:#0f2a5c!important;
+  border:2px solid #7fb0ee!important;border-radius:14px!important;font-size:1.15rem!important;font-weight:600}
+div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="input"],div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="textarea"]{background:#fff!important;border-radius:14px!important}
+div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"]{
+  background:linear-gradient(90deg,#1456c8,#2486f0)!important;color:#fff!important;border:0!important;border-radius:99px!important;padding:.85rem 2.8rem!important;
+  font-size:1.3rem!important;font-weight:800!important;box-shadow:0 .5rem 1.2rem rgba(20,86,200,.40)}
+div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"] p{color:#fff!important;font-size:1.3rem!important;font-weight:800!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"],div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"] *{color:#2c4a80!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] > p,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] strong{color:#0f2a5c!important}
+</style>"""
+
+
+def _exam_head(is_test, total):
+    """Thanh tiêu đề xanh + thanh tiến độ của khung làm bài; số liệu do script _EXAM_PROGRESS_JS cập nhật theo số ô đã làm."""
+    title = tx("Làm bài kiểm tra", "Take the test") if is_test else tx("Làm bài luyện tập", "Practice task")
+    return (f'<span class="exam-mark"></span><div class="eh"><div class="eh-top"><span class="eh-ic">🎓</span><span class="eh-t">{html.escape(title)}</span>'
+            f'<span class="eh-pill">{html.escape(tx("Đã làm", "Done"))} <b class="eh-done">0</b> / <b class="eh-tot">{int(total)}</b></span></div>'
+            f'<div class="eh-bar"><i></i></div></div>')
+
+
+_EXAM_PROGRESS_JS = """<script>
+(function(){var P=window.parent.document;
+function upd(){var f=[].slice.call(P.querySelectorAll('[data-testid="stForm"]')).filter(function(x){return x.querySelector('.exam-mark')})[0];if(!f)return;
+ var tot=0,done=0;
+ f.querySelectorAll('[data-testid="stRadio"]').forEach(function(r){tot++;if(r.querySelector('input:checked,[data-selected="true"]'))done++;});
+ f.querySelectorAll('[data-testid="stTextInput"] input').forEach(function(i){tot++;if((i.value||'').trim())done++;});
+ var a=f.querySelector('.eh-done'),b=f.querySelector('.eh-tot'),bar=f.querySelector('.eh-bar i');
+ if(a)a.textContent=done;if(b)b.textContent=tot;if(bar)bar.style.width=(tot?Math.round(100*done/tot):0)+'%';}
+setInterval(upd,500);upd();
+try{P.addEventListener('change',upd,true);P.addEventListener('click',function(){setTimeout(upd,120)},true);P.addEventListener('input',upd,true);}catch(e){}
+})();
+</script>"""
+
+
+def _decorate_exam(h):
+    """Gắn huy hiệu xanh cho "Câu N." ở đầu khối, và đánh dấu khối ý a) b) c) d) để tô nền xanh nhạt."""
+    cls = "exam"
+    m = re.search(r"(Câu\s*\d+\s*[.:])", h)
+    if m and not _plain(h[:m.start()]).strip():
+        h = h[:m.start()] + f'<span class="qb">{m.group(1)}</span>' + h[m.end():]
+    elif re.match(r"\s*(?:<[^>]+>)*\s*[a-d]\)", h):
+        cls += " stmt"
+    if "<table" in h and len(set(re.findall(r"<t[dh][^>]*>\s*(?:<[^>]+>)*\s*([A-D])\s*[.)]", h))) >= 3:
+        cls += " opts"               # bảng đáp án A. B. C. D.: bỏ đường kẻ khung
+    return cls, h
+
+
 def _show_html(h):
+    cls, h = _decorate_exam(h)
     if hasattr(st, "html"):
-        st.html(f'<div class="exam">{h}</div>')
+        st.html(f'<div class="{cls}">{h}</div>')
     else:
-        st.markdown(f'<div class="exam">{h}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="{cls}">{h}</div>', unsafe_allow_html=True)
 
 
 def _student_blocks(blocks):
@@ -3367,16 +3479,18 @@ def answer_sheet_ui(a, atts=(), side=None):
     def widget(w):
         k = w[0]
         if k == "mc":
-            mc[w[1]] = st.radio(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}")
+            mc[w[1]] = st.radio(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}",
+                                label_visibility="collapsed" if plan else "visible")
         elif k == "tf":
             v = st.radio(tx(f"Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"Q{w[1] + 1} {'abcdefgh'[w[2]]})") if side is not None else tx(f"✅ Câu {w[1] + 1} ý {'abcdefgh'[w[2]]})", f"✅ Q{w[1] + 1} {'abcdefgh'[w[2]]})"), [tx("Đúng", "True"), tx("Sai", "False")],
-                         index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}")
+                         index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}", label_visibility="collapsed" if plan else "visible")
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
         elif k == "tl":
             tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
                                     height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây, hoặc tải ảnh/tệp bài làm ở mục \"Nộp bài tự luận bằng ảnh / tệp\" bên dưới đề.", "Type your answer here, or upload a photo/file in the essay upload section below the test."))
         else:
-            sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60)
+            sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60,
+                                   placeholder=tx("Nhập đáp án của em", "Type your answer") if plan else None, label_visibility="collapsed" if plan else "visible")
 
     blocks = _exam_blocks(au, atts)
     plan = exam_plan(blocks, sh) if blocks else None
@@ -3432,16 +3546,35 @@ def answer_sheet_ui(a, atts=(), side=None):
     if side is not None:                                     # đề nằm khung trái, cuộn riêng
         with side:
             _exam_viewer(au, atts)
+    _total = len(sh["mc"]) + sum(len(x) for x in sh["tf"]) + len(sh["sa"])
     with st.form(f"sheet_{aid}_{n}"):
+        st.markdown(_EXAM2_CSS + _exam_head(is_test, _total), unsafe_allow_html=True)
         if plan:
             st.markdown(_EXAM_CSS, unsafe_allow_html=True)
-            for h, ws in plan:
-                if h == _LEFT:
-                    st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
+            groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
+            qs_ = getattr(plan, "qs", frozenset())
+            for pi_, (h, ws) in enumerate(plan):
+                t_ = "" if h == _LEFT else _plain(h)
+                if h != _LEFT and not cr.part_head(t_) and (pi_ in qs_ or _Q_START.match(t_) or re.match(r"\s*<(?:ol|li)\b", h)):
+                    groups.append([True, [(h, ws)]])
+                elif h == _LEFT or cr.part_head(t_) or re.match(r"^[-–—\s]*HẾT\b", t_, re.I):
+                    groups.append([False, [(h, ws)]])
+                elif groups and groups[-1][0]:
+                    groups[-1][1].append((h, ws))
                 else:
-                    _show_html(h)
-                for w in ws:
-                    widget(w)
+                    groups.append([False, [(h, ws)]])
+            for gi, (is_q, items_) in enumerate(groups):
+                with (st.container(key=f"qc_{aid}_{n}_{gi}") if is_q else st.container()):
+                    for h, ws in items_:
+                        if h == _LEFT:
+                            st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
+                        else:
+                            _show_html(h)
+                        for w in ws:
+                            widget(w)
+                    if is_q and not any(ws for _, ws in items_):
+                        st.caption(tx("⚠️ Câu này chưa có ô trả lời vì phiếu đáp án của bài chưa khai câu này. Em báo giáo viên bổ sung (giáo viên: vào Giao bài, mục phiếu đáp án, tăng số câu).",
+                                      "⚠️ This question has no answer box because the answer sheet doesn't include it yet. Ask your teacher to add it."))
         else:
             if blocks:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
@@ -3478,6 +3611,7 @@ def answer_sheet_ui(a, atts=(), side=None):
                                          type=sorted(cr.ALLOWED_EXT), accept_multiple_files=True, key=f"sef_{aid}_{n}")
         go = st.form_submit_button(tx("📨 Nộp bài", "📨 Submit"), type="primary")
         go_left = st.form_submit_button(tx("Rời khỏi bài thi", "Left the exam")) if is_test else False      # nút phụ, bị ẩn; chỉ _exam_guard bấm
+    components.html(_EXAM_PROGRESS_JS, height=0)
     if go or go_left:
         ans = {"mc": [mc.get(i) or "" for i in range(len(sh["mc"]))],
                "tf": [[tf.get((i, j)) for j in range(len(items))] for i, items in enumerate(sh["tf"])],
@@ -3948,17 +4082,71 @@ def _sheet_split_wanted(au, a, atts):
         return False
 
 
+def _default_ui_mode():
+    """Đoán thiết bị từ trình duyệt: điện thoại/máy tính bảng nhỏ -> 'phone', còn lại -> 'desktop'."""
+    try:
+        ua = st.context.headers.get("User-Agent", "") or ""
+    except Exception:
+        ua = ""
+    return "phone" if re.search(r"Mobi|Android|iPhone|iPod", ua) else "desktop"
+
+
+_PHONE_CSS = """<style>
+.block-container{padding:0.7rem 0.6rem 3rem 0.6rem !important;}
+div[role="radiogroup"] label{padding:.45rem .9rem !important;font-size:1.08rem !important;}
+div[data-testid="stForm"] button[kind="primaryFormSubmit"], div[data-testid="stFormSubmitButton"] button{width:100%;padding:.7rem 1rem;font-size:1.1rem;}
+.stTabs [data-baseweb="tab"]{font-size:1.05rem;padding:.7rem 1rem;}
+</style>"""
+
+
+def _ui_mode():
+    """Giao diện đang dùng: học sinh chọn ở thanh bên (Tự động / Máy tính / Điện thoại); 'Tự động' đoán theo trình duyệt."""
+    pref = st.session_state.get("_ui_pref", "auto")
+    return pref if pref in ("desktop", "phone") else _default_ui_mode()
+
+
+def _set_ui_pref(v):
+    st.session_state["_ui_pref"] = v
+
+
+_RATIOS = {"exam": ([3, 2], "Đề rộng hơn", "Exam wider"), "even": ([1, 1], "Cân bằng", "Balanced"), "sheet": ([2, 3], "Phiếu rộng hơn", "Sheet wider")}
+
+
 def _sheet_with_exam(a, atts, split):
     if not split:
         answer_sheet_ui(a, atts)
         return
-    c_exam, c_sheet = st.columns([3, 2])
+    au, aid = cur_auth(), a["id"]
+    mode = _ui_mode()
+    try:
+        started = bool(cr.asg_minutes(aid)) and cr.get_start(au, aid) is not None
+    except (OSError, cr.Denied):
+        started = False
+    with st.expander(tx("⚙️ Điều chỉnh giao diện", "⚙️ Adjust the layout"), expanded=False):
+        b1, b2 = st.columns(2)
+        b1.button(tx("💻 Giao diện máy tính", "💻 Computer layout"), key=f"ui_d_{aid}", disabled=started or mode == "desktop", use_container_width=True, on_click=_set_ui_pref, args=("desktop",))
+        b2.button(tx("📱 Giao diện điện thoại", "📱 Phone layout"), key=f"ui_p_{aid}", disabled=started or mode == "phone", use_container_width=True, on_click=_set_ui_pref, args=("phone",))
+        if "_ui_h" not in st.session_state:
+            st.session_state["_ui_h"] = 640 if mode == "phone" else 780
+        st.slider(tx("Chiều cao khung đề / phiếu (px)", "Panel height (px)"), 480, 1100, step=20, key="_ui_h", disabled=started)
+        if mode == "desktop":
+            st.radio(tx("Độ rộng hai khung", "Panel widths"), list(_RATIOS), format_func=lambda k: tx(_RATIOS[k][1], _RATIOS[k][2]), horizontal=True, key="_ui_ratio", disabled=started)
+        st.caption(tx("Chọn xong trước khi bấm Bắt đầu; đang làm bài thì khóa để không mất đáp án đã chọn. Cũng đổi được ở thanh bên: mục Giao diện.", "Set this before you start; it is locked during the test so no answers are lost. Also available in the sidebar."))
+    h = int(st.session_state.get("_ui_h", 780))
+    if mode == "phone":
+        t_exam, t_sheet = st.tabs([tx("📄 Đề bài", "📄 Exam"), tx("✍️ Phiếu trả lời", "✍️ Answer sheet")])
+        with t_exam:
+            left = st.container(height=h)
+        with t_sheet:
+            answer_sheet_ui(a, atts, side=left)
+        return
+    c_exam, c_sheet = st.columns(_RATIOS.get(st.session_state.get("_ui_ratio", "exam"), _RATIOS["exam"])[0])
     with c_exam:
         st.caption(tx("📄 ĐỀ BÀI (cuộn trong khung)", "📄 EXAM (scroll inside the frame)"))
-        left = st.container(height=780)
+        left = st.container(height=h)
     with c_sheet:
         st.caption(tx("✍️ PHIẾU TRẢ LỜI", "✍️ ANSWER SHEET"))
-        with st.container(height=780):
+        with st.container(height=h):
             answer_sheet_ui(a, atts, side=left)
 
 
@@ -4005,8 +4193,8 @@ def practice_assign_ui(cat=None):
             st.info(tx("Tài khoản giáo viên không làm bài. Giao bài và xem kết quả ở tab Lịch sử tra cứu.",
                        "Teacher accounts do not take assignments. Assign work and see results in the History tab."))
         else:
-            st.info(tx("Cần đăng nhập để làm bài giáo viên giao và lưu kết quả. Tự luyện thì không cần đăng nhập.",
-                       "Log in to do assignments and save your results. Self practice needs no login."))
+            st.info(tx("Cần đăng nhập để làm bài giáo viên giao và lưu kết quả.",
+                       "Log in to do assignments and save your results."))
             if st.button(tx("🔐 Đăng nhập / Tham gia lớp", "🔐 Log in / Join a class"), key="pa_login", type="primary"):
                 auth_dialog()
         return
@@ -4055,12 +4243,7 @@ def practice_assign_ui(cat=None):
 
 
 def practice_ui():
-    mode = st.radio(tx("Chế độ", "Mode"), ["free", "asg"], horizontal=True, key="pr_mode",
-                    format_func=lambda m: tx("Tự luyện", "Self practice") if m == "free" else tx("Bài giáo viên giao", "Teacher's assignments"))
-    if mode == "free":
-        practice_free_ui()
-    else:
-        practice_assign_ui(cr.PRACTICE)
+    practice_assign_ui(cr.PRACTICE)
 
 
 # ---------------- Đánh giá độ chính xác (giáo viên / nhóm nghiên cứu) ----------------
@@ -4136,7 +4319,7 @@ def bench_ui():
             st.dataframe([{"Nhóm": g, **{k: v for k, v in bench_summary([r for r in rows if r["nhom"] == g]).items()
                                          if k in ("n", "khop_cau_tao", "khop_cong_thuc", "hop_le")}} for g in grp],
                          hide_index=True, width="stretch")
-        st.dataframe(rows, hide_index=True, width="stretch")
+        hl_table(rows)
         buf = io.StringIO()
         w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
         w.writeheader()
@@ -5438,16 +5621,20 @@ _TCH_ERR = {
 }
 
 
-def submit_teacher_auth(code):
+def submit_teacher_auth(name, code):
     """Đăng nhập giáo viên bằng mã chung (TEACHER_CODE trong Secrets) hoặc mã cá nhân đã tự tạo."""
     ss = st.session_state
     if ss.get("lg_fail", 0) >= 5:
         return tx("Nhập sai quá nhiều lần. Hãy tải lại trang.", "Too many wrong attempts. Reload the page.")
+    name = cr.clean_name(name)
+    if not cr.valid_name(name):
+        return tx("Hãy nhập họ và tên giáo viên.", "Enter the teacher's full name.")
     ok = bool(_TEACHER_CODE) and cr.check_teacher_code(code, _TEACHER_CODE)
+    ss["_tch_name"] = name
     ss["_tch_who"] = ("*", hashlib.sha256(_TEACHER_CODE.encode()).hexdigest()[:8]) if ok else None
     if not ok:
         try:
-            nm_ = cr.login_teacher(code)
+            nm_ = cr.login_teacher(code, name)
             ok = nm_ is not None
             if ok:
                 ss["_tch_who"] = (nm_, cr.teacher_salt(nm_))
@@ -5455,8 +5642,9 @@ def submit_teacher_auth(code):
             return tx("Không kết nối được nơi lưu dữ liệu: ", "Cannot reach the data store: ") + hs.last_error
     if not ok:
         ss["lg_fail"] = ss.get("lg_fail", 0) + 1
-        return tx("Mã giáo viên chưa đúng. Chưa có mã? Chọn \"Chưa có mã, tạo mã\".", "Wrong teacher code. No code yet? Choose \"No code yet, create one\".")
-    finish_login(cr.make_auth(cr.TEACHER), tx("Đã đăng nhập giáo viên.", "Logged in as teacher."))
+        return tx("Tên hoặc mã giáo viên chưa đúng. Chưa có mã? Chọn \"Chưa có mã, tạo mã\".", "Wrong name or teacher code. No code yet? Choose \"No code yet, create one\".")
+    _w = ss.get("_tch_who") or ("", "")
+    finish_login(cr.make_auth(cr.TEACHER, cr.tid_of(*_w), ss.get("_tch_name") or ("" if _w[0] == "*" else _w[0])), tx("Đã đăng nhập giáo viên.", "Logged in as teacher."))
     return ""
 
 
@@ -5479,7 +5667,8 @@ def submit_teacher_register(name, code, code2, invite):
         ss["_tch_who"] = (nm_, cr.teacher_salt(nm_)) if nm_ else None
     except OSError:
         ss["_tch_who"] = None
-    finish_login(cr.make_auth(cr.TEACHER), tx(f"Đã tạo mã và đăng nhập giáo viên. Hãy ghi nhớ mã: {code.strip()}", f"Teacher code created and logged in. Remember your code: {code.strip()}"))
+    _w = ss.get("_tch_who") or ("", "")
+    finish_login(cr.make_auth(cr.TEACHER, cr.tid_of(*_w), _w[0]), tx(f"Đã tạo mã và đăng nhập giáo viên. Hãy ghi nhớ mã: {code.strip()}", f"Teacher code created and logged in. Remember your code: {code.strip()}"))
     return ""
 
 
@@ -5547,7 +5736,7 @@ def structure_ui():
 
     PL, PR = tool_panels(("Chọn phương thức nhập dữ liệu cấu trúc phân tử.", "Choose how to enter the molecular structure."))
     with PL:
-        mode = st.radio("Cách nhập", ["🖼️ Tải ảnh lên", "📷 Chụp ảnh", "⌨️ Nhập SMILES"], horizontal=True, key="st_mode", label_visibility="collapsed")
+        mode = st.radio("Cách nhập", ["🖼️ Tải ảnh lên", "📷 Chụp ảnh", "⌨️ Nhập công thức"], horizontal=True, key="st_mode", label_visibility="collapsed")
         img_bytes, smi_in = None, None
         if mode.startswith("📷"):
             f = st.camera_input("Chụp công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)", key="st_cam")
@@ -5556,19 +5745,29 @@ def structure_ui():
             f = st.file_uploader("Chọn ảnh công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)", type=["jpg", "jpeg", "png", "webp"], key="st_up")
             img_bytes = f.getvalue() if f else None
         else:
-            smi_in = st.text_input("Mã SMILES", placeholder="Ví dụ: CC(=O)O", key="st_smi").strip()
+            smi_in = st.text_input("Công thức", placeholder="Ví dụ: C2H5OH, CH3COOH, CH3CH(OH)CH3", key="st_smi").strip()
 
         if st.button(_one("Phân tích cấu trúc", "Analyse structure"), type="primary", disabled=not (img_bytes or smi_in), key="st_go", icon=":material/hub:"):
-            _run_structure(top, img_bytes=img_bytes, smi=smi_in)
-        if st.button(_one("Sử dụng dữ liệu mẫu", "Use sample data"), key="st_demo", icon=":material/layers:"):
-            _run_structure(top, smi="OC(=O)c1ccccc1")   # axit benzoic
+            if img_bytes:
+                _run_structure(top, img_bytes=img_bytes)
+            else:
+                _smi, _note = formula_to_smiles(smi_in)
+                if _smi is None:
+                    show_top_error(top, _note)
+                else:
+                    if _note:
+                        st.session_state["_st_note"] = _note
+                    _run_structure(top, smi=_smi)
     with PR:
         if not st.session_state.res:
             empty_state("structure", ("Chưa có dữ liệu để phân tích", "No data to analyse yet"),
-                        ("Vui lòng nhập hình ảnh công thức hoặc mã SMILES và nhấn \"Phân tích cấu trúc\" để xem kết quả.", "Add a formula image or SMILES code and press \"Analyse structure\" to see the result."),
-                        [("Tên hợp chất", "Compound name"), ("Công thức phân tử", "Molecular formula"), ("Khối lượng mol", "Molar mass"), ("Mã SMILES", "SMILES"), ("Nhóm chức", "Functional groups")])
+                        ("Vui lòng nhập hình ảnh công thức hoặc gõ công thức (ví dụ C2H5OH) và nhấn \"Phân tích cấu trúc\" để xem kết quả.", "Add a formula image or type a formula (e.g. C2H5OH) and press \"Analyse structure\" to see the result."),
+                        [("Tên hợp chất", "Compound name"), ("Công thức phân tử", "Molecular formula"), ("Khối lượng mol", "Molar mass"), ("Nhóm chức", "Functional groups")])
         else:
             r, from_img = st.session_state.res
+            _nt = st.session_state.pop("_st_note", "")
+            if _nt:
+                st.info(_nt)
             smiles_r = (r.get("smiles") or "").strip()
             _, err_r = parse_student(smiles_r) if smiles_r else (None, None)
             if err_r:
@@ -5580,18 +5779,21 @@ def structure_ui():
                         st.image(im)
                     if r.get("luu_y"):
                         st.caption("Ghi chú khi đọc ảnh: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
-                st.info("Vì công thức sai hóa trị nên chưa thể gọi tên hay tính khối lượng mol. Hãy sửa lại hình vẽ hoặc sửa SMILES ở ô bên dưới.")
+                st.info("Vì công thức sai hóa trị nên chưa thể gọi tên hay tính khối lượng mol. Hãy sửa lại hình vẽ hoặc nhập lại công thức ở ô bên dưới.")
             else:
                 structure_result(r, from_img)
             st.divider()
-            fix = st.text_input("Nhận dạng sai? Sửa SMILES rồi phân tích lại", value=r.get("smiles", ""), key="st_fix").strip()
-            if st.button("Phân tích lại từ SMILES đã sửa", key="st_fix_go") and fix:
-                if over_quota():
+            fix = st.text_input("Nhận dạng sai? Nhập lại công thức rồi phân tích lại", placeholder="Ví dụ: CH3CH2OH", key="st_fix").strip()
+            if st.button("Phân tích lại từ công thức đã nhập", key="st_fix_go") and fix:
+                _fsmi, _fnote = formula_to_smiles(fix)
+                if _fsmi is None:
+                    show_top_error(top, _fnote)
+                elif over_quota():
                     show_top_error(top, "Đã hết số lượt của phiên này.")
                 else:
                     with st.spinner("Đang phân tích…"):
                         try:
-                            st.session_state.res = (analyze_smiles(fix), False)
+                            st.session_state.res = (analyze_smiles(_fsmi), False)
                             st.session_state.n += 1
                             _log_result()
                             st.rerun()
@@ -6952,7 +7154,7 @@ PRACTICE_TAB = "Luyện tập"
 TEST_TAB = "Kiểm tra"
 HISTORY_TAB = "Lịch sử tra cứu"
 SECTIONS = [
-    ("Công thức cấu tạo", "Công thức cấu tạo viết tay", "Chụp ảnh công thức vẽ tay kiểu SGK → mã SMILES, tên gọi, khối lượng mol, tính chất.", structure_ui, "structure"),
+    ("Công thức cấu tạo", "Công thức cấu tạo viết tay", "Chụp ảnh công thức vẽ tay kiểu SGK hoặc gõ công thức (C2H5OH) → tên gọi, khối lượng mol, tính chất, mô hình 3D.", structure_ui, "structure"),
     ("Phương trình phản ứng", "Phương trình phản ứng", "Đọc phương trình, cho biết loại phản ứng và kiểm tra đã cân bằng chưa.", reaction_ui, "flask"),
     ("Đồng phân", "Đồng phân", "Hỏi bằng tiếng Việt hoặc gõ công thức, máy sinh và đếm đồng phân chính xác.", isomer_ui, "isomer"),
     ("Dụng cụ hóa học", "Dụng cụ hóa học", "Chụp ảnh dụng cụ để biết tên, công dụng, cách dùng, hoặc gõ tên thí nghiệm để xem phim mô phỏng.", equipment_ui, "equipment"),
@@ -6999,7 +7201,7 @@ def quick_lookup(text):
     if not t:
         return False
     if smiles_like(t):  # giống SMILES: phân tích cấu tạo ngay
-        st.session_state.st_mode = "⌨️ Nhập SMILES"
+        st.session_state.st_mode = "⌨️ Nhập công thức"
         st.session_state.st_smi = t
         st.session_state.pending_smi = t
         go(STRUCT)
@@ -7067,7 +7269,7 @@ def rerun_hist(h):
     """Đưa một lượt cũ trở lại ô nhập của tab tương ứng (Công thức và Hỏi đáp tự chạy, Đồng phân chỉ điền sẵn)."""
     k, p = h.get("k"), h.get("p") or {}
     if k == "Công thức" and p.get("smi"):
-        st.session_state.st_mode = "⌨️ Nhập SMILES"
+        st.session_state.st_mode = "⌨️ Nhập công thức"
         st.session_state.st_smi = p["smi"]
         st.session_state.pending_smi = p["smi"]
         go(STRUCT)
@@ -7313,7 +7515,38 @@ def _t_class_pick(key):
     return st.selectbox(tx("Lớp", "Class"), list(names), format_func=lambda c: f"{c} · {names[c]}", key=key)
 
 
+def _legacy_classes_ui():
+    """Lớp tạo từ bản cũ chưa có giáo viên phụ trách: quản trị giao cho giáo viên; khi chưa có mã chung thì giáo viên tự nhận."""
+    au = cur_auth()
+    try:
+        old = cr.unowned_classes(au, force=True)
+        if not old:
+            return
+        admin = cr.is_admin(au)
+        tl = cr.teacher_list(au) if admin else []
+    except OSError:
+        return
+    with st.expander(tx(f"🗂️ Lớp cũ chưa có giáo viên phụ trách ({len(old)})", f"🗂️ Older classes with no teacher yet ({len(old)})")):
+        st.caption(tx("Các lớp này tạo trước khi có phân quyền theo giáo viên. " + ("Chọn giáo viên phụ trách cho từng lớp." if admin else "Bấm Nhận lớp nếu lớp là của bạn."),
+                      "These classes predate per-teacher ownership. " + ("Choose the teacher in charge." if admin else "Press Claim if the class is yours.")))
+        for c, n in old:
+            a, b, d = st.columns([3, 3, 1.4], vertical_alignment="center")
+            a.markdown(f"**{html.escape(c)}** · {html.escape(n)}")
+            if admin:
+                opts = [("*", tx("Quản trị (mã chung)", "Admin (shared code)"))] + [(t, nm) for nm, t in tl]
+                pick = b.selectbox(tx("Giáo viên", "Teacher"), [o[0] for o in opts], format_func=lambda t, o=dict(opts): o[t], key=f"lg_t_{c}", label_visibility="collapsed")
+            else:
+                pick = None
+            if d.button(tx("Giao lớp" if admin else "Nhận lớp", "Assign" if admin else "Claim"), key=f"lg_b_{c}"):
+                try:
+                    cr.assign_class_owner(au, c, pick)
+                    st.rerun()
+                except (OSError, cr.Denied) as e:
+                    st.error(str(e))
+
+
 def teacher_classes_ui():
+    _legacy_classes_ui()
     st.markdown("#### " + tx("Tạo lớp", "Create a class"))
     a, b, c = st.columns([2, 3, 1.5], vertical_alignment="bottom")
     code = a.text_input(tx("Mã lớp (VD 10A1)", "Class code (e.g. 10A1)"), key="tc_code", max_chars=20)
@@ -7680,9 +7913,9 @@ def _tests_overview(cls, tests, cat):
             done += 1 if r else 0
         row[tx("Đã nộp", "Submitted")] = f"{done}/{len(cols)}"
         rows.append(row)
-    st.markdown("#### " + (tx("Bảng điểm kiểm tra của cả lớp", "Class test scores") if cat == cr.TEST else tx("Bảng điểm luyện tập của cả lớp", "Class practice scores")))
+    hl_head("📊 " + (tx("Bảng điểm kiểm tra của cả lớp", "Class test scores") if cat == cr.TEST else tx("Bảng điểm luyện tập của cả lớp", "Class practice scores")))
     st.caption(tx("Mỗi dòng là một học sinh, mỗi cột là một bài (điểm lần nộp gần nhất). – là chưa nộp.", "One row per student, one column per assignment (latest attempt). – means not submitted."))
-    st.dataframe(rows, hide_index=True, width="stretch")
+    hl_table(rows)
     if rows:
         buf = io.StringIO()
         w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
@@ -7739,7 +7972,7 @@ def teacher_results_ui(cat=cr.TEST):
         total_ok += ok
         rows.append(row)
     st.caption(tx("✓ đúng lần đầu · ✓(n) đúng sau n lần · ✗(n) sai n lần · – chưa làm", "✓ first try · ✓(n) correct after n tries · ✗(n) wrong n times · – not started"))
-    st.dataframe(rows, hide_index=True, width="stretch")
+    hl_table(rows)
     if rows:
         st.metric(tx("Tỉ lệ đúng trung bình", "Average correct"), f"{round(100 * total_ok / (len(rows) * max(1, len(qs))))}%")
         buf = io.StringIO()
@@ -7757,63 +7990,158 @@ def teacher_weak_ui():
     try:
         subs = cr.submissions(cur_auth(), code=cls)
         summ = [r for r in cr.history_summary(cur_auth()) if r["name"].endswith(f"[{cls}]")]
+        cname = dict(cr.classes(cur_auth())).get(cls, "")
     except OSError:
         st.error(hs.last_error)
         return
-    st.markdown("#### " + tx("Chỗ cả lớp hay sai (từ bài làm)", "Where the class struggles (from submissions)"))
+    w = cr.weak_spots(subs) if subs else None
+    ws = cr.weak_by_student(subs) if subs else []
+    n_wrong_st = sum(1 for r in ws if r["wrong"])
+    hl_banner("⚠️", tx(f"Chỗ cả lớp hay sai · lớp {cls}", f"Where the class struggles · class {cls}"),
+              tx(f"{cname}. Cho biết câu nào, chủ đề nào sai nhiều và những em nào đã sai.", f"{cname}. Shows which questions and topics are missed most, and which students missed them."),
+              [tx(f"Lớp {cls}", f"Class {cls}"), tx(f"{len(subs)} lượt nộp", f"{len(subs)} submissions"), tx(f"{n_wrong_st} em có lượt sai", f"{n_wrong_st} students with wrong answers")])
     if not subs:
         st.info(tx("Chưa có bài nộp nào của lớp này.", "No submissions from this class yet."))
     else:
-        w = cr.weak_spots(subs)
-        cols = {tx("Chủ đề", "Topic"): "topic", tx("Dạng bài", "Type"): "kind", tx("Từng câu", "Question"): "question"}
-        for label, k in cols.items():
-            st.markdown(f"**{label}**")
-            data = [{tx("Mục", "Item"): r["key"], tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
-                     tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"]} for r in w[k][:12]]
-            st.dataframe(data, hide_index=True, width="stretch")
+        cols = [(tx("Chủ đề", "Topic"), "topic"), (tx("Dạng bài", "Type"), "kind"), (tx("Từng câu", "Question"), "question")]
+        for label, k in cols:
+            hl_head(label, red=True)
+            data = [{tx("Mục", "Item"): r["key"], tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
+                     tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
+                     tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
+            hl_table(data, hide_index=True, width="stretch")
         top = w["topic"][:8]
         if top:
             st.bar_chart({tx("Tỉ lệ sai %", "Wrong %"): {r["key"]: r["pct"] for r in top}})
         st.caption(tx("Chủ đề có tỉ lệ sai cao là chỗ nên ôn lại cho cả lớp.", "Topics with a high wrong rate are worth reviewing with the whole class."))
-    st.markdown("#### " + tx("Cả lớp tra cứu nhiều ở đâu", "What the class looks up most"))
+
+        hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
+        hl_table([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
+                       tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
+                       tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws],
+                     hide_index=True, width="stretch")
+
+        hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
+        bad = sorted((x for x in subs if x["result"] != "dung"), key=lambda x: x["ts"], reverse=True)
+        hl_table([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0], tx("Lớp", "Class"): cr.split_student(x["student"])[1] or x["code"],
+                       tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): x["q"], tx("Chủ đề", "Topic"): x["topic"],
+                       tx("Dạng", "Type"): {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(x["kind"], x["kind"]),
+                       tx("Lần thử", "Attempt"): x["attempt"]} for x in bad[:300]],
+                     hide_index=True, width="stretch")
+        if len(bad) > 300:
+            st.caption(tx(f"Hiện 300 lượt sai gần nhất trong {len(bad)} lượt.", f"Showing the latest 300 of {len(bad)} wrong attempts."))
+    hl_head(tx("🔍 Cả lớp tra cứu nhiều ở đâu", "🔍 What the class looks up most"))
     by = {}
     for r in summ:
         for k, v in r["by_kind"].items():
             by[KIND_TAB.get(k, k)] = by.get(KIND_TAB.get(k, k), 0) + v
     if by:
-        st.dataframe([{"Tab": tx(t), tx("Lượt tra cứu", "Lookups"): v} for t, v in sorted(by.items(), key=lambda x: -x[1])], hide_index=True, width="stretch")
+        hl_table([{"Tab": tx(t), tx("Lớp", "Class"): cls, tx("Lượt tra cứu", "Lookups"): v} for t, v in sorted(by.items(), key=lambda x: -x[1])], hide_index=True, width="stretch")
         quiet = [r["name"] for r in summ if r["total"] == 0 or r["last"][:10] < (_now().strftime("%Y-%m-%d"))]
         st.caption(tx(f"{len(summ)} học sinh của lớp đã có lịch sử; {len(quiet)} em chưa hoạt động hôm nay.",
                       f"{len(summ)} students of this class have history; {len(quiet)} were not active today."))
+        if quiet:
+            with st.expander(tx(f"Các em chưa hoạt động hôm nay ({len(quiet)})", f"Students not active today ({len(quiet)})")):
+                st.write(", ".join(cr.split_student(n)[0] for n in sorted(quiet, key=str.lower)))
     else:
         st.info(tx("Chưa có lịch sử tra cứu của học sinh lớp này (học sinh cần đăng nhập lớp).", "No lookup history from this class yet (students must log in to the class)."))
+
+
+_TCHR_CSS = """<style>
+.st-key-tchr [data-testid="stTabs"] [data-baseweb="tab-list"]{gap:.4rem!important;background:#042d3b!important;border:1px solid rgba(5,209,208,.6)!important;border-radius:1rem!important;padding:.4rem!important;overflow-x:auto}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"]{border-radius:.75rem!important;padding:.7rem 1.2rem!important;height:auto!important;background:transparent}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"] p{font-size:1.25rem!important;font-weight:800!important;color:#cfeaf4!important;line-height:1.3}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"]:hover p{color:#fff!important}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"]{background:linear-gradient(90deg,#05b9bd,#2b9fe0)!important;box-shadow:0 .25rem .8rem rgba(5,160,190,.4)}
+.st-key-tchr [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] p{color:#fff!important}
+.st-key-tchr [data-testid="stTabs"] [data-baseweb="tab-highlight"],.st-key-tchr [data-testid="stTabs"] [data-baseweb="tab-border"]{display:none!important}
+.hl-banner{display:flex;align-items:center;gap:1rem;margin:.2rem 0 .9rem;padding:1rem 1.3rem;border-radius:1.1rem;color:#fff;
+ background:linear-gradient(100deg,#053a4a 0%,#075468 60%,#0a6c82 100%);border:1px solid rgba(5,209,208,.55);border-left:.4rem solid #05d1d0;box-shadow:0 .5rem 1.4rem rgba(3,37,54,.35)}
+.hl-banner .hl-ic{flex:0 0 auto;width:3rem;height:3rem;border-radius:.9rem;background:#05c3c6;display:grid;place-items:center;font-size:1.5rem}
+.hl-banner .hl-tx{flex:1 1 auto;min-width:0}.hl-banner b{display:block;font-size:1.45rem;font-weight:800;line-height:1.25;color:#fff!important;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.hl-banner span.hl-sub{display:block;font-size:.95rem;font-weight:500;margin-top:.15rem;color:#d9f3f8!important}
+.hl-banner .hl-chips{display:flex;flex-wrap:wrap;gap:.45rem;justify-content:flex-end}
+.hl-chip{background:#032b38;border:1px solid #05d1d0;border-radius:99px;padding:.25rem .85rem;font-size:.9rem;font-weight:700;color:#fff!important;white-space:nowrap}
+.hl-tw{max-height:460px;overflow:auto;border:1px solid rgba(5,209,208,.55);border-radius:.9rem;margin:.2rem 0 .8rem;background:#06222d}
+.hl-tw table{width:100%;border-collapse:collapse;font-size:1.05rem}
+.hl-tw th{position:sticky;top:0;z-index:1;background:#0a5568;color:#fff;font-weight:800;text-align:left;padding:.6rem .8rem;white-space:normal;vertical-align:bottom;min-width:6.5rem;border-bottom:2px solid #05d1d0}
+.hl-tw td{white-space:nowrap;padding:.55rem .8rem;color:#fff;font-weight:600;border-bottom:1px solid rgba(255,255,255,.12)}
+.hl-tw tr:nth-child(even) td{background:rgba(255,255,255,.06)}
+.hl-tw tr:hover td{background:rgba(5,209,208,.2)}
+.hl-tw td:first-child{min-width:17rem;font-size:1.1rem}
+.hl-tw td.w{white-space:normal;min-width:24rem}
+.hl-tw td.c,.hl-tw th.c{text-align:center}
+.hl-tw td.n,.hl-tw th.n{text-align:right;font-variant-numeric:tabular-nums}
+.hl-tw td.z{color:#7fa3b3;font-weight:500}
+.hl-tw.lt{background:#fff}.hl-tw.lt th{background:#0a7f95}.hl-tw.lt td{color:#0c2a3a;border-bottom-color:#e3eef3}.hl-tw.lt td.z{color:#8aa3b0}
+.hl-tw.lt tr:nth-child(even) td{background:#f1f8fb}
+.hl-h{display:flex;align-items:center;gap:.6rem;margin:1.1rem 0 .45rem;padding:.45rem .8rem;border-left:.3rem solid #05c3c6;border-radius:.2rem .7rem .7rem .2rem;
+ background:rgba(5,195,199,.14);font-weight:800;font-size:1.3rem;line-height:1.3;color:#0c2a3a}
+.hl-h.dk{color:#fff}
+.hl-h small{font-weight:600;opacity:.8;font-size:.85rem}
+.hl-red{border-left-color:#ff6b6b;background:rgba(255,107,107,.14)}
+@media(max-width:640px){.hl-banner{flex-wrap:wrap}.hl-banner .hl-chips{justify-content:flex-start}}
+</style>"""
+
+
+def hl_banner(icon, title, sub, chips=()):
+    """Thanh tiêu đề nổi bật cho khu vực của giáo viên."""
+    ch = "".join(f'<span class="hl-chip">{html.escape(str(c))}</span>' for c in chips)
+    st.markdown(f'<div class="hl-banner"><div class="hl-ic">{icon}</div><div class="hl-tx"><b>{html.escape(title)}</b>'
+                + (f'<span class="hl-sub">{html.escape(sub)}</span>' if sub else "") + '</div>' + (f'<div class="hl-chips">{ch}</div>' if ch else "") + '</div>',
+                unsafe_allow_html=True)
+
+
+def hl_head(text, sub="", red=False):
+    """Tiêu đề mục có vạch màu bên trái cho dễ thấy."""
+    st.markdown(f'<div class="hl-h{" hl-red" if red else ""}{" dk" if globals().get("_dark") else ""}">{html.escape(text)}' + (f' <small>{html.escape(sub)}</small>' if sub else "") + '</div>',
+                unsafe_allow_html=True)
+
+
+def hl_table(rows, height=460, **_kw):
+    """Bảng HTML chữ to, rõ (thay st.dataframe, vốn vẽ chữ nhỏ và mờ trong giao diện tối)."""
+    if not rows:
+        return
+    cols = list(rows[0].keys())
+    isnum = {c: all(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows) for c in cols}
+    short = {c: (not isnum[c]) and c != cols[0] and all(len(str(r.get(c, ""))) <= 9 for r in rows) for c in cols}
+    head = "".join(f'<th class="{"n" if isnum[c] else "c" if short[c] else ""}">{html.escape(str(c))}</th>' for c in cols)
+    body = ""
+    for r in rows[:1000]:
+        tds = ""
+        for c in cols:
+            v = r.get(c, "")
+            cl = ("n" if isnum[c] else "c" if short[c] else "") + (" z" if (isnum[c] and v == 0) or v == "–" else "") + (" w" if len(str(v)) > 40 else "")
+            tds += f'<td class="{cl.strip()}">{html.escape(str(v))}</td>'
+        body += f"<tr>{tds}</tr>"
+    st.markdown(f'<div class="hl-tw{"" if globals().get("_dark") else " lt"}" style="max-height:{int(height)}px"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>',
+                unsafe_allow_html=True)
 
 
 def teacher_ui():
     """Tab giáo viên: ai đã truy cập, khi nào, tra cứu gì ở tab nào. Dữ liệu đọc từ các tệp đã lưu nên vẫn còn sau khi tắt app."""
     if not cr.is_teacher(cur_auth()):
         return
-    t1, t2, t3, t4, t6, t5 = st.tabs([tx("Học sinh", "Students"), tx("Lớp & tài khoản", "Classes"), tx("Giao bài", "Assign"),
-                                      tx("📝 Kết quả kiểm tra", "📝 Test results"), tx("📘 Kết quả luyện tập", "📘 Practice results"), tx("Chỗ hay sai", "Weak spots")])
-    with t1:
-        teacher_students_ui()
-    with t2:
-        teacher_classes_ui()
-    with t3:
-        teacher_assign_ui()
-    with t4:
-        teacher_results_ui(cr.TEST)
-    with t6:
-        teacher_results_ui(cr.PRACTICE)
-    with t5:
-        teacher_weak_ui()
+    st.markdown(_TCHR_CSS, unsafe_allow_html=True)
+    with st.container(key="tchr"):
+        t1, t2, t3, t4, t6, t5 = st.tabs([tx("🕘 Lịch sử tra cứu", "🕘 Lookup history"), tx("Lớp & tài khoản", "Classes"), tx("Giao bài", "Assign"),
+                                          tx("📝 Kết quả kiểm tra", "📝 Test results"), tx("📘 Kết quả luyện tập", "📘 Practice results"),
+                                          tx("⚠️ Chỗ hay sai", "⚠️ Weak spots")])
+        with t1:
+            teacher_students_ui()
+        with t2:
+            teacher_classes_ui()
+        with t3:
+            teacher_assign_ui()
+        with t4:
+            teacher_results_ui(cr.TEST)
+        with t6:
+            teacher_results_ui(cr.PRACTICE)
+        with t5:
+            teacher_weak_ui()
 
 
 def teacher_students_ui():
-    st.caption(tx("Nơi lưu: ", "Storage: ") + (tx("Google Sheets (bền, không mất khi khởi động lại)", "Google Sheets (durable, survives restarts)")
-                                               if hs.backend_name() == "Google Sheets"
-                                               else tx("tệp trên máy chủ (MẤT khi app khởi động lại, hãy cấu hình Google Sheets hoặc tải CSV)",
-                                                       "server files (LOST on restart; set up Google Sheets or download CSV)")))
     if st.button(tx("🔄 Tải lại dữ liệu", "🔄 Refresh data"), key="th_refresh"):
         st.session_state["_th_force"] = True
     try:
@@ -7826,33 +8154,40 @@ def teacher_students_ui():
                    "No students saved yet. Students must log in for their history to be recorded."))
         return
     today = _now().strftime("%Y-%m-%d")
+    n_today = sum(1 for r in rows if r["last"].startswith(today))
+    hl_banner("🕘", tx("Lịch sử tra cứu của học sinh", "Students' lookup history"),
+              "",
+              [tx(f"{len(rows)} học sinh", f"{len(rows)} students"), tx(f"{sum(r['total'] for r in rows)} lượt tra cứu", f"{sum(r['total'] for r in rows)} lookups"),
+               tx(f"{n_today} em hôm nay", f"{n_today} today")])
     a, b, c = st.columns(3)
     a.metric(tx("Số học sinh", "Students"), len(rows))
     b.metric(tx("Tổng lượt tra cứu", "Total lookups"), sum(r["total"] for r in rows))
-    c.metric(tx("Truy cập hôm nay", "Active today"), sum(1 for r in rows if r["last"].startswith(today)))
+    c.metric(tx("Truy cập hôm nay", "Active today"), n_today)
 
     kinds = list(KIND_TAB)
-    st.markdown("#### " + tx("Danh sách học sinh", "Student list"))
-    table = [{tx("Học sinh", "Student"): r["name"], tx("Lần đầu", "First seen"): r["first"], tx("Gần nhất", "Last seen"): r["last"],
+    hl_head(tx("👥 Danh sách học sinh", "👥 Student list"))
+    table = [{tx("Học sinh", "Student"): cr.split_student(r["name"])[0], tx("Lớp", "Class"): cr.split_student(r["name"])[1],
+              tx("Lần đầu", "First seen"): r["first"], tx("Gần nhất", "Last seen"): r["last"],
               tx("Số lần truy cập", "Visits"): r["visits"], tx("Tổng lượt", "Lookups"): r["total"],
               **{tx(k): r["by_kind"].get(k, 0) for k in kinds}} for r in rows]
-    st.dataframe(table, hide_index=True, width="stretch")
+    hl_table(table, hide_index=True, width="stretch")
 
-    st.markdown("#### " + tx("Chi tiết một học sinh", "Student details"))
+    hl_head(tx("🔎 Từng lượt tra cứu của một học sinh", "🔎 One student's lookups"))
     by_slug = {r["slug"]: r for r in rows}
     sel = st.selectbox(tx("Chọn học sinh", "Choose a student"), list(by_slug), format_func=lambda k: f'{by_slug[k]["name"]} ({by_slug[k]["total"]})', key="th_pick")
     r = by_slug[sel]
     items = cr.read_history(cur_auth(), r["name"])
     f1, f2 = st.columns(2)
-    tabs_pick = f1.multiselect(tx("Lọc theo tab", "Filter by tab"), sorted({KIND_TAB.get(h.get("k"), h.get("k", "")) for h in items}),
-                               format_func=tx, key="th_tabs")
+    _all_tabs = list(dict.fromkeys(KIND_TAB.values())) + sorted({h.get("k", "") for h in items if h.get("k") and h.get("k") not in KIND_TAB} - set(KIND_TAB.values()))
+    tabs_pick = f1.multiselect(tx("Lọc theo tab", "Filter by tab"), _all_tabs, format_func=tx, key="th_tabs")
     day_pick = f2.selectbox(tx("Lọc theo ngày", "Filter by date"), [""] + sorted({h.get("d", "") for h in items}, reverse=True),
                             format_func=lambda d: d or tx("Tất cả", "All"), key="th_day")
     shown = [h for h in items if (not tabs_pick or KIND_TAB.get(h.get("k"), h.get("k", "")) in tabs_pick) and (not day_pick or h.get("d") == day_pick)]
     st.caption(tx(f'{r["name"]}: {r["visits"]} lần truy cập, lần gần nhất {r["last"]}. Hiện {len(shown)}/{len(items)} lượt tra cứu.',
                   f'{r["name"]}: {r["visits"]} visits, last seen {r["last"]}. Showing {len(shown)}/{len(items)} lookups.'))
-    st.dataframe([{tx("Ngày", "Date"): h.get("d", ""), tx("Giờ", "Time"): h.get("t", ""), "Tab": tx(KIND_TAB.get(h.get("k"), "")),
-                   tx("Loại", "Type"): tx(h.get("k", "")), tx("Nội dung tra cứu", "Lookup"): h.get("q", "")} for h in shown],
+    _nm, _cl = cr.split_student(r["name"])
+    hl_table([{tx("Học sinh", "Student"): _nm, tx("Lớp", "Class"): _cl, tx("Ngày", "Date"): h.get("d", ""), tx("Giờ", "Time"): h.get("t", ""),
+                   "Tab": tx(KIND_TAB.get(h.get("k"), "")), tx("Loại", "Type"): tx(h.get("k", "")), tx("Nội dung tra cứu", "Lookup"): h.get("q", "")} for h in shown],
                  hide_index=True, width="stretch")
     with st.expander(tx("Các lần truy cập (mỗi lần học sinh đăng nhập)", "Visits (each time the student logged in)")):
         st.write(", ".join(r["visit_log"][:60]) or "-")
@@ -8127,7 +8462,7 @@ def tips_dialog():
                 "- Viết công thức rõ nét, nền sáng, mỗi ảnh chỉ một chất.\n"
                 "- Chụp thẳng góc, đủ sáng, tránh bóng đổ và nếp gấp giấy.\n"
                 "- Công thức sai hóa trị sẽ được máy chỉ rõ nguyên tử sai, hãy sửa lại hình vẽ rồi chụp lại.\n"
-                "- Có thể sửa mã SMILES rồi phân tích lại ngay dưới kết quả.\n\n"
+                "- Nếu nhận dạng sai, nhập lại công thức rồi phân tích lại ngay dưới kết quả.\n\n"
                 "**Gọi tên và quy tắc hay dùng (theo SGK)**\n"
                 "- Danh pháp thay thế: chọn mạch chính dài nhất có nhóm chức, đánh số từ phía gần nhóm chức, "
                 "gọi tên nhánh theo thứ tự chữ cái.\n"
@@ -8313,7 +8648,7 @@ DARK_TABS = None   # điền sau khi biết các hằng số tab
 def _tools_meta():
     return {
         STRUCT: ("structure", ("Phân tích cấu trúc phân tử", "Molecular structure analysis"),
-                 ("Nhận dạng, phân tích và kiểm chứng cấu trúc hóa học từ hình ảnh hoặc mã SMILES.", "Recognise, analyse and verify chemical structures from images or SMILES codes."),
+                 ("Nhận dạng, phân tích và kiểm chứng cấu trúc hóa học từ hình ảnh hoặc công thức gõ vào.", "Recognise, analyse and verify chemical structures from images or typed formulas."),
                  [("Nhập dữ liệu", "Input"), ("Nhận dạng", "Recognise"), ("Kiểm chứng", "Verify"), ("Kết quả", "Result")], ("res",)),
         REACT: ("flask", ("Nhận dạng phương trình phản ứng", "Reaction equation recognition"),
                 ("Đọc phương trình từ ảnh hoặc chữ, phân loại phản ứng và kiểm tra cân bằng.", "Read equations from images or text, classify the reaction and check the balance."),
@@ -8328,7 +8663,7 @@ def _tools_meta():
                ("Tạo sơ đồ tư duy từ chủ đề hoặc từ hình vẽ tay, tải về để chỉnh sửa.", "Build a mind map from a topic or a hand-drawn photo, then download it to edit."),
                [("Chọn chủ đề", "Topic"), ("Phân nhánh", "Branches"), ("Vẽ sơ đồ", "Draw"), ("Kết quả", "Result")], ("mm",)),
         PRACTICE_TAB: ("practice", ("Luyện tập hóa học", "Chemistry practice"),
-                       ("Làm bài tập giáo viên giao hoặc tự luyện, nhận gợi ý từng bước.", "Do assigned exercises or practise on your own with step-by-step hints."), None, ()),
+                       ("Làm bài tập giáo viên giao, nhận gợi ý từng bước.", "Do the exercises your teacher assigns, with step-by-step hints."), None, ()),
         TEST_TAB: ("test", ("Kiểm tra", "Tests"), ("", ""), None, ()),
         HISTORY_TAB: ("search", ("Lịch sử tra cứu", "Lookup history"), ("", ""), None, ()),
     }
@@ -8409,6 +8744,110 @@ def render_props(r):
         st.info("Lưu ý: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
 
 
+@st.cache_data(show_spinner=False, max_entries=64)
+def mol_3d_block(smiles):
+    """Tọa độ 3D (có H) dạng MolBlock cho SMILES; None nếu quá lớn hoặc không dựng được."""
+    from rdkit.Chem import AllChem
+    m = Chem.MolFromSmiles(smiles or "")
+    if m is None or m.GetNumHeavyAtoms() > 150:
+        return None
+    mh = Chem.AddHs(m)
+    ok = AllChem.EmbedMolecule(mh, randomSeed=42)
+    if ok != 0:
+        ok = AllChem.EmbedMolecule(mh, randomSeed=42, useRandomCoords=True, maxAttempts=200)
+    if ok != 0:
+        return None
+    try:
+        AllChem.MMFFOptimizeMolecule(mh, maxIters=500)
+    except Exception:
+        try:
+            AllChem.UFFOptimizeMolecule(mh, maxIters=500)
+        except Exception:
+            pass
+    return Chem.MolToMolBlock(mh)
+
+
+_3D_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>
+html,body{margin:0;height:100%;background:transparent;font-family:system-ui,sans-serif}
+#w{position:relative;width:100%;height:__H__px;border:1.5px solid rgba(5,194,192,.55);border-radius:16px;overflow:hidden;background:#061f2b}
+#v{position:absolute;inset:0;touch-action:none;-webkit-user-select:none;user-select:none}#v canvas{touch-action:none}
+#v.pg,#v.pg canvas{touch-action:pan-y}
+#w:fullscreen{height:100vh!important;border-radius:0;border:0}#w:-webkit-full-screen{height:100vh!important;border-radius:0;border:0}
+#lk{display:none}@media(pointer:coarse){#lk{display:inline-block}#bar button{padding:9px 13px;font-size:14px}}
+#bar{position:absolute;left:8px;top:8px;z-index:5;display:flex;flex-wrap:wrap;gap:6px}
+#bar button{cursor:pointer;border:1px solid rgba(5,209,208,.7);background:rgba(6,40,56,.88);color:#e1eff6;border-radius:10px;padding:6px 11px;font-size:13px;font-weight:600}
+#bar button.on{background:linear-gradient(90deg,#05b9bd,#2b9fe0);color:#fff;border-color:#3cd0ff}
+#msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#d5e9f3;text-align:center;padding:20px;font-size:14px}
+#hint{position:absolute;right:10px;bottom:8px;color:#8fd2e0;font-size:12px;z-index:5;pointer-events:none}
+</style></head><body><div id="w"><div id="v"></div>
+<div id="bar"><button data-s="bs" class="on">__BS__</button><button data-s="st">__ST__</button><button data-s="sp">__SP__</button>
+<button id="spin">__SPIN__</button><button id="hy" class="on">__HY__</button><button id="lb">__LB__</button><button id="lk">__SCR__</button><button id="fs" data-x="__FSX__">__FS__</button></div>
+<div id="hint" data-d="__HINT__" data-t="__HINTT__">__HINT__</div><div id="msg">__ERR__</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.4.2/3Dmol-min.js"></script>
+<script>
+(function(){
+  var msg=document.getElementById('msg');
+  if(typeof $3Dmol==='undefined'){msg.style.display='flex';return;}
+  var v=$3Dmol.createViewer('v',{backgroundColor:'#061f2b'});
+  v.addModel(__MB__,'sdf');
+  var style='bs',showH=true,labels=false,spin=false;
+  function apply(){
+    v.removeAllLabels();
+    var sel=showH?{}:{not:{elem:'H'}};
+    v.setStyle({},{});
+    if(style==='bs')v.setStyle(sel,{stick:{radius:.14,colorscheme:'Jmol'},sphere:{scale:.26,colorscheme:'Jmol'}});
+    else if(style==='st')v.setStyle(sel,{stick:{radius:.2,colorscheme:'Jmol'}});
+    else v.setStyle(sel,{sphere:{scale:.85,colorscheme:'Jmol'}});
+    if(labels){v.addPropertyLabels('elem',sel,{fontSize:13,fontColor:'white',backgroundOpacity:.0,showBackground:false,alignment:'center'});}
+    v.render();
+  }
+  document.querySelectorAll('#bar button[data-s]').forEach(function(b){b.onclick=function(){
+    style=b.dataset.s;document.querySelectorAll('#bar button[data-s]').forEach(function(x){x.classList.toggle('on',x===b)});apply();};});
+  document.getElementById('spin').onclick=function(){spin=!spin;this.classList.toggle('on',spin);v.spin(spin?'y':false,1);};
+  document.getElementById('hy').onclick=function(){showH=!showH;this.classList.toggle('on',showH);apply();};
+  document.getElementById('lb').onclick=function(){labels=!labels;this.classList.toggle('on',labels);apply();};
+  var vv=document.getElementById('v'),lk=document.getElementById('lk');
+  lk.onclick=function(){var on=!lk.classList.contains('on');lk.classList.toggle('on',on);vv.classList.toggle('pg',on);};
+  var W=document.getElementById('w'),fs=document.getElementById('fs');
+  var reqFS=W.requestFullscreen||W.webkitRequestFullscreen,exitFS=document.exitFullscreen||document.webkitExitFullscreen;
+  function inFS(){return document.fullscreenElement||document.webkitFullscreenElement;}
+  if(!reqFS){fs.style.display='none';}
+  fs.onclick=function(){if(inFS()){exitFS.call(document);}else{try{var r=reqFS.call(W);if(r&&r.catch)r.catch(function(){fs.style.display='none';});}catch(e){fs.style.display='none';}}};
+  function onFS(){var on=!!inFS();fs.textContent=on?fs.dataset.x:fs.dataset.e;fs.classList.toggle('on',on);setTimeout(function(){v.resize();v.zoomTo();v.zoom(1.25);v.render();},120);}
+  document.addEventListener('fullscreenchange',onFS);document.addEventListener('webkitfullscreenchange',onFS);
+  fs.dataset.e=fs.textContent;
+  var hint=document.getElementById('hint');
+  if(window.matchMedia&&matchMedia('(pointer:coarse)').matches){hint.textContent=hint.dataset.t;}
+  apply();v.zoomTo();v.zoom(1.25);v.render();
+})();
+</script></body></html>"""
+
+
+@st.dialog("🧬 Mô hình 3D", width="large")
+def _dlg_3d(smiles):
+    render_3d(smiles, height=640, big=False)
+
+
+def render_3d(smiles, height=430, big=True):
+    """Khung xem mô hình 3D: kéo chuột để xoay, cuộn để phóng to/thu nhỏ (3Dmol.js)."""
+    mb = mol_3d_block(smiles)
+    if not mb:
+        st.caption(tx("Chưa dựng được mô hình 3D cho chất này.", "Could not build a 3D model for this compound."))
+        return
+    page = (_3D_PAGE.replace("__H__", str(height - 6)).replace("__MB__", json.dumps(mb))
+            .replace("__BS__", html.escape(tx("Cầu và que", "Ball & stick"))).replace("__ST__", html.escape(tx("Que", "Stick")))
+            .replace("__SP__", html.escape(tx("Cầu", "Spacefill"))).replace("__SPIN__", html.escape(tx("Tự xoay", "Auto spin")))
+            .replace("__HY__", html.escape(tx("Hiện H", "Show H"))).replace("__LB__", html.escape(tx("Nhãn", "Labels")))
+            .replace("__HINTT__", html.escape(tx("Vuốt để xoay · 2 ngón để phóng to", "Swipe to rotate · pinch to zoom")))
+            .replace("__SCR__", html.escape(tx("Cuộn trang", "Scroll page")))
+            .replace("__FSX__", html.escape(tx("✕ Thoát toàn màn hình", "✕ Exit fullscreen"))).replace("__FS__", html.escape(tx("⛶ Toàn màn hình", "⛶ Fullscreen")))
+            .replace("__HINT__", html.escape(tx("Kéo chuột để xoay · cuộn để phóng to", "Drag to rotate · scroll to zoom")))
+            .replace("__ERR__", html.escape(tx("Không tải được thư viện 3D (cần kết nối Internet).", "Could not load the 3D library (Internet needed)."))))
+    components.html(page, height=height)
+    if big and st.button(tx("🔍 Mở cửa sổ lớn để xem", "🔍 Open in a large window"), key="3d_big_" + hashlib.md5(smiles.encode()).hexdigest()[:8]):
+        _dlg_3d(smiles)
+
+
 def structure_result(r, from_img):
     """Thẻ kết quả + khung kiểm chứng của tab Công thức cấu tạo (số liệu tính bằng RDKit)."""
     smiles = (r.get("smiles") or "").strip()
@@ -8420,7 +8859,7 @@ def structure_result(r, from_img):
     common = r.get("ten_thuong_goi") if r.get("ten_thuong_goi") and r.get("ten_thuong_goi") != name else ""
     groups = " · ".join(r.get("nhom_chuc") or []) or "—"
     kind = r.get("loai_hop_chat") or ""
-    a, b = st.columns([1, 1.2], gap="medium")
+    a, b = st.columns([1, 1.5], gap="medium")
     with a:
         st.markdown('<div class="molbox">', unsafe_allow_html=True)
         st.image(mol_dark_png(mol))
@@ -8428,22 +8867,14 @@ def structure_result(r, from_img):
     with b:
         rows = [("structure", tx("Công thức phân tử", "Molecular formula"), num["formula"]),
                 ("scale", tx("Khối lượng mol", "Molar mass"), f'{num["mass"]:.2f} g/mol'),
-                ("code", tx("Mã SMILES", "SMILES"), html.escape(smiles)),
                 ("isomer", tx("Nhóm chức", "Functional groups"), html.escape(groups))]
         body = "".join(f'<div class="irow"><span>{icon_svg(ic, "currentColor", 20, 1.7)}</span><em>{html.escape(k)}</em><b>{v}</b></div>' for ic, k, v in rows)
         st.markdown(f'<div class="rescard"><div class="rt"><h3>{html.escape(name)}</h3>' + (f'<span class="kind">{html.escape(kind)}</span>' if kind else "")
                     + "</div>" + (f'<div class="chip">{html.escape(common)}</div>' if common else "") + body + "</div>", unsafe_allow_html=True)
-    ok_groups = bool(r.get("nhom_chuc"))
-    checks = [(True, tx("Kiểm tra hóa trị", "Valence check"), tx("Hóa trị các nguyên tử hợp lệ theo RDKit.", "All atom valences are valid (RDKit).")),
-              (True, tx("Tính hợp lệ cấu trúc", "Structure validity"), tx("Mã SMILES đọc được và đúng quy tắc hóa học.", "The SMILES parses and follows chemical rules.")),
-              (ok_groups, tx("Nhận dạng nhóm chức", "Functional groups"), (tx("Nhóm chức: ", "Groups: ") + groups + tx(" (do AI nhận dạng).", " (identified by AI).")) if ok_groups else tx("Chưa nhận dạng được nhóm chức.", "No functional group identified.")),
-              (True, tx("Số liệu tính trực tiếp", "Computed values"), tx("Công thức phân tử và khối lượng mol tính bằng RDKit, không qua AI.", "Formula and molar mass computed by RDKit, not by AI."))]
-    li = "".join(f'<div class="chk {"ok" if ok else "no"}"><i>{"✓" if ok else "–"}</i><b>{html.escape(t)}</b><span>{html.escape(d)}</span></div>' for ok, t, d in checks)
-    conf = ""
+    st.markdown(f'<div class="ph r"><b>🧬 {html.escape(tx("Mô hình 3D: dùng chuột xoay trong không gian", "3D model: rotate it with the mouse"))}</b></div>', unsafe_allow_html=True)
+    render_3d(smiles)
     if from_img and isinstance(r.get("do_tin_cay"), (int, float)):
-        conf = f'<div class="conf">{html.escape(tx("Độ tin cậy nhận dạng ảnh", "Image recognition confidence"))}: <b>{round(max(0.0, min(1.0, float(r["do_tin_cay"]))) * 100)}%</b></div>'
-    st.markdown(f'<div class="verify"><div class="vh">{icon_svg("shield", "#7fe3ff", 28, 1.7)}<b>{html.escape(tx("Kiểm chứng khoa học", "Scientific verification"))}</b>'
-                f'<span class="vbadge">✓ {html.escape(tx("Cấu trúc hợp lệ", "Valid structure"))}</span></div>{li}{conf}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="conf">{html.escape(tx("Độ tin cậy nhận dạng ảnh", "Image recognition confidence"))}: <b>{round(max(0.0, min(1.0, float(r["do_tin_cay"]))) * 100)}%</b></div>', unsafe_allow_html=True)
     with st.expander(tx("Xem đầy đủ tính chất", "Show all properties")):
         render_props(r)
 
@@ -8554,14 +8985,14 @@ DARK_CSS = """
 /* thẻ kết quả cấu trúc */
 .molbox{background:radial-gradient(circle at 50% 55%,rgba(5,179,177,.28),transparent 70%);border-radius:1.2rem;padding:.4rem}
 .rescard{border:1.5px solid rgba(5,194,192,.55);background:rgba(7,38,54,.6);border-radius:1.2rem;padding:1rem 1.2rem;box-shadow:0 0 1.2rem rgba(5,173,176,.22)}
-.rescard .rt{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
-.block-container .rescard h3{margin:0;color:#fff;font-size:1.5rem}
-.kind{font-size:.78rem;color:#c0deed;border:1px solid rgba(5,209,208,.5);border-radius:99px;padding:.15rem .7rem;white-space:nowrap}
+.rescard .rt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem .6rem}
+.block-container .rescard h3{margin:0;color:#fff;font-size:1.3rem;line-height:1.3;flex:1 1 100%;min-width:0;overflow-wrap:anywhere;word-break:normal}
+.kind{font-size:.78rem;color:#c0deed;border:1px solid rgba(5,209,208,.5);border-radius:99px;padding:.15rem .7rem;max-width:100%}
 .rescard .chip{display:inline-block;margin:.4rem 0 .5rem;background:rgba(5,195,199,.25);color:#e1eff6;border-radius:.6rem;padding:.1rem .7rem;font-weight:700;font-size:.9rem}
 .irow{display:flex;align-items:center;gap:.8rem;padding:.55rem 0;border-top:1px solid rgba(5,209,208,.22)}
 .irow span{color:#c0deed;display:grid;place-items:center;flex:0 0 auto}
-.irow em{font-style:normal;color:#aed4e7;font-size:.88rem;flex:0 0 7.5rem}
-.irow b{color:#fff;font-size:.95rem;word-break:break-all}
+.irow em{font-style:normal;color:#aed4e7;font-size:.88rem;flex:0 0 7rem;white-space:nowrap}
+.irow b{color:#fff;font-size:.95rem;flex:1 1 0;min-width:0;overflow-wrap:anywhere;word-break:normal}
 .verify{margin-top:1rem;border:1.5px solid rgba(6,232,203,.6);background:linear-gradient(180deg,rgba(7,51,72,.55),rgba(6,34,48,.6));border-radius:1.2rem;padding:.9rem 1.2rem;box-shadow:0 0 1.5rem rgba(6,225,199,.25)}
 .vh{display:flex;align-items:center;gap:.7rem;margin-bottom:.4rem}
 .vh b{color:#fff;font-size:1.3rem;font-weight:800}
@@ -8863,15 +9294,12 @@ def home_page():
     with right:
         with st.container(key="libpanel"):
             st.markdown(f'<div class="sec-h" style="margin-top:0">{icon_svg("layers", "currentColor", 26, 1.7)}{html.escape(tx("Thư viện kiến thức", "Knowledge library"))}</div>', unsafe_allow_html=True)
-            lib = [(("Bảng tuần hoàn các nguyên tố", "Periodic table"), "grid", periodic_dialog), (("Bảng tính tan các chất", "Solubility table"), "flask", solubility_dialog),
-                   (("Công thức hữu cơ thường gặp", "Common organic formulas"), "isomer", organic_dialog),
-                   (("Phương trình phản ứng quan trọng", "Key reaction equations"), "book", reactions_dialog), (("Mẹo & lưu ý Hóa học THPT", "High-school chemistry tips"), "bulb", tips_dialog)]
-            for j, (col, (lab, ic, dlg)) in enumerate(zip(st.columns(5, gap="small"), lib)):
+            lib = [(("Bảng tuần hoàn các nguyên tố", "Periodic table"), "grid", periodic_dialog), (("Bảng tính tan các chất", "Solubility table"), "flask", solubility_dialog)]
+            for j, (col, (lab, ic, dlg)) in enumerate(zip(st.columns(2, gap="small"), lib)):
                 with col, st.container(key=f"qk_lib{j}"):
                     st.markdown(f'<div class="libt">{icon_svg(ic, "currentColor", 34, 1.5)}<span>{html.escape(tx(*lab))}</span></div>', unsafe_allow_html=True)
                     if st.button("Mở", key=f"libb_{j}"):
                         dlg() if is_logged_in() else auth_dialog()
-            st.button(tx("Xem tất cả →", "View all →"), key="lib_all", on_click=lambda: periodic_dialog() if is_logged_in() else auth_dialog())
 
 
 def page_banner(icon, title, desc):
@@ -9018,27 +9446,6 @@ def conn_state():
     return "warn", tx("Lưu tạm trên máy chủ", "Temporary server storage")
 
 
-_BANK_TOPIC = {}
-
-
-def bank_by_topic():
-    """{chủ đề: [tên chất]} tính từ ngân hàng đề bằng RDKit (cùng cách đặt chủ đề với bài nộp)."""
-    if not _BANK_TOPIC:
-        for b in BANK:
-            m = Chem.MolFromSmiles(b[1])
-            if m is not None:
-                _BANK_TOPIC.setdefault(topic_of(m), []).append(b[0])
-    return _BANK_TOPIC
-
-
-def _start_practice(name):
-    st.session_state["pr_mode"] = "free"
-    st.session_state["pr_kind"] = PRACTICE_KINDS["draw"]
-    st.session_state["pq"] = new_qstate({"k": "draw", "n": name})
-    st.session_state["pr_pick"] = name
-    go(PRACTICE_TAB)
-
-
 def _auth_form():
     # Nội dung hộp thoại: chọn vai trò, đăng ký lần đầu / đăng nhập lại, hiện-ẩn PIN, kiểm tra dữ liệu.
     st.checkbox(tx("Ghi nhớ đăng nhập trên thiết bị này (không dùng máy chung)", "Remember me on this device (not on shared computers)"), key="remember", value=True)
@@ -9050,9 +9457,10 @@ def _auth_form():
         tmode = st.radio(tx("Bạn đã có mã giáo viên chưa?", "Do you have a teacher code?"), ["login", "register"], horizontal=True, key="au_tmode",
                          format_func=lambda m: tx("Đã có mã", "I have a code") if m == "login" else tx("Chưa có mã, tạo mã", "No code yet, create one"))
         if tmode == "login":
+            tlname = st.text_input(tx("Họ và tên giáo viên", "Teacher's full name"), key="au_tlname", max_chars=40, placeholder=tx("Nguyễn Thị Lan", "Your full name"))
             tcode = st.text_input(tx("Mã giáo viên", "Teacher code"), type=ptype, key="au_tcode")
             if st.button(tx("Đăng nhập giáo viên", "Teacher log in"), type="primary", key="au_go_t"):
-                err = submit_teacher_auth(tcode)
+                err = submit_teacher_auth(tlname, tcode)
                 if err:
                     st.error(err)
                 else:
@@ -9143,22 +9551,6 @@ def _profile_body():
                 st.success(tx("Chưa sai chủ đề nào. Tiếp tục luyện thêm để giữ phong độ!", "No missed topics yet. Keep practising!"))
             for w in prof["weak"][:4]:
                 st.progress(w["pct"] / 100, text=tx(f'{w["topic"]}: sai {w["wrong"]}/{w["n"]} lượt ({w["pct"]}%)', f'{w["topic"]}: {w["wrong"]}/{w["n"]} wrong ({w["pct"]}%)'))
-            solved = {k.split(":", 1)[1] for k in prof["solved_keys"] if ":" in k}
-            recs = []
-            for w in prof["weak"][:3]:
-                todo = [n for n in bank_by_topic().get(w["topic"], []) if n not in solved][:3]
-                if todo:
-                    recs.append((w["topic"], todo))
-            if recs:
-                st.markdown("#### " + tx("Gợi ý ôn tập", "Suggested review"))
-                st.caption(tx("Dựa trên các câu em đã làm sai; chỉ gợi ý những chất em chưa làm đúng.", "Based on the questions you got wrong; only compounds you have not solved yet."))
-                for i, (topic, todo) in enumerate(recs):
-                    for j, n in enumerate(todo[:2]):
-                        a, b = st.columns([4, 1.6], vertical_alignment="center")
-                        a.markdown(f"**{html.escape(topic)}** → {html.escape(n)}")
-                        if b.button(tx("Luyện ngay", "Practise"), key=f"pf_rec_{i}_{j}"):
-                            _start_practice(n)
-                            st.rerun()
     with st.expander(tx("🔑 Đổi PIN", "🔑 Change PIN")):
         o = st.text_input(tx("PIN hiện tại", "Current PIN"), type="password", key="pf_old", max_chars=12)
         n1 = st.text_input(tx("PIN mới (4-12 ký tự)", "New PIN (4-12 characters)"), type="password", key="pf_new", max_chars=12)
@@ -9227,6 +9619,15 @@ with st.sidebar:
     st.markdown(f'<div class="dna"><img src="{_img_uri("side_hex.png")}"></div>', unsafe_allow_html=True)
     _ACCT_SLOT = st.container(key="sbacct")   # điền ở cuối trang để số liệu phản ánh cả bài vừa nộp
     st.selectbox("🌐 " + {"vi": "Ngôn ngữ", "en": "Language"}.get(i18n.lang(), "Ngôn ngữ · Language"), i18n.LANGS, format_func=i18n.LANG_NAMES.get, key="lang", on_change=on_lang)
+    st.session_state.setdefault("_ui_pref", "auto")
+    _ui_opts = ["auto", "desktop", "phone"]
+    _ui_wk = "_ui_pref_w_" + i18n.lang()      # khóa theo ngôn ngữ: đổi ngôn ngữ thì ô chọn được dựng lại, không còn giữ chữ cũ
+    st.session_state[_ui_wk] = st.session_state["_ui_pref"] if st.session_state["_ui_pref"] in _ui_opts else "auto"
+    st.selectbox("🖥️ " + tx("Giao diện", "Layout"), _ui_opts, key=_ui_wk,
+                 on_change=lambda k=_ui_wk: st.session_state.__setitem__("_ui_pref", st.session_state[k]),
+                 format_func=lambda v: {"auto": tx("Tự động", "Auto"), "desktop": tx("💻 Máy tính", "💻 Computer"), "phone": tx("📱 Điện thoại", "📱 Phone")}[v])
+if _ui_mode() == "phone":                                   # giao diện điện thoại: chữ/nút to, lề gọn, áp dụng cho cả app
+    st.markdown(_PHONE_CSS, unsafe_allow_html=True)
 
 # Trên điện thoại: tự đóng thanh bên sau khi chọn một mục (mã chạy trong trang chính để không bị hủy khi làm mới)
 components.html("""<script>

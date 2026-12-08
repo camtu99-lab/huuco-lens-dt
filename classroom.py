@@ -21,7 +21,7 @@ import time
 
 import history_store as hs
 
-CLASSES_H = ["ma_lop", "ten_lop", "tao_luc"]
+CLASSES_H = ["ma_lop", "ten_lop", "tao_luc", "giao_vien"]   # giao_vien: mã định danh giáo viên tạo lớp ("*" = quản trị, rỗng = lớp cũ chưa có chủ)
 ACC_H = ["ma_lop", "hoc_sinh", "salt", "pin_hash", "tao_luc"]
 ASG_H = ["id", "ma_lop", "tieu_de", "tao_luc", "han_nop", "cau_hoi_json", "cho_goi_y", "dang_bai", "phan_loai", "phut"]
 SUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "cau", "dang", "chu_de", "bai_lam", "ket_qua", "so_lan", "goi_y"]
@@ -109,7 +109,8 @@ def uid(code, name):
 def make_auth(role, code="", name=""):
     """Phiên đăng nhập. 'key' là khóa lưu lịch sử/bài nộp (cùng định dạng cũ 'Tên [LỚP]')."""
     if role == TEACHER:
-        return {"role": TEACHER, "cls": "", "name": "", "uid": "teacher", "key": ""}
+        # code = mã định danh giáo viên (tid): "*" = mã chung/quản trị, "t<muối>" = giáo viên có mã riêng; name = tên giáo viên
+        return {"role": TEACHER, "cls": "", "name": name or "", "uid": "teacher", "key": "", "tid": code or ""}
     return {"role": STUDENT, "cls": norm_code(code), "name": name, "uid": uid(code, name), "key": identity(norm_code(code), name)}
 
 
@@ -124,6 +125,81 @@ def is_student(auth):
 def _need_teacher(auth):
     if not is_teacher(auth):
         raise Denied("Chỉ giáo viên được thực hiện thao tác này.")
+
+
+LEGACY_OPEN = False   # True khi chưa cấu hình mã chung: lớp cũ chưa có chủ ai cũng thấy và có thể nhận (tránh mất lớp)
+
+
+def tid_of(who, salt):
+    """Mã định danh giáo viên: '*' cho mã chung (quản trị), 't'+muối cho mã riêng."""
+    return "*" if who == "*" else (f"t{salt}" if salt else "")
+
+
+def is_admin(auth):
+    return is_teacher(auth) and auth.get("tid") == "*"
+
+
+def _owns(auth, owner):
+    if not is_teacher(auth):
+        return False
+    if auth.get("tid") == "*":
+        return True
+    if owner:
+        return owner == auth.get("tid")
+    return LEGACY_OPEN
+
+
+def _class_rows(force=False):
+    out = []
+    for r in hs.tbl_read("classes", CLASSES_H, force=force):
+        if r and r[0]:
+            out.append((r[0], r[1] if len(r) > 1 and r[1] else r[0], r[3] if len(r) > 3 else ""))
+    return out
+
+
+def owned_codes(auth, force=False):
+    """Tập mã lớp giáo viên này được quản lý; None = quản trị (thấy tất cả)."""
+    if is_admin(auth):
+        return None
+    return {c for c, _, o in _class_rows(force) if _owns(auth, o)}
+
+
+def _need_class(auth, code):
+    _need_teacher(auth)
+    c = norm_code(code)
+    if is_admin(auth):
+        return c
+    oc = owned_codes(auth)
+    if c not in oc:
+        raise Denied("Lớp này không thuộc tài khoản giáo viên của bạn.")
+    return c
+
+
+def _need_aid(auth, aid):
+    """Bài giao phải thuộc lớp của giáo viên này (bài không tồn tại thì để hàm gọi tự báo lỗi)."""
+    _need_teacher(auth)
+    if is_admin(auth):
+        return
+    a = _find_asg(aid)
+    if a:
+        _need_class(auth, a[1])
+
+
+def _class_of_name(name):
+    """'Tên [12A1]' -> '12A1'; không có lớp thì ''."""
+    n = (name or "").strip()
+    if n.endswith("]") and " [" in n:
+        return norm_code(n.rsplit(" [", 1)[1][:-1])
+    return ""
+
+
+def _need_who(auth, who):
+    """Giáo viên chỉ đụng tới lịch sử của học sinh thuộc lớp mình."""
+    _need_teacher(auth)
+    if is_admin(auth):
+        return
+    if _class_of_name(who) not in owned_codes(auth):
+        raise Denied("Học sinh này không thuộc lớp của bạn.")
 
 
 def _need_own(auth, key):
@@ -181,13 +257,15 @@ def register_teacher(name, code, code2, now, master=""):
     return "new"
 
 
-def login_teacher(code):
-    """Tên giáo viên nếu mã đúng, ngược lại None."""
+def login_teacher(code, name=None):
+    """Tên giáo viên nếu mã đúng (và tên khớp khi có nhập tên; so không phân biệt hoa thường và dấu), ngược lại None."""
     c = clean_tcode(code)
     if not c:
         return None
     for r in _teacher_rows():
         if hmac.compare_digest(hash_pin(c, r[1]), r[2]):
+            if name is not None and hs.slug(clean_name(name)) != hs.slug(r[0]):
+                return None
             return r[0]
     return None
 
@@ -198,8 +276,53 @@ def _classes(force=False):
 
 
 def classes(auth, force=False):
+    """Các lớp giáo viên này quản lý (quản trị thấy tất cả)."""
     _need_teacher(auth)
-    return _classes(force)
+    return [(c, n) for c, n, o in _class_rows(force) if _owns(auth, o)]
+
+
+def class_owners(auth, force=False):
+    """{mã lớp: tên giáo viên} cho quản trị; lớp cũ chưa có chủ -> ''."""
+    if not is_admin(auth):
+        raise Denied("Chỉ quản trị được xem.")
+    names = {tid_of(r[0], r[1][:8]): r[0] for r in _teacher_rows()}
+    return {c: ("Quản trị (mã chung)" if o == "*" else names.get(o, "") if o else "") for c, _, o in _class_rows(force)}
+
+
+def teacher_list(auth):
+    """[(tên, tid)] các giáo viên có mã riêng (để quản trị giao lớp cũ)."""
+    if not is_admin(auth):
+        raise Denied("Chỉ quản trị được xem.")
+    return [(r[0], tid_of(r[0], r[1][:8])) for r in _teacher_rows()]
+
+
+def unowned_classes(auth, force=False):
+    """Lớp cũ chưa có chủ mà người này được nhận: quản trị hoặc (khi chưa có mã chung) mọi giáo viên."""
+    _need_teacher(auth)
+    if not (is_admin(auth) or LEGACY_OPEN):
+        return []
+    return [(c, n) for c, n, o in _class_rows(force) if not o]
+
+
+def assign_class_owner(auth, code, tid=None):
+    """Giao lớp cũ (chưa có chủ) cho giáo viên: quản trị giao cho bất kỳ ai; giáo viên thường chỉ nhận cho mình khi chưa có mã chung."""
+    _need_teacher(auth)
+    c = norm_code(code)
+    if is_admin(auth):
+        target = tid or "*"
+    elif LEGACY_OPEN:
+        target = auth.get("tid") or ""
+    else:
+        raise Denied("Chỉ quản trị được giao lớp.")
+    rows = hs.tbl_read("classes", CLASSES_H, force=True)
+    hit = False
+    for r in rows:
+        if r and r[0] == c and (is_admin(auth) or not (r[3] if len(r) > 3 else "")):
+            r[:] = (r + [""] * 4)[:3] + [target]
+            hit = True
+    if hit:
+        hs.tbl_write("classes", CLASSES_H, rows)
+    return hit
 
 
 def class_exists(code, force=False):
@@ -213,14 +336,13 @@ def create_class(auth, code, name, now):
     c = norm_code(code)
     if not c or class_exists(c, force=True):
         return False
-    hs.tbl_append("classes", CLASSES_H, [c, (name or c).strip(), now])
+    hs.tbl_append("classes", CLASSES_H, [c, (name or c).strip(), now, auth.get("tid") or ""])
     return True
 
 
 def delete_class(auth, code):
     """Xóa lớp cùng tài khoản, bài giao và bài nộp của lớp."""
-    _need_teacher(auth)
-    c = norm_code(code)
+    c = _need_class(auth, code)
     _purge_files(lambda r: r[2] == c)
     for name, head, col in (("classes", CLASSES_H, 0), ("accounts", ACC_H, 0), ("assignments", ASG_H, 1), ("submissions", SUB_H, 1),
                             ("sheets", SHEET_H, 1), ("sheetsubs", SSUB_H, 1), ("starts", STARTS_H, 1)):
@@ -317,15 +439,13 @@ def change_pin(auth, old_pin, new_pin, new_pin2):
 
 
 def students(auth, code):
-    _need_teacher(auth)
-    c = norm_code(code)
+    c = _need_class(auth, code)
     return sorted({r[1] for r in hs.tbl_read("accounts", ACC_H) if len(r) > 1 and r[0] == c}, key=str.lower)
 
 
 def reset_pin(auth, code, name):
     """Xóa tài khoản để học sinh đăng ký lại với PIN mới (lịch sử và bài nộp vẫn giữ)."""
-    _need_teacher(auth)
-    c, sl = norm_code(code), hs.slug(name)
+    c, sl = _need_class(auth, code), hs.slug(name)
     rows = hs.tbl_read("accounts", ACC_H, force=True)
     keep = [r for r in rows if not (len(r) > 1 and r[0] == c and hs.slug(r[1]) == sl)]
     if len(keep) != len(rows):
@@ -368,7 +488,7 @@ def verify_token(key, token, now=None):
 
 # ---------------- Bài giao ----------------
 def create_assignment(auth, code, title, questions, due, hints, now, kind="", cat=PRACTICE, minutes=0):
-    _need_teacher(auth)
+    _need_class(auth, code)
     aid = secrets.token_hex(4)
     hs.tbl_append("assignments", ASG_H, [aid, norm_code(code), title.strip()[:100], now, due or "",
                                          json.dumps(questions, ensure_ascii=False), "1" if hints else "0", clean_name(kind)[:40] if kind else "", TEST if cat == TEST else PRACTICE, str(max(0, min(int(minutes or 0), 300)))])
@@ -377,7 +497,9 @@ def create_assignment(auth, code, title, questions, due, hints, now, kind="", ca
 
 def assignments(auth, code):
     """Bài giao của lớp, mới nhất trước. Giáo viên xem mọi lớp, học sinh chỉ xem lớp của mình."""
-    if not is_teacher(auth) and not (is_student(auth) and auth["cls"] == norm_code(code)):
+    if is_teacher(auth):
+        _need_class(auth, code)
+    elif not (is_student(auth) and auth["cls"] == norm_code(code)):
         raise Denied("Không có quyền xem bài giao của lớp này.")
     out = []
     for r in hs.tbl_read("assignments", ASG_H):
@@ -401,6 +523,7 @@ def guess_minutes(title):
 def set_assignment_minutes(auth, aid, minutes):
     """Giáo viên đặt/sửa thời gian làm bài (phút) của bài đã giao; 0 = không giới hạn."""
     _need_teacher(auth)
+    _need_aid(auth, aid)
     m = str(max(0, min(int(minutes or 0), 300)))
     rows = hs.tbl_read("assignments", ASG_H, force=True)
     hit = False
@@ -417,6 +540,7 @@ def set_assignment_minutes(auth, aid, minutes):
 
 def delete_assignment(auth, aid):
     _need_teacher(auth)
+    _need_aid(auth, aid)
     _purge_files(lambda r: r[1] == aid)
     for name, head, col in (("assignments", ASG_H, 0), ("submissions", SUB_H, 0), ("sheets", SHEET_H, 0), ("sheetsubs", SSUB_H, 0), ("starts", STARTS_H, 0), ("activities", ACT_H, 0), ("activity_done", ADONE_H, 0), ("activity_grades", GRADE_H, 0), ("lesson_cfg", CFG_H, 0), ("activity_attempts", ATTEMPT_H, 0), ("activity_subs", ASUB_H, 0), ("activity_reviews", REVIEW_H, 0), ("activity_questions", QUES_H, 0), ("activity_files", ALINK_H, 0), ("knowledge_mastery", MAST_H, 2)):
         rows = hs.tbl_read(name, head, force=True)
@@ -436,6 +560,7 @@ def _f(x, d):
 def set_activities(auth, aid, acts):
     """Giáo viên đặt danh sách hoạt động (thứ tự theo vị trí). Mỗi hoạt động: name, desc, auto, type, goal, mins, max, weight, pass_pct, tries, topic, level, req."""
     _need_teacher(auth)
+    _need_aid(auth, aid)
     if not _find_asg(aid):
         raise Denied("Không tìm thấy bài giao.")
     keep = [r for r in hs.tbl_read("activities", ACT_H, force=True) if (r + [""])[0] != aid]
@@ -470,6 +595,7 @@ def activities(auth, aid, force=False):
 
 def set_sequential(auth, aid, on):
     _need_teacher(auth)
+    _need_aid(auth, aid)
     rows = [r for r in hs.tbl_read("lesson_cfg", CFG_H, force=True) if (r + [""])[0] != aid] + [[aid, "1" if on else "0"]]
     hs.tbl_write("lesson_cfg", CFG_H, rows)
 
@@ -498,6 +624,7 @@ def mark_activity(auth, aid, n, done=True, now=""):
 def grade_activity(auth, aid, n, student, pct, note, now):
     """Giáo viên chấm (0-100%) bài nộp tệp của một học sinh; chấm lại thì ghi đè."""
     _need_teacher(auth)
+    _need_aid(auth, aid)
     asg = _find_asg(aid)
     if not asg:
         raise Denied("Không tìm thấy bài giao.")
@@ -685,7 +812,7 @@ def _can_see(auth, m):
 def add_file(auth, aid, kind, name, mime, data, now, student=None):
     """Giáo viên đính kèm đề (kind=att) hoặc học sinh nộp bài làm (kind=sub). Trả về id tệp."""
     if kind == ATT:
-        _need_teacher(auth)
+        _need_aid(auth, aid)
         asg = next((a for a in _all_asg() if a[0] == aid), None)
         code, who = (asg[1] if asg else ""), ""
         if not asg:
@@ -693,7 +820,7 @@ def add_file(auth, aid, kind, name, mime, data, now, student=None):
         if sum(1 for r in hs.tbl_read("files", FILE_H, force=True) if _pad(r)[1] == aid and _pad(r)[4] == ATT) >= MAX_ATT:
             raise Denied(f"Mỗi bài chỉ đính kèm tối đa {MAX_ATT} tệp.")
     elif kind == KEYF:
-        _need_teacher(auth)
+        _need_aid(auth, aid)
         asg = next((a for a in _all_asg() if a[0] == aid), None)
         if not asg:
             raise Denied("Không tìm thấy bài giao.")
@@ -820,7 +947,41 @@ def detect_structure(text):
                 nums.setdefault(cur, set()).add(int(m.group(1)))
     for k, v in nums.items():
         out[k] = len(v)
+    if not any(out.values()):                  # đề đánh số bằng danh sách Word ("1.", "2.") nên không có "Câu N.": đếm theo hình dạng câu
+        out.update(_count_by_shape(text))
     return out
+
+
+def _count_by_shape(text):
+    """Đếm câu đúng/sai (một dãy ý a) b) c)...) và câu trắc nghiệm (dãy đáp án A. B. C. D.) khi đề không có chữ "Câu N."."""
+    ls = [x.strip() for x in text.splitlines() if x.strip()]
+    st = [bool(re.match(r"[a-d]\s*\)", x)) for x in ls]
+    tf = mc = 0
+    i = 0
+    while i < len(ls):
+        if st[i] and ls[i][0] == "a" and (i == 0 or not st[i - 1]):
+            j = i
+            while j + 1 < len(ls) and st[j + 1]:
+                j += 1
+            tf += 1 if j > i else 0
+            i = j + 1
+        else:
+            i += 1
+    i = 0
+    while i < len(ls):
+        letters = re.findall(r"(?:^|\s)([A-D])\s*[.)]\s", ls[i] + " ")
+        if len(set(letters)) >= 3:                                  # cả bốn đáp án trên một dòng
+            mc += 1
+            i += 1
+        elif re.match(r"A\s*[.)]\s", ls[i]):                        # mỗi đáp án một dòng
+            j = i
+            while j + 1 < len(ls) and re.match(r"[B-D]\s*[.)]\s", ls[j + 1]):
+                j += 1
+            mc += 1 if j - i >= 2 else 0
+            i = j + 1
+        else:
+            i += 1
+    return {"mc": mc, "tf": tf}
 
 
 def _tf_bools(s):
@@ -918,6 +1079,7 @@ def _find_asg(aid):
 
 def set_sheet(auth, aid, cfg):
     _need_teacher(auth)
+    _need_aid(auth, aid)
     asg = _find_asg(aid)
     if not asg:
         raise Denied("Không tìm thấy bài giao.")
@@ -1099,6 +1261,7 @@ def attempts(auth, aid, student=None, force=False):
 def reset_attempts(auth, aid, student):
     """Giáo viên cho một học sinh làm lại: xóa các lần nộp phiếu của em (lịch sử lượt làm vẫn giữ để theo dõi)."""
     _need_teacher(auth)
+    _need_aid(auth, aid)
     rows = hs.tbl_read("sheetsubs", SSUB_H, force=True)
     keep = [r for r in rows if not ((r + [""] * 3)[0] == aid and hs.slug(r[2]) == hs.slug(student))]
     if len(keep) != len(rows):
@@ -1919,9 +2082,12 @@ def submissions(auth, aid=None, code=None, student=None, force=False):
         code, student = auth["cls"], auth["key"]
     elif not is_teacher(auth):
         raise Denied("Cần đăng nhập.")
+    mine = owned_codes(auth) if is_teacher(auth) else None
     out = []
     for r in hs.tbl_read("submissions", SUB_H, force=force):
         r = r + [""] * (11 - len(r))
+        if mine is not None and r[1] not in mine:
+            continue
         if (aid is None or r[0] == aid) and (code is None or r[1] == norm_code(code)) and (student is None or hs.slug(r[2]) == hs.slug(student)):
             try:
                 at, gy = int(r[9] or 1), int(r[10] or 0)
@@ -1935,6 +2101,7 @@ def submissions(auth, aid=None, code=None, student=None, force=False):
 # ---------------- Lịch sử tra cứu (có kiểm tra quyền) ----------------
 def read_history(auth, who):
     if is_teacher(auth):
+        _need_who(auth, who)
         return hs.load(who)
     _need_own(auth, who)
     return hs.load(who)
@@ -1962,6 +2129,7 @@ def save_result(auth, who, rid, text):
 
 def read_result(auth, who, rid):
     if is_teacher(auth):
+        _need_who(auth, who)
         return hs.res_get(who, rid)
     _need_own(auth, who)
     return hs.res_get(who, rid)
@@ -1979,17 +2147,22 @@ def touch_visit(auth, who, ts):
 
 def history_summary(auth, force=False):
     _need_teacher(auth)
-    return hs.summary(force=force)
+    rows = hs.summary(force=force)
+    mine = owned_codes(auth)
+    return rows if mine is None else [r for r in rows if _class_of_name(r["name"]) in mine]
 
 
 def recent_activity(auth, limit=12, force=False):
     """Ai đã truy cập / tra cứu gì gần đây (chỉ giáo viên)."""
     _need_teacher(auth)
-    return hs.recent(limit, force=force)
+    mine = owned_codes(auth)
+    if mine is None:
+        return hs.recent(limit, force=force)
+    return [e for e in hs.recent(max(limit * 20, 200), force=force) if _class_of_name(e["name"]) in mine][:limit]
 
 
 def delete_history(auth, who):
-    _need_teacher(auth)
+    _need_who(auth, who)
     hs.delete(who)
 
 
@@ -2009,8 +2182,18 @@ def progress(assignment, subs):
     return out
 
 
+def split_student(full):
+    """'Nguyễn An [12A1]' -> ('Nguyễn An', '12A1'). Không có [lớp] thì lớp = ''."""
+    full = (full or "").strip()
+    if full.endswith("]") and " [" in full:
+        n, c = full.rsplit(" [", 1)
+        return n.strip(), c[:-1].strip()
+    return full, ""
+
+
 def weak_spots(subs):
-    """Thống kê chỗ hay sai: theo chủ đề và theo câu. Mỗi mục: lượt nộp, lượt sai, số học sinh sai, tỉ lệ sai (%)."""
+    """Thống kê chỗ hay sai: theo chủ đề, dạng bài và câu. Mỗi mục: lượt nộp, lượt sai, số học sinh sai, tỉ lệ sai (%),
+    cùng tên và lớp các học sinh đã sai (names, classes)."""
     def agg(keyfn):
         d = {}
         for s in subs:
@@ -2022,11 +2205,38 @@ def weak_spots(subs):
             if s["result"] != "dung":
                 x["wrong"] += 1
                 x["wrong_students"].add(s["student"])
-        rows = [{"key": k, "n": v["n"], "wrong": v["wrong"], "students": len(v["wrong_students"]),
-                 "pct": round(100 * v["wrong"] / v["n"]) if v["n"] else 0} for k, v in d.items()]
+        rows = []
+        for k, v in d.items():
+            who = sorted((split_student(x) for x in v["wrong_students"]), key=lambda t: (t[1].lower(), t[0].lower()))
+            rows.append({"key": k, "n": v["n"], "wrong": v["wrong"], "students": len(v["wrong_students"]),
+                         "pct": round(100 * v["wrong"] / v["n"]) if v["n"] else 0,
+                         "names": [n for n, _ in who], "classes": sorted({c for _, c in who if c}),
+                         "who": [f"{n} ({c})" if c else n for n, c in who]})
         return sorted(rows, key=lambda r: (-r["pct"], -r["wrong"]))
     return {"topic": agg(lambda s: s["topic"]), "question": agg(lambda s: s["q"]),
             "kind": agg(lambda s: {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(s["kind"], s["kind"]))}
+
+
+def weak_by_student(subs):
+    """Mỗi học sinh một dòng: tên, lớp, lượt nộp, lượt sai, tỉ lệ sai %, các câu và chủ đề đã sai. Sai nhiều nhất lên đầu."""
+    d = {}
+    for s in subs:
+        x = d.setdefault(s["student"], {"n": 0, "wrong": 0, "qs": [], "topics": {}})
+        x["n"] += 1
+        if s["result"] != "dung":
+            x["wrong"] += 1
+            if s["q"] not in x["qs"]:
+                x["qs"].append(s["q"])
+            if s["topic"]:
+                x["topics"][s["topic"]] = x["topics"].get(s["topic"], 0) + 1
+    out = []
+    for full, v in d.items():
+        n, c = split_student(full)
+        top = sorted(v["topics"].items(), key=lambda t: (-t[1], t[0]))
+        out.append({"name": n, "cls": c or "", "n": v["n"], "wrong": v["wrong"],
+                    "pct": round(100 * v["wrong"] / v["n"]) if v["n"] else 0,
+                    "questions": v["qs"], "topics": [t for t, _ in top]})
+    return sorted(out, key=lambda r: (-r["pct"], -r["wrong"], r["name"].lower()))
 
 
 def profile(subs, max_tries=3):
@@ -2097,6 +2307,7 @@ def parse_ai_activities(raw):
 def set_questions(auth, aid, n, qs):
     """Giáo viên đặt câu hỏi cho hoạt động loại quiz. Mỗi câu: q, options (rỗng = trả lời ngắn), answer ('B' hoặc đáp án; ngắn thì nhiều cách viết cách nhau ;), level."""
     _need_teacher(auth)
+    _need_aid(auth, aid)
     if not _find_asg(aid):
         raise Denied("Không tìm thấy bài giao.")
     keep = [r for r in hs.tbl_read("activity_questions", QUES_H, force=True) if not ((r + [""])[0] == aid and (r + ["", ""])[1] == str(n))]
@@ -2178,6 +2389,7 @@ def refresh_mastery(auth, aid, now=""):
 
 def set_activity_files(auth, aid, n, ids):
     _need_teacher(auth)
+    _need_aid(auth, aid)
     keep = [r for r in hs.tbl_read("activity_files", ALINK_H, force=True) if not ((r + [""])[0] == aid and (r + ["", ""])[1] == str(n))]
     hs.tbl_write("activity_files", ALINK_H, keep + [[aid, n, i] for i in ids])
 
@@ -2280,16 +2492,23 @@ def make_teacher_token(key, who, salt, ts=None):
 
 def verify_teacher_token(key, token, shared_code="", now=None):
     """True nếu mã ký hợp lệ, chưa quá hạn và mã giáo viên tương ứng còn nguyên."""
+    return parse_teacher_token(key, token, shared_code, now) is not None
+
+
+def parse_teacher_token(key, token, shared_code="", now=None):
+    """(tên hoặc '*', tid) nếu mã ký hợp lệ; ngược lại None."""
     try:
         b, sig = str(token).split(".", 1)
         payload = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode()
         if not hmac.compare_digest(sig, hmac.new(str(key).encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]):
-            return False
+            return None
         tag, who, ts, salt, ver = payload.split("|")
         if tag != "TCH" or ver != "v1" or (now or time.time()) - int(ts) > TEACHER_TOKEN_DAYS * 86400:
-            return False
+            return None
         if who == "*":
-            return bool(shared_code) and salt == hashlib.sha256(str(shared_code).encode()).hexdigest()[:8]
-        return bool(salt) and salt == teacher_salt(who)
+            ok = bool(shared_code) and salt == hashlib.sha256(str(shared_code).encode()).hexdigest()[:8]
+        else:
+            ok = bool(salt) and salt == teacher_salt(who)
+        return (who, tid_of(who, salt)) if ok else None
     except Exception:
-        return False
+        return None
