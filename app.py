@@ -5,6 +5,7 @@ import hashlib
 from formula_input import formula_to_smiles
 import hmac
 import html
+import httpx
 import io
 import json
 import math
@@ -208,9 +209,12 @@ def _ask_ai_raw(contents, temperature=None, fast=False):
     fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
     if fb and fb != MODEL:
         models.append(fb)
+    if fast == "name":
+        models.reverse()   # tra tên, tính chất: dùng mô hình nhẹ trước cho nhanh
     last = None
     for m in models:
-        for i in range(3):
+        for i in range(1 if fast else 3):   # nhận dạng ảnh: lỗi hoặc quá lâu thì chuyển ngay sang mô hình kia
+            t0 = time.time()
             try:
                 resp = get_client().models.generate_content(
                     model=m,
@@ -218,19 +222,29 @@ def _ask_ai_raw(contents, temperature=None, fast=False):
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         **({} if temperature is None else {"temperature": temperature}),
-                        **({"thinking_config": types.ThinkingConfig(thinking_budget=0)} if fast and "2.5-flash" in m else {}),   # tra tên, tính chất: bỏ bước suy nghĩ cho nhanh
+                        **({"thinking_config": types.ThinkingConfig(thinking_budget=0 if fast == "name" else 1024)} if fast and "2.5-flash" in m else {}),
+                        **({"http_options": types.HttpOptions(timeout=25000)} if fast else {}),
                     ),
                 )
+                print(f"AI {m} {fast or ''}: {time.time() - t0:.1f}s", flush=True)   # xem ở Manage app
                 text = (resp.text or "").replace("```json", "").replace("```", "").strip()
                 return json.loads(text[text.index("{"): text.rindex("}") + 1])
-            except errors.ServerError as e:
+            except httpx.TimeoutException as e:
+                print(f"AI {m}: quá thời gian chờ", flush=True)
                 last = e
-                time.sleep(2 * (i + 1))
+                break
+            except errors.ServerError as e:
+                print(f"AI {m}: lỗi {e.code} sau {time.time() - t0:.1f}s", flush=True)
+                last = e
+                if not fast:
+                    time.sleep(2 * (i + 1))
             except errors.ClientError as e:
                 code = getattr(e, "code", None)
                 if code == 429:
                     last = e
-                    time.sleep(3 * (i + 1))
+                    print(f"AI {m}: hết lượt (429)", flush=True)
+                    if not fast:
+                        time.sleep(3 * (i + 1))
                 elif code == 404:
                     last = e
                     break  # mô hình này không còn dùng được, chuyển sang mô hình tiếp theo
@@ -373,7 +387,7 @@ def analyze_smiles(smiles: str):
         + f"\n\nChất có SMILES: {smiles}\nGiữ nguyên SMILES này trong khóa \"smiles\", đặt do_tin_cay=1 và cung cấp tên cùng tính chất.\n"
         + FMT
     )
-    return ask_ai([prompt], fast=True)
+    return ask_ai([prompt], fast="name")
 
 
 def chem_numbers(smiles: str):
@@ -2133,7 +2147,7 @@ def graph_to_smiles(g):
 
 
 def transcribe_student(img):
-    r = ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"), GRAPH_PROMPT], temperature=0, lang_note=False)
+    r = ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"), GRAPH_PROMPT], temperature=0, lang_note=False, fast="read")
     try:
         smi = graph_to_smiles(r)
     except Exception:
