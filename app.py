@@ -135,7 +135,7 @@ _flush_token_push()
 RULES = """Bạn là giáo viên Hóa hữu cơ Việt Nam kiêm chuyên gia nhận dạng công thức. Quy ước trong SGK Việt Nam: công thức khai triển/thu gọn (CH3-CH2-OH, CH3COOH), công thức khung (mỗi đầu mút/đỉnh là C, H gắn vào C không vẽ), vòng benzen vẽ lục giác với 3 liên kết đôi xen kẽ hoặc có vòng tròn bên trong, C6H5- hoặc Ph là phenyl, nhóm chức như -OH, -CHO, -COOH, -COO-, -CO-, -NH2, -NO2, -C≡N, -X. Đếm cẩn thận số C, vị trí nhánh và nhóm thế trên vòng (o-, m-, p-). Danh pháp dùng cách đọc tiếng Việt theo SGK (metan, etanol, propan-2-ol, axit etanoic, etanal, benzen, phenol, anilin, toluen, etyl axetat...), kèm tên thường gọi nếu có."""
 
 FMT = """Chỉ trả về MỘT đối tượng JSON, không markdown, không lời dẫn, các khóa:
-{"smiles":"SMILES chuẩn (không có H tường minh)","do_tin_cay":số 0-1,"ten_danh_phap":"tên thay thế/IUPAC đọc kiểu SGK Việt Nam","ten_thuong_goi":"tên thông thường hoặc rỗng","loai_hop_chat":"ví dụ: ancol no đơn chức","nhom_chuc":["..."],"trang_thai_nhiet_do":"thể ở điều kiện thường, nhận xét nhiệt độ sôi/tan","tinh_tan":"tính tan trong nước và trong dung môi thường gặp (etanol, ete...): nêu rõ tan nhiều, ít tan hay không tan; chỉ ghi độ tan bằng số khi chắc chắn, không chắc thì nói rõ, không bịa số","tinh_chat_vat_ly":["..."],"tinh_chat_hoa_hoc":["phản ứng đặc trưng kèm phương trình ngắn, điều kiện"],"dieu_che_ung_dung":["..."],"dong_phan":"nhận xét ngắn nếu có ý nghĩa","luu_y":["điều chưa chắc chắn trong ảnh, nét vẽ mơ hồ, cảnh báo an toàn"]}
+{"smiles":"SMILES chuẩn (không có H tường minh)","do_tin_cay":số 0-1,"ten_danh_phap":"tên thay thế/IUPAC đọc kiểu SGK Việt Nam","ten_iupac":"tên IUPAC tiếng Anh đầy đủ","ten_thuong_goi":"tên thông thường hoặc rỗng","loai_hop_chat":"ví dụ: ancol no đơn chức","nhom_chuc":["..."],"trang_thai_nhiet_do":"thể ở điều kiện thường, nhận xét nhiệt độ sôi/tan","tinh_tan":"tính tan trong nước và trong dung môi thường gặp (etanol, ete...): nêu rõ tan nhiều, ít tan hay không tan; chỉ ghi độ tan bằng số khi chắc chắn, không chắc thì nói rõ, không bịa số","tinh_chat_vat_ly":["..."],"tinh_chat_hoa_hoc":["phản ứng đặc trưng kèm phương trình ngắn, điều kiện"],"dieu_che_ung_dung":["..."],"dong_phan":"nhận xét ngắn nếu có ý nghĩa","luu_y":["điều chưa chắc chắn trong ảnh, nét vẽ mơ hồ, cảnh báo an toàn"]}
 Nếu ảnh không phải công thức hóa học hoặc không đọc được, đặt "smiles":"" và giải thích trong luu_y."""
 
 SUB = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
@@ -400,6 +400,36 @@ def bullets(title, items):
             st.markdown(f"- {t}")
 
 
+@st.cache_data(show_spinner=False, max_entries=500, ttl=86400)
+def _pubchem_iupac(smiles):
+    """Tên IUPAC (tiếng Anh) tra từ PubChem. Lỗi mạng sẽ ném ra ngoài nên không bị lưu đệm."""
+    import urllib.parse, urllib.request
+    req = urllib.request.Request("https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/property/IUPACName/JSON",
+                                 data=urllib.parse.urlencode({"smiles": smiles}).encode())
+    with urllib.request.urlopen(req, timeout=8) as res:
+        return json.load(res)["PropertyTable"]["Properties"][0].get("IUPACName", "")
+
+
+def iupac_reader(smiles, r):
+    """Hiện tên IUPAC và nút đọc to (giọng tiếng Anh của trình duyệt, không tốn hạn mức Gemini)."""
+    try:
+        name, source = _pubchem_iupac(smiles), "PubChem"
+    except Exception:
+        name = ""
+    if not name:
+        name, source = str(r.get("ten_iupac") or "").strip(), tx("AI đề xuất, cần kiểm tra lại", "AI suggestion, please verify")
+    if not name:
+        return
+    st.markdown(f'**{tx("Tên IUPAC", "IUPAC name")}:** `{name}`')
+    st.caption(tx("Nguồn: ", "Source: ") + source)
+    spoken = json.dumps(name.replace("-", " ")).replace("<", "\\u003c")
+    label = html.escape(tx("🔊 Đọc tên IUPAC", "🔊 Read IUPAC name"))
+    components.html(f"""<button id="b" style="font:600 15px sans-serif;padding:8px 16px;border-radius:10px;border:0;background:#0a8f9e;color:#fff;cursor:pointer">{label}</button>
+<script>document.getElementById("b").onclick=()=>{{const s=window.speechSynthesis;if(!s)return;s.cancel();
+const u=new SpeechSynthesisUtterance({spoken});u.lang="en-US";u.rate=0.75;
+const v=s.getVoices().find(x=>/^en[-_]/i.test(x.lang));if(v)u.voice=v;s.speak(u);}};</script>""", height=46)
+
+
 def render(r: dict, from_image: bool):
     smiles = (r.get("smiles") or "").strip()
     if not smiles:
@@ -419,6 +449,8 @@ def render(r: dict, from_image: bool):
             st.markdown(f"**Tên (danh pháp):** {r['ten_danh_phap']}")
         if r.get("ten_thuong_goi"):
             st.markdown(f"**Tên thường gọi:** {r['ten_thuong_goi']}")
+        if mol is not None:
+            iupac_reader(smiles, r)
         if r.get("loai_hop_chat"):
             st.markdown(f"**Loại hợp chất:** {r['loai_hop_chat']}")
         if num:
@@ -8875,6 +8907,7 @@ def structure_result(r, from_img):
         body = "".join(f'<div class="irow"><span>{icon_svg(ic, "currentColor", 20, 1.7)}</span><em>{html.escape(k)}</em><b>{v}</b></div>' for ic, k, v in rows)
         st.markdown(f'<div class="rescard"><div class="rt"><h3>{html.escape(name)}</h3>' + (f'<span class="kind">{html.escape(kind)}</span>' if kind else "")
                     + "</div>" + (f'<div class="chip">{html.escape(common)}</div>' if common else "") + body + "</div>", unsafe_allow_html=True)
+        iupac_reader(smiles, r)
     st.markdown(f'<div class="ph r"><b>🧬 {html.escape(tx("Mô hình 3D: dùng chuột xoay trong không gian", "3D model: rotate it with the mouse"))}</b></div>', unsafe_allow_html=True)
     render_3d(smiles)
     if from_img and isinstance(r.get("do_tin_cay"), (int, float)):
