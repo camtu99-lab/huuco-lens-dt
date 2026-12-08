@@ -7120,7 +7120,7 @@ def _sim_ui(top):
     st.divider()
     custom = st.session_state.get("sim_custom")
     page = sim_html(sc, custom)
-    if st.session_state.get("voice_note"):
+    if st.session_state.get("voice_note") not in (None, "", "AI tự nhiên"):   # thu giọng thành công thì không hiện dòng nào
         st.caption("🔈 Giọng đọc của phim này: " + st.session_state.voice_note)
     if hasattr(st, "iframe"):
         st.iframe(page, height=600)
