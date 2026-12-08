@@ -33,7 +33,14 @@ from i18n import tx
 
 RDLogger.DisableLog("rdApp.*")
 
-MODEL = st.secrets.get("GEMINI_MODEL", "gemini-2.5-flash")
+def _model(key, default):
+    """Tên mô hình trong Secrets; dòng 2.5 đã ngừng cho người dùng mới nên tự đổi sang mặc định."""
+    m = st.secrets.get(key, default)
+    return default if str(m).startswith("gemini-2.") else m
+
+
+MODEL = _model("GEMINI_MODEL", "gemini-3.5-flash-lite")
+FALLBACK = _model("GEMINI_FALLBACK_MODEL", "gemini-3.8-flash")
 MAX_PER_SESSION = int(st.secrets.get("MAX_PER_SESSION", 15))
 MAX_PER_DAY = int(st.secrets.get("MAX_PER_DAY", 0) or 0)   # 0 = không giới hạn; tính theo từng học sinh có tên
 BENCH_MAX = int(st.secrets.get("BENCH_MAX", 30))
@@ -205,14 +212,12 @@ def ask_ai(contents, temperature=None, lang_note=True, cache=True, fast=False):
 def _ask_ai_raw(contents, temperature=None, fast=False):
     """Gọi Gemini, tự thử lại khi máy chủ quá tải (503) hoặc hết lượt tạm thời (429), rồi chuyển sang mô hình dự phòng."""
     models = [MODEL]
-    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+    fb = FALLBACK
     if fb and fb != MODEL:
         models.append(fb)
-    if fast == "name":
-        models.reverse()   # tra tên, tính chất: dùng mô hình nhẹ trước cho nhanh
     last = None
     for m in models:
-        for i in range(1 if fast else 3):   # nhận dạng ảnh: lỗi hoặc quá lâu thì chuyển ngay sang mô hình kia
+        for i in range(2 if fast else 3):   # nhận dạng ảnh: thử lại ít lần, quá lâu thì chuyển mô hình
             t0 = time.time()
             try:
                 resp = get_client().models.generate_content(
@@ -221,8 +226,7 @@ def _ask_ai_raw(contents, temperature=None, fast=False):
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         **({} if temperature is None else {"temperature": temperature}),
-                        **({"thinking_config": types.ThinkingConfig(thinking_budget=0 if fast == "name" else 1024)} if fast and "2.5-flash" in m else {}),
-                        **({"http_options": types.HttpOptions(timeout=25000)} if fast else {}),
+                        **({"http_options": types.HttpOptions(timeout=40000)} if fast else {}),
                     ),
                 )
                 print(f"AI {m} {fast or ''}: {time.time() - t0:.1f}s", flush=True)   # xem ở Manage app
@@ -263,7 +267,7 @@ VOICE_PROMPT = ("Chép lại đúng lời nói trong đoạn ghi âm bằng ti�
 def voice_to_text(audio_bytes, mime="audio/wav"):
     """Chuyển giọng nói thành chữ bằng Gemini (thử lại khi quá tải, chuyển mô hình dự phòng)."""
     models = [MODEL]
-    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+    fb = FALLBACK
     if fb and fb != MODEL:
         models.append(fb)
     last = None
@@ -3863,7 +3867,7 @@ def activity_files_editor_ui(a, acts):
 
 
 def _gemini_json(prompt):
-    models = [MODEL] + ([st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")] if st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite") != MODEL else [])
+    models = [MODEL] + ([FALLBACK] if FALLBACK != MODEL else [])
     for m in models:
         for i in range(2):
             try:
@@ -5869,7 +5873,7 @@ SOCRATIC_NOTE = (" CHẾ ĐỘ GỢI Ý TỪNG BƯỚC: khi học sinh nhờ gi�
 def chat_ai(history):
     contents = [types.Content(role="user" if m["role"] == "user" else "model", parts=[types.Part.from_text(text=m["text"])]) for m in history]
     models = [MODEL]
-    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+    fb = FALLBACK
     if fb and fb != MODEL:
         models.append(fb)
     last = None
@@ -7667,7 +7671,7 @@ def ai_draft_activities(files):
     if st.session_state.get("_ai_drafts", 0) >= 5:
         raise ValueError("Đã dùng 5 lần gợi ý AI trong phiên này. Hãy chỉnh tay hoặc tải lại trang.")
     st.session_state["_ai_drafts"] = st.session_state.get("_ai_drafts", 0) + 1
-    models = [MODEL] + ([st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")] if st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite") != MODEL else [])
+    models = [MODEL] + ([FALLBACK] if FALLBACK != MODEL else [])
     last = None
     for m in models:
         for i in range(2):
