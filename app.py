@@ -907,7 +907,7 @@ def render_reaction(r: dict, header: bool = True):
             m = Chem.MolFromSmiles(sp.get("smiles") or "")
             mass = f"{Descriptors.MolWt(m):.2f}" if m is not None else "—"
             rows.append({"Vai trò": role, "Hệ số": to_int(sp.get("he_so")), "Tên": sp.get("ten", ""),
-                         "Công thức": sp.get("cong_thuc", ""), "M (g/mol)": mass, "SMILES": sp.get("smiles", "")})
+                         "Công thức": sp.get("cong_thuc", ""), "M (g/mol)": mass})
             if m is not None and m.GetNumHeavyAtoms() > 1:
                 mols.append(m)
                 legends.append(sp.get("cong_thuc") or "")
@@ -922,8 +922,6 @@ def render_reaction(r: dict, header: bool = True):
     if left and right:
         render_balance(r, left, right)
         render_redox(r)
-    if r.get("luu_y"):
-        st.info("Lưu ý: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
 
 
 def _as_list(v):
@@ -943,7 +941,7 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .rxhead{display:flex;align-items:center;gap:.7rem;margin-bottom:.7rem}
 .rxnum{flex:0 0 2.6rem;height:2.6rem;border-radius:50%;display:grid;place-items:center;font-size:1.25rem;font-weight:800;color:#fff;background:linear-gradient(135deg,#08aaaa,#0ca2bd);box-shadow:0 0.4rem 1rem rgba(14,161,169,.4)}
 .rxttl{font-weight:800;font-size:1.05rem;color:#163240}
-.rxttl em{font-style:normal;font-weight:600;font-size:.85rem;color:#0f9db3;background:#ddedf5;border-radius:2rem;padding:.12rem .6rem;margin-left:.4rem}
+.rxttl em{font-style:normal;font-weight:700;font-size:.85rem;color:#0a7f90!important;background:#ddedf5;border-radius:2rem;padding:.12rem .6rem;margin-left:.4rem}
 .rxeq{font-size:1.3rem;font-weight:700;line-height:1.9;color:#0d2532;background:linear-gradient(135deg,#e9f3f9,#eaf4f9);border:1px solid #d5e9f3;border-radius:1.1rem;padding:.8rem 1rem;overflow-x:auto;margin-bottom:.8rem}
 .rxeq .ar{color:#0f9db3;font-weight:900;margin:0 .35rem}
 .rxpills{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:.8rem}
@@ -965,6 +963,8 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .rxrole.ox{background:#ffe9e0;border:1px solid #ffc9b3}.rxrole.ox small{color:#b42318}
 .rxrole.rd{background:#e1eff6;border:1px solid #b4d8e9}.rxrole.rd small{color:#138f8f}
 .rxhalf{margin-top:.6rem;font-size:.95rem;line-height:1.75;color:#0d2532}.rxhalf u{text-decoration:none;font-weight:800;color:#b45309}
+.st-key-libpanel :is(p,li,strong,small),[class*="st-key-rxcard"] [data-testid="stMarkdownContainer"] :is(p,li,strong),[class*="st-key-rxcard"] [data-testid="stCaptionContainer"] *,.rxq :is(p,li,h4,strong){color:#163240!important}
+[class*="st-key-rxcard"] [data-testid="stMarkdownContainer"] p{font-size:1.02rem;line-height:1.7}
 .rxsec{font-weight:800;font-size:1.25rem;color:#163240;margin:1.2rem 0 .7rem;padding-left:.7rem;border-left:.3rem solid #0f9db3}
 .rxq{background:#fff;border:1px solid #d5e9f3;border-radius:1.4rem;padding:1.1rem 1.2rem;margin-bottom:1.2rem;box-shadow:0 1rem 2.2rem rgba(14,161,169,.13)}
 .rxq h4{margin:0 0 .5rem;font-size:1.15rem;color:#163240;line-height:1.4}
@@ -1080,8 +1080,6 @@ def render_reactions(res):
         with st.container(key=f"rxcard_{i}"):
             _rx_card_head(i, n, it)
             render_reaction(it, header=False)
-    if general:
-        st.info("Lưu ý: " + " • ".join(general))
 
 
 def reaction_ui():
@@ -3197,10 +3195,10 @@ _EXAM_CSS += _FMT_RULES + "</style>"
 
 
 _EXAM2_CSS = """<style>
-div[data-testid="stForm"]:has(.exam-mark){background:linear-gradient(180deg,#e6f1ff 0%,#f5f9ff 60%,#eaf3ff 100%)!important;border:1.5px solid #bcd6f6!important;
-  border-radius:26px!important;padding:0 1.1rem 1.2rem!important;overflow:hidden;box-shadow:0 .6rem 1.8rem rgba(20,86,200,.18)}
-div[data-testid="stForm"]:has(.exam-mark) .eh{margin:0 -1.1rem 1.1rem;padding:.9rem 1.3rem .8rem;background:linear-gradient(95deg,#0a47a8 0%,#145fcf 60%,#1d78e6 100%);
-  border-radius:0 0 26px 26px;color:#fff;box-shadow:0 .4rem 1rem rgba(10,71,168,.35)}
+div[data-testid="stForm"]:has(.exam-mark){background:linear-gradient(180deg,#e0f3f7 0%,#f3fafc 60%,#e6f5f8 100%)!important;border:1.5px solid #a9d9e6!important;
+  border-radius:26px!important;padding:0 1.1rem 1.2rem!important;overflow:hidden;box-shadow:0 .6rem 1.8rem rgba(10,127,149,.18)}
+div[data-testid="stForm"]:has(.exam-mark) .eh{margin:0 -1.1rem 1.1rem;padding:.9rem 1.3rem .8rem;background:linear-gradient(95deg,#053a4a 0%,#075468 60%,#0a7f95 100%);
+  border-radius:0 0 26px 26px;color:#fff;box-shadow:0 .4rem 1rem rgba(5,58,74,.35)}
 .eh .eh-top{display:flex;align-items:center;gap:.8rem}.eh .eh-ic{font-size:1.9rem;line-height:1}
 .eh .eh-t{flex:1 1 auto;font-size:1.5rem;font-weight:800;color:#fff!important;line-height:1.2}
 .eh .eh-pill{flex:0 0 auto;border:1.5px solid rgba(255,255,255,.55);border-radius:99px;padding:.3rem 1.1rem;font-size:1.1rem;font-weight:700;color:#fff!important;background:rgba(255,255,255,.12);white-space:nowrap}
@@ -3209,37 +3207,37 @@ div[data-testid="stForm"]:has(.exam-mark) .eh{margin:0 -1.1rem 1.1rem;padding:.9
 .eh .eh-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#1fc33a,#52e05a);transition:width .35s}
 div[data-testid="stForm"]:has(.exam-mark) .exam{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
   padding:.15rem 1.15rem!important;margin:.35rem 0!important;font-size:1.18rem;line-height:1.6;text-align:justify}
-div[data-testid="stForm"]:has(.exam-mark) .exam,div[data-testid="stForm"]:has(.exam-mark) .exam *{color:#0f2a5c!important;-webkit-text-fill-color:#0f2a5c!important}
-div[data-testid="stForm"]:has(.exam-mark) .exam td,div[data-testid="stForm"]:has(.exam-mark) .exam th{border-color:#9ebce6!important}
+div[data-testid="stForm"]:has(.exam-mark) .exam,div[data-testid="stForm"]:has(.exam-mark) .exam *{color:#0f2f3c!important;-webkit-text-fill-color:#0f2f3c!important}
+div[data-testid="stForm"]:has(.exam-mark) .exam td,div[data-testid="stForm"]:has(.exam-mark) .exam th{border-color:#8fc9d9!important}
 div[data-testid="stForm"]:has(.exam-mark) .exam.stmt{background:transparent!important;border:0!important;box-shadow:none!important;padding:.1rem 1.15rem!important;margin:.15rem 0!important}
 div[data-testid="stForm"]:has(.exam-mark) .exam.opts table{border-collapse:separate!important;border-spacing:.5rem 0!important;border:0!important;width:100%}
 div[data-testid="stForm"]:has(.exam-mark) .exam.opts td,div[data-testid="stForm"]:has(.exam-mark) .exam.opts th{border:0!important;padding:.25rem .5rem!important}
-.exam .qb{display:inline-block;background:#1457c4;color:#fff!important;-webkit-text-fill-color:#fff!important;border-radius:14px;padding:.12rem .85rem;margin-right:.5rem;font-weight:800;font-size:1.08rem}
+.exam .qb{display:inline-block;background:#0a7f95;color:#fff!important;-webkit-text-fill-color:#fff!important;border-radius:14px;padding:.12rem .85rem;margin-right:.5rem;font-weight:800;font-size:1.08rem}
 div[data-testid="stForm"]:has(.exam-mark) .exam .qb{color:#fff!important;-webkit-text-fill-color:#fff!important}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label *,
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label *,
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextArea"] > label *{color:#0f2a5c!important;font-weight:700}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextArea"] > label *{color:#0f2f3c!important;font-weight:700}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [role="radiogroup"]{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:.5rem;width:100%;align-items:flex-start!important;align-content:flex-start}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]){flex:1 1 3.6rem;min-width:0;height:auto!important;min-height:0!important;max-height:4.6rem;align-self:flex-start;display:flex;align-items:center;margin:0!important;padding:.6rem .8rem!important;
-  background:#fff!important;border:2px solid #4d94ea!important;border-radius:16px!important;justify-content:center;cursor:pointer;transition:.15s}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]):hover{background:#eef6ff!important;border-color:#1f6fe5!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]){background:#dcecff!important;border-color:#0f4fc0!important;box-shadow:0 0 0 3px rgba(20,86,200,.20)}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.3rem!important;font-weight:800!important;color:#12327a!important;margin:0!important;line-height:1.2!important}
+  background:#fff!important;border:2px solid #3aa9c9!important;border-radius:16px!important;justify-content:center;cursor:pointer;transition:.15s}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]):hover{background:#e8f7fb!important;border-color:#0a8fae!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]){background:#d6f0f6!important;border-color:#076b80!important;box-shadow:0 0 0 3px rgba(10,127,149,.22)}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.3rem!important;font-weight:800!important;color:#0f3f50!important;margin:0!important;line-height:1.2!important}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div{height:auto!important;min-height:0!important;margin:0!important;padding:0!important;gap:.5rem}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div > div:first-child{border-color:#2d7be5!important;background-color:#fff!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#1457c4!important;border-color:#1457c4!important}
-div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"]{background:#fff;border:1.5px solid #c9ddf7;border-radius:22px;padding:1rem 1.15rem 1.15rem;margin:.8rem 0;box-shadow:0 .4rem 1.2rem rgba(40,100,200,.14);gap:.55rem}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div > div:first-child{border-color:#3aa9c9!important;background-color:#fff!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#0a7f95!important;border-color:#0a7f95!important}
+div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"]{background:#fff;border:1.5px solid #b5dce8;border-radius:22px;padding:1rem 1.15rem 1.15rem;margin:.8rem 0;box-shadow:0 .4rem 1.2rem rgba(10,127,149,.16);gap:.55rem}
 div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
 div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam.stmt{background:transparent!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
-div[data-testid="stForm"]:has(.exam-mark) input[type="text"],div[data-testid="stForm"]:has(.exam-mark) textarea{background:#fff!important;color:#0f2a5c!important;-webkit-text-fill-color:#0f2a5c!important;
-  border:2px solid #7fb0ee!important;border-radius:14px!important;font-size:1.15rem!important;font-weight:600}
+div[data-testid="stForm"]:has(.exam-mark) input[type="text"],div[data-testid="stForm"]:has(.exam-mark) textarea{background:#fff!important;color:#0f2f3c!important;-webkit-text-fill-color:#0f2f3c!important;
+  border:2px solid #6fc3da!important;border-radius:14px!important;font-size:1.15rem!important;font-weight:600}
 div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="input"],div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="textarea"]{background:#fff!important;border-radius:14px!important}
 div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"]{
-  background:linear-gradient(90deg,#1456c8,#2486f0)!important;color:#fff!important;border:0!important;border-radius:99px!important;padding:.85rem 2.8rem!important;
-  font-size:1.3rem!important;font-weight:800!important;box-shadow:0 .5rem 1.2rem rgba(20,86,200,.40)}
+  background:linear-gradient(90deg,#0a7f95,#2b9fe0)!important;color:#fff!important;border:0!important;border-radius:99px!important;padding:.85rem 2.8rem!important;
+  font-size:1.3rem!important;font-weight:800!important;box-shadow:0 .5rem 1.2rem rgba(10,127,149,.40)}
 div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"] p{color:#fff!important;font-size:1.3rem!important;font-weight:800!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"],div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"] *{color:#2c4a80!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] > p,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] strong{color:#0f2a5c!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"],div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"] *{color:#2f5565!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] > p,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] strong{color:#0f2f3c!important}
 </style>"""
 
 
@@ -6792,15 +6790,25 @@ def sim_spoken(text):
 @st.cache_data(show_spinner=False, max_entries=80)
 def _tts_wav(text, model, voice):
     """Thu giọng đọc bằng Gemini TTS: trả về (tệp WAV dạng data URI, thời lượng giây).
-    Model 3.8 coi toàn bộ chữ gửi vào là lời cần đọc (câu dặn giọng sẽ bị đọc to) nên chỉ gửi lời đọc, và trả về WAV có sẵn tiêu đề.
-    Model 2.5 cần câu dặn giọng và trả về PCM thô."""
-    import wave
-    is38 = "3.8" in model
-    resp = get_client().models.generate_content(
-        model=model, contents=text if is38 else "Hãy đọc to bằng giọng nữ giáo viên Việt Nam, ấm áp, tự nhiên, tốc độ vừa phải, ngắt nghỉ đúng dấu câu: " + text,
-        config=types.GenerateContentConfig(response_modalities=["AUDIO"], speech_config=types.SpeechConfig(
-            voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice)))))
-    data = resp.candidates[0].content.parts[0].inline_data.data
+    Gọi thẳng Interactions API (REST) vì generateContent báo lỗi 400 "Unknown name speechConfig"; cách này không phụ thuộc phiên bản google-genai.
+    Model 3.8 coi toàn bộ chữ gửi vào là lời cần đọc (câu dặn giọng sẽ bị đọc to) nên chỉ gửi lời đọc; model cũ hơn cần câu dặn giọng."""
+    import wave, urllib.request, urllib.error
+    prompt = text if "3.8" in model else "Hãy đọc to bằng giọng nữ giáo viên Việt Nam, ấm áp, tự nhiên, tốc độ vừa phải, ngắt nghỉ đúng dấu câu: " + text
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/interactions",
+        data=json.dumps({"model": model, "input": prompt, "response_format": {"type": "audio"},
+                         "generation_config": {"speech_config": [{"voice": voice}]}, "store": False}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-goog-api-key": st.secrets["GEMINI_API_KEY"]})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.load(r)
+    except urllib.error.HTTPError as e:   # giữ nguyên mã và nội dung lỗi để phần xử lý hạn mức (429) đọc được
+        raise RuntimeError(f"{e.code} {e.read().decode('utf-8', 'replace')}") from None
+    chunks = [base64.b64decode(c["data"]) for step in res.get("steps", []) if step.get("type") == "model_output"
+              for c in step.get("content", []) if c.get("type") == "audio" and c.get("data")]
+    if not chunks:
+        raise RuntimeError("Gemini không trả về âm thanh: " + json.dumps(res, ensure_ascii=False)[:200])
+    data = chunks[-1] if chunks[-1][:4] == b"RIFF" else b"".join(chunks)
     if data[:4] == b"RIFF":
         try:
             with wave.open(io.BytesIO(data), "rb") as w:
