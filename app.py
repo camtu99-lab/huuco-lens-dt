@@ -38,7 +38,7 @@ MAX_PER_SESSION = int(st.secrets.get("MAX_PER_SESSION", 15))
 MAX_PER_DAY = int(st.secrets.get("MAX_PER_DAY", 0) or 0)   # 0 = không giới hạn; tính theo từng học sinh có tên
 BENCH_MAX = int(st.secrets.get("BENCH_MAX", 30))
 
-APP_NAME = st.secrets.get("APP_NAME", "MolSnap")
+APP_NAME = st.secrets.get("APP_NAME", "ChemOrg")
 APP_ICON = st.secrets.get("APP_ICON", "🧪")
 
 st.set_page_config(page_title=APP_NAME, page_icon=APP_ICON, layout="wide", initial_sidebar_state="auto")
@@ -4923,7 +4923,7 @@ def mindmap_ui():
 
 # ---------------- Giao diện ----------------
 # ====================================================================
-#  GIAO DIỆN MolSnap (thay thế lớp giao diện cũ, giữ nguyên toàn bộ logic phía trên)
+#  GIAO DIỆN ChemOrg (thay thế lớp giao diện cũ, giữ nguyên toàn bộ logic phía trên)
 # ====================================================================
 def _uri(svg):
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode()
@@ -6279,7 +6279,7 @@ function drawHud(t) {
   const si = curStep(t), s = steps[si], n = steps.length - 1;
   g.fillStyle = "rgba(7,24,33,.7)"; g.fillRect(0, 0, W, 44);
   g.fillStyle = "#fff"; g.textAlign = "left"; g.font = `bold 21px ${FONT}`; g.fillText(sub(D.ten || "Mô phỏng thí nghiệm"), 18, 29);
-  g.fillStyle = "#06e1e5"; g.font = `13px ${FONT}`; g.textAlign = "right"; g.fillText("MolSnap · Mô phỏng thí nghiệm", W - 16, 28);
+  g.fillStyle = "#06e1e5"; g.font = `13px ${FONT}`; g.textAlign = "right"; g.fillText("ChemOrg · Mô phỏng thí nghiệm", W - 16, 28);
   if (s.end) return;
   const x = 20, y = 440, w = W - 40, h = 90; g.fillStyle = "rgba(7,24,33,.86)"; rrect(x, y, w, h, 14); g.fill();
   g.fillStyle = "#6ee7ff"; g.textAlign = "left"; g.font = `bold 16px ${FONT}`; g.fillText(`Bước ${si + 1}/${n}  ·  ${s.tieu_de || ""}`, x + 16, y + 24);
@@ -9613,7 +9613,7 @@ def sidebar_account():
 
 _ACCT_SLOT = None
 with st.sidebar:
-    st.markdown(f'<div class="sb-brand"><img src="{_uri(LOGO_SVG)}"><div><b>{html.escape(APP_NAME[:3])}<i>{html.escape(APP_NAME[3:])}</i></b>'
+    st.markdown(f'<div class="sb-brand"><img src="{_uri(LOGO_SVG)}"><div><b>{html.escape(APP_NAME[:4])}<i>{html.escape(APP_NAME[4:])}</i></b>'
                 f'<span>Premium AI Chemistry Platform</span></div></div>', unsafe_allow_html=True)
     with st.container(key="sidenav"):
         _cur_nav = st.session_state.get("nav", HOME)
