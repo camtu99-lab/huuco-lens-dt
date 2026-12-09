@@ -452,7 +452,7 @@ RFMT = """Chỉ trả về MỘT đối tượng JSON, không markdown, không l
 QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản ứng có trong ảnh (kể cả khi ảnh gồm nhiều câu, nhiều bài tập hoặc một chuỗi phản ứng), theo thứ tự từ trên xuống dưới, từ trái sang phải. Mỗi phương trình là MỘT phần tử riêng trong "phan_ung". Tuyệt đối không bỏ sót, không gộp nhiều phương trình làm một và không chỉ chọn riêng một phương trình. Nếu ảnh chỉ có một phương trình thì "phan_ung" có đúng 1 phần tử.
 {"phan_ung":[{"nhan":"nhãn đầy đủ của phương trình trong ảnh; nếu ảnh có nhiều câu thì ghi kèm câu, ví dụ Câu 1 - (1), Câu 2 - (3); ảnh chỉ có một câu thì ghi (1); không có nhãn thì để rỗng",
 "phuong_trinh":"phương trình đọc được, viết dạng chữ, dùng -> giữa hai vế",
-"chat_tham_gia":[{"he_so":số nguyên,"ten":"tên chất","cong_thuc":"công thức phân tử","smiles":"SMILES"}],
+"chat_tham_gia":[{"he_so":số nguyên,"ten":"tên chất tiếng Việt có dấu","cong_thuc":"công thức viết ĐÚNG NHƯ trong phương trình của đề","smiles":"SMILES"}],
 "san_pham":[{"he_so":số nguyên,"ten":"","cong_thuc":"","smiles":""}],
 "dieu_kien":"nhiệt độ, xúc tác... hoặc rỗng",
 "loai_phan_ung":["loại chính","loại phụ nếu có"],
@@ -468,7 +468,7 @@ QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản
 "luu_y_chung":["chỉ ghi lỗi đọc ảnh như chữ mờ, bị cắt; TUYỆT ĐỐI không ghi đáp án, lời giải hay số lượng phương trình; để mảng rỗng nếu không có"]}
 "de_bai" là mảng rỗng nếu ảnh chỉ có phương trình mà không có câu hỏi hay yêu cầu nào; nếu ảnh có đề bài thì mỗi câu một phần tử.
 Mỗi phần tử của "phan_ung" có đầy đủ các trường như trên và được phân tích độc lập với các phần tử khác.
-Về cong_thuc: viết công thức phân tử gọn, chỉ số là số thường (H2SO4, [Ag(NH3)2]OH, CH2OH(CHOH)4COONH4), ion ghi điện tích sau dấu mũ (Fe^3+, SO4^2-, NH4^+, OH^-, Ag^+); không ghi kèm tên, trạng thái hay chữ giải thích trong cong_thuc.
+Về cong_thuc: chép đúng dạng công thức đã viết trong phương trình của đề, giữ nguyên dạng thu gọn theo nhóm (C6H5CH3, C6H5COOK, CH3COOH, CH3CH2OH, C6H5NO2), TUYỆT ĐỐI KHÔNG gộp thành công thức phân tử (không đổi C6H5CH3 thành C7H8, C6H5COOK thành C7H5O2K, CH3COOH thành C2H4O2); chỉ khi đề không viết công thức mới tự viết dạng thu gọn như SGK. Chỉ số là số thường (H2SO4, [Ag(NH3)2]OH, CH2OH(CHOH)4COONH4), ion ghi điện tích sau dấu mũ (Fe^3+, SO4^2-, NH4^+, OH^-, Ag^+); không ghi kèm tên, trạng thái hay chữ giải thích trong cong_thuc.
 Về chat_oxi_hoa và chat_khu: ghi đúng chuỗi cong_thuc của chất đó như trong chat_tham_gia.
 Về tác nhân chỉ ghi trên mũi tên: nếu chất khử hoặc chất oxi hóa chỉ được ghi trên mũi tên (LiAlH4, NaBH4...) và phương trình trong ảnh không tự cân bằng được vì thiếu tác nhân đó, thì giữ tên tác nhân trong dieu_kien và thêm vào chat_tham_gia chất tương đương [H] (cong_thuc "[H]", ten "hiđro mới sinh [H] (từ LiAlH4)", smiles "[H]") với he_so đủ để cân bằng, ví dụ glucose bị khử thành sobitol thì thêm 2 [H]. Tương tự dùng [O] cho chất oxi hóa chỉ ghi trên mũi tên (KMnO4, K2Cr2O7...). Nếu H2, O2 đã ghi rõ trong phương trình thì giữ nguyên.
 Về hệ số có chữ n (6nCO2, nC6H12O6): he_so ghi phần số nguyên (6, hoặc 1 nếu chỉ có n); phuong_trinh vẫn chép nguyên văn.
@@ -545,14 +545,63 @@ def solve_questions(res):
     return out if isinstance(out, dict) and out.get("cau") else None
 
 
+def rx_restore_written(it):
+    """Nếu AI gộp công thức thu gọn thành công thức phân tử (C6H5CH3 -> C7H8) thì trả lại đúng dạng đã viết trong phương trình
+    (so khớp theo số nguyên tử từng nguyên tố, theo từng vế). Đổi đồng bộ cả bảng số oxi hóa, chất oxi hóa, chất khử."""
+    if it.get("_written_ok"):
+        return
+    it["_written_ok"] = True
+    eq = _norm_formula(it.get("phuong_trinh"))
+    parts = re.split(r"<?[-=]{1,}>|→|⇌|<=>", eq, maxsplit=1)
+    if len(parts) != 2:
+        return
+    mapping = {}
+    for side_txt, lst in ((parts[0], it.get("chat_tham_gia") or []), (parts[1], it.get("san_pham") or [])):
+        toks = [t for t in re.findall(r"[A-Z\[(][A-Za-z0-9()\[\]]*", side_txt)]
+        used = set()
+        for sp in lst:                                   # công thức đã trùng chữ với đề thì giữ nguyên
+            f = _norm_formula(sp.get("cong_thuc"))
+            if f in toks:
+                used.add(toks.index(f))
+        for sp in lst:
+            old = str(sp.get("cong_thuc") or "")
+            f = _norm_formula(old)
+            if not f or f in toks:
+                continue
+            want = rx_parse_formula(f)
+            if want is None:
+                continue
+            for i, t in enumerate(toks):
+                if i not in used and rx_parse_formula(t) == want:
+                    used.add(i)
+                    sp["cong_thuc"] = t
+                    mapping[old] = t
+                    break
+    if not mapping:
+        return
+    ox = it.get("oxi_hoa_khu")
+    if isinstance(ox, dict):
+        for key in ("chat_oxi_hoa", "chat_khu"):
+            if isinstance(ox.get(key), list):
+                ox[key] = [mapping.get(x, x) if isinstance(x, str) else x for x in ox[key]]
+        for e in ox.get("so_oxi_hoa") or []:
+            if isinstance(e, dict) and e.get("cong_thuc") in mapping:
+                e["cong_thuc"] = mapping[e["cong_thuc"]]
+
+
 def reactions_of(res):
     """Danh sách phản ứng trong kết quả AI. Hỗ trợ cả dạng cũ (một phản ứng nằm trực tiếp trong kết quả)."""
     if not isinstance(res, dict):
         return []
     lst = res.get("phan_ung")
-    if isinstance(lst, list):
-        return [x for x in lst if isinstance(x, dict)]
-    return [res] if (res.get("chat_tham_gia") or res.get("san_pham") or res.get("phuong_trinh")) else []
+    items = [x for x in lst if isinstance(x, dict)] if isinstance(lst, list) else (
+        [res] if (res.get("chat_tham_gia") or res.get("san_pham") or res.get("phuong_trinh")) else [])
+    for it in items:
+        try:
+            rx_restore_written(it)
+        except Exception:
+            pass
+    return items
 
 
 def atom_balance(species):
@@ -887,6 +936,18 @@ def render_balance(r, left, right):
         _balance_box(False, r["phuong_trinh_can_bang"], "Phương trình cân bằng (AI đề xuất, chưa kiểm tra)")
 
 
+def _mass_from_formula(f):
+    """Khối lượng mol từ công thức (khi SMILES không đọc được, ví dụ KMnO4, MnO2)."""
+    p = rx_parse_formula(f)
+    if not p:
+        return "—"
+    try:
+        pt = Chem.GetPeriodicTable()
+        return f"{sum(pt.GetAtomicWeight(pt.GetAtomicNumber(e)) * n for e, n in p[0].items()):.2f}"
+    except Exception:
+        return "—"
+
+
 def render_reaction(r: dict, header: bool = True):
     left, right = r.get("chat_tham_gia") or [], r.get("san_pham") or []
     if header:   # header=False: phương trình và loại phản ứng đã được vẽ ở thẻ bên ngoài
@@ -905,7 +966,7 @@ def render_reaction(r: dict, header: bool = True):
     for role, lst in (("Tham gia", left), ("Sản phẩm", right)):
         for sp in lst:
             m = Chem.MolFromSmiles(sp.get("smiles") or "")
-            mass = f"{Descriptors.MolWt(m):.2f}" if m is not None else "—"
+            mass = f"{Descriptors.MolWt(m):.2f}" if m is not None else _mass_from_formula(sp.get("cong_thuc"))
             rows.append({"Vai trò": role, "Hệ số": to_int(sp.get("he_so")), "Tên": sp.get("ten", ""),
                          "Công thức": sp.get("cong_thuc", ""), "M (g/mol)": mass})
             if m is not None and m.GetNumHeavyAtoms() > 1:
