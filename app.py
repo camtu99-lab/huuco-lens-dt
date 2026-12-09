@@ -8106,6 +8106,11 @@ def teacher_weak_ui():
         return
     w = cr.weak_spots(subs) if subs else None
     ws = cr.weak_by_student(subs) if subs else []
+    errs_by_q = {}                       # {khóa câu: {loại lỗi: số lượt}}, tự đếm để không phụ thuộc phiên bản classroom.py
+    for x in subs:
+        if x["result"] != "dung":
+            d = errs_by_q.setdefault(x["q"], {})
+            d[x["result"]] = d.get(x["result"], 0) + 1
     n_wrong_st = sum(1 for r in ws if r["wrong"])
     hl_banner("⚠️", tx(f"Chỗ cả lớp hay sai · lớp {cls}", f"Where the class struggles · class {cls}"),
               tx(f"{cname}. Cho biết câu nào, chủ đề nào sai nhiều và những em nào đã sai.", f"{cname}. Shows which questions and topics are missed most, and which students missed them."),
@@ -8118,7 +8123,7 @@ def teacher_weak_ui():
             hl_head(label, red=True)
             if k == "question":
                 data = [{tx("Câu hỏi", "Question"): q_long(r["key"]).replace("Đề: ", ""),
-                         tx("Sai ở đâu", "What went wrong"): "; ".join(f"{_ERR_LABEL.get(e, e)} ×{c}" for e, c in sorted(r["errs"].items(), key=lambda t: -t[1])) or "–",
+                         tx("Sai ở đâu", "What went wrong"): "; ".join(f"{_ERR_LABEL.get(e, e)} ×{c}" for e, c in sorted(errs_by_q.get(r["key"], {}).items(), key=lambda t: -t[1])) or "–",
                          tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                          tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
                          tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
