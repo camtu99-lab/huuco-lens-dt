@@ -2200,16 +2200,17 @@ def weak_spots(subs):
             k = keyfn(s)
             if not k:
                 continue
-            x = d.setdefault(k, {"n": 0, "wrong": 0, "wrong_students": set()})
+            x = d.setdefault(k, {"n": 0, "wrong": 0, "wrong_students": set(), "errs": {}})
             x["n"] += 1
             if s["result"] != "dung":
                 x["wrong"] += 1
                 x["wrong_students"].add(s["student"])
+                x["errs"][s["result"]] = x["errs"].get(s["result"], 0) + 1
         rows = []
         for k, v in d.items():
             who = sorted((split_student(x) for x in v["wrong_students"]), key=lambda t: (t[1].lower(), t[0].lower()))
             rows.append({"key": k, "n": v["n"], "wrong": v["wrong"], "students": len(v["wrong_students"]),
-                         "pct": round(100 * v["wrong"] / v["n"]) if v["n"] else 0,
+                         "pct": round(100 * v["wrong"] / v["n"]) if v["n"] else 0, "errs": v["errs"],
                          "names": [n for n, _ in who], "classes": sorted({c for _, c in who if c}),
                          "who": [f"{n} ({c})" if c else n for n, c in who]})
         return sorted(rows, key=lambda r: (-r["pct"], -r["wrong"]))

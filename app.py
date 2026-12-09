@@ -8048,6 +8048,51 @@ def teacher_results_ui(cat=cr.TEST):
                            file_name=f"diem_{cls}_{a['id']}.csv", mime="text/csv", key=f"tr_{cat}_dl")
 
 
+_ERR_LABEL = {"sai": "Gọi sai tên", "dong_phan": "Vẽ nhầm đồng phân", "sai_cong_thuc": "Vẽ sai công thức phân tử",
+              "loi": "Vẽ lỗi (sai hóa trị hoặc không đọc được)"}
+
+
+def _q_parts(key):
+    k, _, n = str(key).partition(":")
+    b = BANK_BY_NAME.get(n)
+    if not b:
+        return k, n, None, ""
+    m = Chem.MolFromSmiles(b[1])
+    return k, b[0], m, (pretty(formula_of(m)) if m is not None else "")
+
+
+def q_short(key):
+    """'draw:metan' -> 'Vẽ CTCT metan'; 'name:metan' -> 'Gọi tên CH₄'."""
+    k, ten, m, f = _q_parts(key)
+    return f"Vẽ CTCT {ten}" if k == "draw" else f"Gọi tên {f or ten}"
+
+
+def q_long(key):
+    """Mô tả đầy đủ câu hỏi mà học sinh đã gặp, kèm đáp án đúng."""
+    k, ten, m, f = _q_parts(key)
+    if k == "draw":
+        return f"Đề: Vẽ công thức cấu tạo của {ten}" + (f" ({f})" if f else "")
+    return f"Đề: Gọi tên chất {f or ''} (cho hình cấu tạo) · đáp án: {ten}"
+
+
+def wrong_note(sub):
+    """Em đã làm sai chỗ nào ở bài nộp này (so với đáp án đúng)."""
+    k, ten, mt, ft = _q_parts(sub["q"])
+    given = str(sub.get("given") or "").strip()
+    try:
+        if k != "draw":
+            return f"Em gọi tên: “{given or '(bỏ trống)'}” · đáp án đúng: {ten}"
+        ms, err = parse_student(given)
+        if ms is None:
+            return f"Bài vẽ không đọc được hoặc sai hóa trị: {err}"
+        fs = pretty(formula_of(ms))
+        if sub["result"] == "dong_phan":
+            return f"Em vẽ {fs}: đúng công thức phân tử của {ten} nhưng sai cấu tạo (vẽ đồng phân khác)"
+        return f"Em vẽ {fs}, đề cần {ft}: em {diff_text(ms, mt)}" if mt is not None else f"Em vẽ {fs}"
+    except Exception:
+        return f"Bài làm: {given or '(trống)'}"
+
+
 def teacher_weak_ui():
     cls = _t_class_pick("tw_cls")
     if not cls:
@@ -8071,6 +8116,14 @@ def teacher_weak_ui():
         cols = [(tx("Chủ đề", "Topic"), "topic"), (tx("Dạng bài", "Type"), "kind"), (tx("Từng câu", "Question"), "question")]
         for label, k in cols:
             hl_head(label, red=True)
+            if k == "question":
+                data = [{tx("Câu hỏi", "Question"): q_long(r["key"]).replace("Đề: ", ""),
+                         tx("Sai ở đâu", "What went wrong"): "; ".join(f"{_ERR_LABEL.get(e, e)} ×{c}" for e, c in sorted(r["errs"].items(), key=lambda t: -t[1])) or "–",
+                         tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
+                         tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
+                         tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
+                hl_table(data, hide_index=True, width="stretch")
+                continue
             data = [{tx("Mục", "Item"): r["key"], tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                      tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
                      tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
@@ -8080,17 +8133,34 @@ def teacher_weak_ui():
             st.bar_chart({tx("Tỉ lệ sai %", "Wrong %"): {r["key"]: r["pct"] for r in top}})
         st.caption(tx("Chủ đề có tỉ lệ sai cao là chỗ nên ôn lại cho cả lớp.", "Topics with a high wrong rate are worth reviewing with the whole class."))
 
+        hl_head(tx("🔎 Phân tích từng câu sai: em nào sai chỗ nào", "🔎 Wrong questions: who got what wrong"), red=True)
+        wrong_by_q = {}
+        for x in sorted(subs, key=lambda x: (x["ts"], x["attempt"])):
+            if x["result"] != "dung":
+                wrong_by_q.setdefault(x["q"], []).append(x)
+        for r in w["question"]:
+            if not r["wrong"]:
+                continue
+            with st.expander(f'{q_short(r["key"])} · sai {r["wrong"]}/{r["n"]} lượt ({r["pct"]}%) · {r["students"]} em', expanded=r["pct"] >= 50):
+                st.markdown(f"**{q_long(r['key'])}**")
+                hl_table([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0],
+                           tx("Lần thử", "Attempt"): x["attempt"],
+                           tx("Lỗi", "Error"): _ERR_LABEL.get(x["result"], x["result"]),
+                           tx("Nhận xét", "Details"): wrong_note(x)} for x in wrong_by_q.get(r["key"], [])],
+                         hide_index=True, width="stretch")
+
         hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
         hl_table([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                        tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
-                       tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws],
+                       tx("Câu đã sai", "Questions missed"): ", ".join(q_short(q) for q in r["questions"]) or "–"} for r in ws],
                      hide_index=True, width="stretch")
 
         hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
         bad = sorted((x for x in subs if x["result"] != "dung"), key=lambda x: x["ts"], reverse=True)
         hl_table([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0], tx("Lớp", "Class"): cr.split_student(x["student"])[1] or x["code"],
-                       tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): x["q"], tx("Chủ đề", "Topic"): x["topic"],
+                       tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): q_short(x["q"]), tx("Chủ đề", "Topic"): x["topic"],
                        tx("Dạng", "Type"): {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(x["kind"], x["kind"]),
+                       tx("Lỗi", "Error"): _ERR_LABEL.get(x["result"], x["result"]), tx("Nhận xét", "Details"): wrong_note(x),
                        tx("Lần thử", "Attempt"): x["attempt"]} for x in bad[:300]],
                      hide_index=True, width="stretch")
         if len(bad) > 300:
