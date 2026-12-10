@@ -248,3 +248,68 @@ def formula_to_smiles(text):
             return Chem.MolToSmiles(m), ""
     return None, ("Chưa đọc được công thức này. Hãy viết công thức cấu tạo thu gọn như CH3CH2OH, C2H5OH, CH3COOH, "
                   "CH2=CH2, CH3CH(OH)CH3, C6H5OH (kiểm tra số H của từng nhóm).")
+
+
+# ---------- SMILES -> công thức cấu tạo thu gọn (mạch hở) ----------
+def smiles_to_condensed(smi):
+    """CC(Br)CBr -> CH3-CHBr-CH2Br. Trả về None nếu là mạch vòng, ion, ít hơn 2 C hoặc không đọc ngược lại đúng được."""
+    m = Chem.MolFromSmiles(smi or "")
+    if (m is None or m.GetRingInfo().NumRings() or "." in smi
+            or any(a.GetFormalCharge() or a.GetSymbol() not in ("C", "H", "O", "N", "S", "F", "Cl", "Br", "I") for a in m.GetAtoms())
+            or sum(a.GetSymbol() == "C" for a in m.GetAtoms()) < 2):
+        return None
+    chain = {a.GetIdx() for a in m.GetAtoms() if a.GetSymbol() == "C" or a.GetDegree() > 1}
+    nbrs = lambda i: [x.GetIdx() for x in m.GetAtomWithIdx(i).GetNeighbors()]
+    order = lambda i, j: m.GetBondBetweenAtoms(i, j).GetBondTypeAsDouble()
+    hyd = lambda n: "" if not n else "H" if n == 1 else f"H{n}"
+
+    def atom(i):
+        a = m.GetAtomWithIdx(i)
+        return a.GetSymbol() + hyd(a.GetTotalNumHs())
+
+    def paths(i, prev):
+        nxt = [j for j in nbrs(i) if j != prev and j in chain]
+        return [[i]] if not nxt else [[i] + p for j in nxt for p in paths(j, i)]
+
+    def write(path, parent=None):
+        out = ""
+        for k, i in enumerate(path):
+            if k:
+                out += {2.0: "=", 3.0: "≡"}.get(order(path[k - 1], i), "-")
+            used = {parent if k == 0 else path[k - 1], path[k + 1] if k + 1 < len(path) else None}
+            side = [j for j in nbrs(i) if j not in used]
+            dbl = [j for j in side if m.GetAtomWithIdx(j).GetSymbol() == "O" and order(i, j) == 2]
+            text = atom(i) + "O" * len(dbl)
+            groups = []
+            for j in side:
+                if j in dbl:
+                    continue
+                if j in chain:
+                    sub = max(paths(j, i), key=len)
+                    groups.append(write(sub, i))
+                else:
+                    groups.append(atom(j) if atom(j) != "OH" else "OH")
+            for g in dict.fromkeys(groups):
+                c = groups.count(g)
+                plain = g in ("F", "Cl", "Br", "I")
+                text += (g + (str(c) if c > 1 else "")) if plain else f"({g})" + (str(c) if c > 1 else "")
+            out += text
+        return out
+
+    ends = [i for i in chain if sum(j in chain for j in nbrs(i)) <= 1]
+    cands = [p for e in ends for p in paths(e, None)]
+    if not cands:
+        return None
+    longest = max(len(p) for p in cands)
+    target = Chem.MolToSmiles(m, isomericSmiles=False)
+    good = []
+    for p in (p for p in cands if len(p) == longest):
+        s = write(p)
+        # cách viết SGK: -COOH, -CH2OH, -COO-
+        short = re.sub(r"CH2\((OH|NH2)\)", r"CH2\1", s.replace("CO(OH)", "COOH")).replace("-CO-O-", "-COO-")
+        s = short if condensed_to_smiles(short) == target else s
+        if condensed_to_smiles(s) == target:
+            first = m.GetAtomWithIdx(p[0])
+            bond_at = next((k for k in range(len(p) - 1) if order(p[k], p[k + 1]) > 1), 99)
+            good.append(((bond_at, not (first.GetSymbol() == "C" and first.GetTotalNumHs() == 3), "-O-CO-" in s, s.count("("), s), s))
+    return min(good)[1] if good else None

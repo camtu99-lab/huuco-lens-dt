@@ -2,7 +2,7 @@ import base64
 import copy
 import csv
 import hashlib
-from formula_input import formula_to_smiles
+from formula_input import formula_to_smiles, condensed_to_smiles, smiles_to_condensed
 import hmac
 import html
 import io
@@ -452,7 +452,7 @@ RFMT = """Chỉ trả về MỘT đối tượng JSON, không markdown, không l
 QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản ứng có trong ảnh (kể cả khi ảnh gồm nhiều câu, nhiều bài tập hoặc một chuỗi phản ứng), theo thứ tự từ trên xuống dưới, từ trái sang phải. Mỗi phương trình là MỘT phần tử riêng trong "phan_ung". Tuyệt đối không bỏ sót, không gộp nhiều phương trình làm một và không chỉ chọn riêng một phương trình. Nếu ảnh chỉ có một phương trình thì "phan_ung" có đúng 1 phần tử.
 {"phan_ung":[{"nhan":"nhãn đầy đủ của phương trình trong ảnh; nếu ảnh có nhiều câu thì ghi kèm câu, ví dụ Câu 1 - (1), Câu 2 - (3); ảnh chỉ có một câu thì ghi (1); không có nhãn thì để rỗng",
 "phuong_trinh":"phương trình đọc được, viết dạng chữ, dùng -> giữa hai vế",
-"chat_tham_gia":[{"he_so":số nguyên,"ten":"tên chất tiếng Việt có dấu","cong_thuc":"công thức viết ĐÚNG NHƯ trong phương trình của đề","smiles":"SMILES"}],
+"chat_tham_gia":[{"he_so":số nguyên,"ten":"tên chất","cong_thuc":"công thức phân tử","smiles":"SMILES"}],
 "san_pham":[{"he_so":số nguyên,"ten":"","cong_thuc":"","smiles":""}],
 "dieu_kien":"nhiệt độ, xúc tác... hoặc rỗng",
 "loai_phan_ung":["loại chính","loại phụ nếu có"],
@@ -468,12 +468,45 @@ QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản
 "luu_y_chung":["chỉ ghi lỗi đọc ảnh như chữ mờ, bị cắt; TUYỆT ĐỐI không ghi đáp án, lời giải hay số lượng phương trình; để mảng rỗng nếu không có"]}
 "de_bai" là mảng rỗng nếu ảnh chỉ có phương trình mà không có câu hỏi hay yêu cầu nào; nếu ảnh có đề bài thì mỗi câu một phần tử.
 Mỗi phần tử của "phan_ung" có đầy đủ các trường như trên và được phân tích độc lập với các phần tử khác.
-Về cong_thuc: chép đúng dạng công thức đã viết trong phương trình của đề, giữ nguyên dạng thu gọn theo nhóm (C6H5CH3, C6H5COOK, CH3COOH, CH3CH2OH, C6H5NO2), TUYỆT ĐỐI KHÔNG gộp thành công thức phân tử (không đổi C6H5CH3 thành C7H8, C6H5COOK thành C7H5O2K, CH3COOH thành C2H4O2); chỉ khi đề không viết công thức mới tự viết dạng thu gọn như SGK. Chỉ số là số thường (H2SO4, [Ag(NH3)2]OH, CH2OH(CHOH)4COONH4), ion ghi điện tích sau dấu mũ (Fe^3+, SO4^2-, NH4^+, OH^-, Ag^+); không ghi kèm tên, trạng thái hay chữ giải thích trong cong_thuc.
+Về cong_thuc: viết công thức phân tử gọn, chỉ số là số thường (H2SO4, [Ag(NH3)2]OH, CH2OH(CHOH)4COONH4), ion ghi điện tích sau dấu mũ (Fe^3+, SO4^2-, NH4^+, OH^-, Ag^+); không ghi kèm tên, trạng thái hay chữ giải thích trong cong_thuc.
+Về chất hữu cơ: smiles phải đúng đồng phân với tên chất (1,2-đibrompropan là CC(Br)CBr, không phải 1,3). Trường ten chỉ ghi tên chất; điều chưa chắc ghi vào luu_y.
 Về chat_oxi_hoa và chat_khu: ghi đúng chuỗi cong_thuc của chất đó như trong chat_tham_gia.
 Về tác nhân chỉ ghi trên mũi tên: nếu chất khử hoặc chất oxi hóa chỉ được ghi trên mũi tên (LiAlH4, NaBH4...) và phương trình trong ảnh không tự cân bằng được vì thiếu tác nhân đó, thì giữ tên tác nhân trong dieu_kien và thêm vào chat_tham_gia chất tương đương [H] (cong_thuc "[H]", ten "hiđro mới sinh [H] (từ LiAlH4)", smiles "[H]") với he_so đủ để cân bằng, ví dụ glucose bị khử thành sobitol thì thêm 2 [H]. Tương tự dùng [O] cho chất oxi hóa chỉ ghi trên mũi tên (KMnO4, K2Cr2O7...). Nếu H2, O2 đã ghi rõ trong phương trình thì giữ nguyên.
 Về hệ số có chữ n (6nCO2, nC6H12O6): he_so ghi phần số nguyên (6, hoặc 1 nếu chỉ có n); phuong_trinh vẫn chép nguyên văn.
 Về oxi_hoa_khu (áp dụng cho từng phương trình): liệt kê MỌI nguyên tố của MỌI chất (kể cả nguyên tố không đổi số oxi hóa) để tổng số nguyên tử và tổng số oxi hóa khớp công thức và điện tích của chất đó. Nếu trong một chất cùng một nguyên tố có nhiều số oxi hóa khác nhau (ví dụ C trong chất hữu cơ) thì ghi mỗi số oxi hóa một mục riêng với n tương ứng. Chất đơn chất có số oxi hóa 0. Ion ghi theo điện tích của ion.
 Nếu không có phương trình phản ứng nào hoặc không đọc được, trả về "phan_ung" là mảng rỗng và giải thích trong luu_y_chung."""
+
+
+def fix_structures(res):
+    """Viết lại công thức chất hữu cơ mạch hở theo đúng SMILES (hình vẽ), để công thức, phương trình và hình luôn khớp nhau."""
+    for r in reactions_of(res):
+        new = {}
+        for sp in (r.get("chat_tham_gia") or []) + (r.get("san_pham") or []):
+            old, smi = str(sp.get("cong_thuc") or ""), sp.get("smiles") or ""
+            cond = smiles_to_condensed(smi)
+            got, want = rx_parse_formula(old), _species_atoms_charge(sp)
+            if not cond or got is None or want is None or got[0] != want[0]:
+                continue   # SMILES khác số nguyên tử thì không dùng để sửa
+            typed = condensed_to_smiles(old)
+            if typed and typed != Chem.MolToSmiles(Chem.MolFromSmiles(smi), isomericSmiles=False):
+                note = f"Đã sửa công thức {old} thành {cond} cho khớp cấu tạo. Hãy đối chiếu với tên chất."
+                r["luu_y"] = _as_list(r.get("luu_y")) + [note]
+            sp["cong_thuc"] = new[old] = cond
+        if not new:
+            continue
+        pat = re.compile("(?<![A-Za-z=≡()\\[\\]-])(" + "|".join(map(re.escape, sorted(new, key=len, reverse=True))) + ")(?![A-Za-z0-9=≡()\\[\\]]|-(?!>))")
+        swap = lambda t: pat.sub(lambda m: new[m.group(1)], str(t or ""))
+        # hệ số viết liền trước công thức (2C2H5OH) được tách ra để thay đúng
+        for k in ("phuong_trinh", "phuong_trinh_can_bang"):
+            if r.get(k):
+                r[k] = swap(re.sub(r"(^|\+\s*|->\s*|→\s*)(\d+)(?=[A-Z])", r"\1\2 ", r[k]))
+        ox = r.get("oxi_hoa_khu") or {}
+        for k in ("chat_oxi_hoa", "chat_khu"):
+            if ox.get(k):
+                ox[k] = [new.get(f, f) for f in _as_list(ox[k])]
+        for it in ox.get("so_oxi_hoa") or []:
+            it["cong_thuc"] = new.get(it.get("cong_thuc"), it.get("cong_thuc"))
+    return res
 
 
 def analyze_reaction(img_bytes, text):
@@ -485,6 +518,7 @@ def analyze_reaction(img_bytes, text):
     else:
         res = ask_ai([head + f"Phương trình: {text}\n" + RFMT])
     res["_v"] = RX_BUILD
+    fix_structures(res)
     try:   # ảnh có đề bài: giải luôn các câu hỏi dựa trên dữ kiện đã phân tích; lỗi thì vẫn giữ phần phân tích phương trình
         sol = solve_questions(res)
         if sol:
@@ -494,7 +528,7 @@ def analyze_reaction(img_bytes, text):
     return res
 
 
-RX_BUILD = "2026-11-12 · lời giải v3"   # hiện trên màn hình để biết app đang chạy bản nào
+RX_BUILD = "2026-12-10 · công thức cấu tạo v4"   # hiện trên màn hình để biết app đang chạy bản nào
 
 
 RULES_SOLVE = """Bạn là giáo viên Hóa học Việt Nam. Hãy giải từng câu hỏi dưới đây theo chương trình SGK Việt Nam (Hóa 8-12), chỉ dựa vào các câu hỏi và các phương trình đã được phân tích (số oxi hóa, chất oxi hóa, chất khử đã được máy kiểm chứng). Giải thích và kết luận của từng phản ứng phải khớp với dữ kiện đã phân tích, không được mâu thuẫn với chúng.
@@ -545,63 +579,14 @@ def solve_questions(res):
     return out if isinstance(out, dict) and out.get("cau") else None
 
 
-def rx_restore_written(it):
-    """Nếu AI gộp công thức thu gọn thành công thức phân tử (C6H5CH3 -> C7H8) thì trả lại đúng dạng đã viết trong phương trình
-    (so khớp theo số nguyên tử từng nguyên tố, theo từng vế). Đổi đồng bộ cả bảng số oxi hóa, chất oxi hóa, chất khử."""
-    if it.get("_written_ok"):
-        return
-    it["_written_ok"] = True
-    eq = _norm_formula(it.get("phuong_trinh"))
-    parts = re.split(r"<?[-=]{1,}>|→|⇌|<=>", eq, maxsplit=1)
-    if len(parts) != 2:
-        return
-    mapping = {}
-    for side_txt, lst in ((parts[0], it.get("chat_tham_gia") or []), (parts[1], it.get("san_pham") or [])):
-        toks = [t for t in re.findall(r"[A-Z\[(][A-Za-z0-9()\[\]]*", side_txt)]
-        used = set()
-        for sp in lst:                                   # công thức đã trùng chữ với đề thì giữ nguyên
-            f = _norm_formula(sp.get("cong_thuc"))
-            if f in toks:
-                used.add(toks.index(f))
-        for sp in lst:
-            old = str(sp.get("cong_thuc") or "")
-            f = _norm_formula(old)
-            if not f or f in toks:
-                continue
-            want = rx_parse_formula(f)
-            if want is None:
-                continue
-            for i, t in enumerate(toks):
-                if i not in used and rx_parse_formula(t) == want:
-                    used.add(i)
-                    sp["cong_thuc"] = t
-                    mapping[old] = t
-                    break
-    if not mapping:
-        return
-    ox = it.get("oxi_hoa_khu")
-    if isinstance(ox, dict):
-        for key in ("chat_oxi_hoa", "chat_khu"):
-            if isinstance(ox.get(key), list):
-                ox[key] = [mapping.get(x, x) if isinstance(x, str) else x for x in ox[key]]
-        for e in ox.get("so_oxi_hoa") or []:
-            if isinstance(e, dict) and e.get("cong_thuc") in mapping:
-                e["cong_thuc"] = mapping[e["cong_thuc"]]
-
-
 def reactions_of(res):
     """Danh sách phản ứng trong kết quả AI. Hỗ trợ cả dạng cũ (một phản ứng nằm trực tiếp trong kết quả)."""
     if not isinstance(res, dict):
         return []
     lst = res.get("phan_ung")
-    items = [x for x in lst if isinstance(x, dict)] if isinstance(lst, list) else (
-        [res] if (res.get("chat_tham_gia") or res.get("san_pham") or res.get("phuong_trinh")) else [])
-    for it in items:
-        try:
-            rx_restore_written(it)
-        except Exception:
-            pass
-    return items
+    if isinstance(lst, list):
+        return [x for x in lst if isinstance(x, dict)]
+    return [res] if (res.get("chat_tham_gia") or res.get("san_pham") or res.get("phuong_trinh")) else []
 
 
 def atom_balance(species):
@@ -936,18 +921,6 @@ def render_balance(r, left, right):
         _balance_box(False, r["phuong_trinh_can_bang"], "Phương trình cân bằng (AI đề xuất, chưa kiểm tra)")
 
 
-def _mass_from_formula(f):
-    """Khối lượng mol từ công thức (khi SMILES không đọc được, ví dụ KMnO4, MnO2)."""
-    p = rx_parse_formula(f)
-    if not p:
-        return "—"
-    try:
-        pt = Chem.GetPeriodicTable()
-        return f"{sum(pt.GetAtomicWeight(pt.GetAtomicNumber(e)) * n for e, n in p[0].items()):.2f}"
-    except Exception:
-        return "—"
-
-
 def render_reaction(r: dict, header: bool = True):
     left, right = r.get("chat_tham_gia") or [], r.get("san_pham") or []
     if header:   # header=False: phương trình và loại phản ứng đã được vẽ ở thẻ bên ngoài
@@ -966,7 +939,7 @@ def render_reaction(r: dict, header: bool = True):
     for role, lst in (("Tham gia", left), ("Sản phẩm", right)):
         for sp in lst:
             m = Chem.MolFromSmiles(sp.get("smiles") or "")
-            mass = f"{Descriptors.MolWt(m):.2f}" if m is not None else _mass_from_formula(sp.get("cong_thuc"))
+            mass = f"{Descriptors.MolWt(m):.2f}" if m is not None else "—"
             rows.append({"Vai trò": role, "Hệ số": to_int(sp.get("he_so")), "Tên": sp.get("ten", ""),
                          "Công thức": sp.get("cong_thuc", ""), "M (g/mol)": mass})
             if m is not None and m.GetNumHeavyAtoms() > 1:
@@ -1021,6 +994,8 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .rxrole small{display:block;font-weight:800;font-size:.76rem;line-height:1.35;margin-bottom:.2rem}
 .rxrole b{display:block;font-size:1.15rem;color:#0d2532}
 .rxrole span{display:block;font-size:.85rem;color:#57817f;margin-bottom:.25rem}
+.block-container [data-testid="stMarkdownContainer"] .rxrole b,.block-container [data-testid="stMarkdownContainer"] .rxbal .eq :is(span:not(.ar),b,sub,sup){color:#0d2532!important;-webkit-text-fill-color:#0d2532}
+.block-container [data-testid="stMarkdownContainer"] .rxbal .ar{color:#047857!important}
 .rxrole.ox{background:#ffe9e0;border:1px solid #ffc9b3}.rxrole.ox small{color:#b42318}
 .rxrole.rd{background:#e1eff6;border:1px solid #b4d8e9}.rxrole.rd small{color:#138f8f}
 .rxhalf{margin-top:.6rem;font-size:.95rem;line-height:1.75;color:#0d2532}.rxhalf u{text-decoration:none;font-weight:800;color:#b45309}
@@ -1044,6 +1019,11 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .rxfinal div{font-size:1.15rem;line-height:1.9}.rxfinal div b{font-size:1.3rem;color:#a7f3d0}
 .rxpills span.p0{color:#fff;background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 0.3rem .8rem rgba(5,150,105,.3)}
 .rxpills span.p1{color:#0fa19f;background:#e1eff6}.rxpills span.p2{color:#d97706;background:#fff1dc}.rxpills span.p3{color:#4fa3db;background:#e0edf6}.rxpills span.p4{color:#0f9db3;background:#ddedf5}
+.block-container [data-testid="stMarkdownContainer"] .rxq :is(h4,h4 span,p b,td span:not(.rxtag),th){color:#163240!important;-webkit-text-fill-color:#163240}
+.block-container [data-testid="stMarkdownContainer"] .rxq .rxtag{color:#0d2532!important;-webkit-text-fill-color:#0d2532;display:inline-block;white-space:normal;border-radius:.8rem}
+.rxtbl td:last-child{white-space:normal;text-align:left}
+@media(max-width:640px){.rxtbl,.rxtbl tbody,.rxtbl tr,.rxtbl td{display:block;width:100%}.rxtbl thead{display:none}
+.rxtbl tr{border:1px solid #d8ebf4;border-radius:.9rem;padding:.4rem .6rem;margin-bottom:.7rem}.rxtbl td{border:0;padding:.3rem 0}}
 </style>"""
 
 
@@ -1111,8 +1091,20 @@ def render_solution(sol):
                     unsafe_allow_html=True)
 
 
+def one_lang(o, L):
+    """Kết quả AI dạng song ngữ 'Việt | English': chỉ giữ phần đúng ngôn ngữ đang chọn."""
+    if isinstance(o, dict):
+        return {k: one_lang(v, L) for k, v in o.items()}
+    if isinstance(o, list):
+        return [one_lang(v, L) for v in o]
+    if L in ("vi", "en") and isinstance(o, str) and o.count(" | ") == 1:
+        return o.split(" | ")[0 if L == "vi" else 1].strip()
+    return o
+
+
 def render_reactions(res):
     """Hiện tất cả phương trình AI đọc được: bảng tổng quan rồi mỗi phương trình một thẻ riêng, hiện sẵn toàn bộ."""
+    res = one_lang(res, i18n.lang())
     items = reactions_of(res)
     general = _as_list((res or {}).get("luu_y_chung")) if isinstance(res, dict) else []
     st.markdown(RX_CSS, unsafe_allow_html=True)
@@ -8048,51 +8040,6 @@ def teacher_results_ui(cat=cr.TEST):
                            file_name=f"diem_{cls}_{a['id']}.csv", mime="text/csv", key=f"tr_{cat}_dl")
 
 
-_ERR_LABEL = {"sai": "Gọi sai tên", "dong_phan": "Vẽ nhầm đồng phân", "sai_cong_thuc": "Vẽ sai công thức phân tử",
-              "loi": "Vẽ lỗi (sai hóa trị hoặc không đọc được)"}
-
-
-def _q_parts(key):
-    k, _, n = str(key).partition(":")
-    b = BANK_BY_NAME.get(n)
-    if not b:
-        return k, n, None, ""
-    m = Chem.MolFromSmiles(b[1])
-    return k, b[0], m, (pretty(formula_of(m)) if m is not None else "")
-
-
-def q_short(key):
-    """'draw:metan' -> 'Vẽ CTCT metan'; 'name:metan' -> 'Gọi tên CH₄'."""
-    k, ten, m, f = _q_parts(key)
-    return f"Vẽ CTCT {ten}" if k == "draw" else f"Gọi tên {f or ten}"
-
-
-def q_long(key):
-    """Mô tả đầy đủ câu hỏi mà học sinh đã gặp, kèm đáp án đúng."""
-    k, ten, m, f = _q_parts(key)
-    if k == "draw":
-        return f"Đề: Vẽ công thức cấu tạo của {ten}" + (f" ({f})" if f else "")
-    return f"Đề: Gọi tên chất {f or ''} (cho hình cấu tạo) · đáp án: {ten}"
-
-
-def wrong_note(sub):
-    """Em đã làm sai chỗ nào ở bài nộp này (so với đáp án đúng)."""
-    k, ten, mt, ft = _q_parts(sub["q"])
-    given = str(sub.get("given") or "").strip()
-    try:
-        if k != "draw":
-            return f"Em gọi tên: “{given or '(bỏ trống)'}” · đáp án đúng: {ten}"
-        ms, err = parse_student(given)
-        if ms is None:
-            return f"Bài vẽ không đọc được hoặc sai hóa trị: {err}"
-        fs = pretty(formula_of(ms))
-        if sub["result"] == "dong_phan":
-            return f"Em vẽ {fs}: đúng công thức phân tử của {ten} nhưng sai cấu tạo (vẽ đồng phân khác)"
-        return f"Em vẽ {fs}, đề cần {ft}: em {diff_text(ms, mt)}" if mt is not None else f"Em vẽ {fs}"
-    except Exception:
-        return f"Bài làm: {given or '(trống)'}"
-
-
 def teacher_weak_ui():
     cls = _t_class_pick("tw_cls")
     if not cls:
@@ -8106,11 +8053,6 @@ def teacher_weak_ui():
         return
     w = cr.weak_spots(subs) if subs else None
     ws = cr.weak_by_student(subs) if subs else []
-    errs_by_q = {}                       # {khóa câu: {loại lỗi: số lượt}}, tự đếm để không phụ thuộc phiên bản classroom.py
-    for x in subs:
-        if x["result"] != "dung":
-            d = errs_by_q.setdefault(x["q"], {})
-            d[x["result"]] = d.get(x["result"], 0) + 1
     n_wrong_st = sum(1 for r in ws if r["wrong"])
     hl_banner("⚠️", tx(f"Chỗ cả lớp hay sai · lớp {cls}", f"Where the class struggles · class {cls}"),
               tx(f"{cname}. Cho biết câu nào, chủ đề nào sai nhiều và những em nào đã sai.", f"{cname}. Shows which questions and topics are missed most, and which students missed them."),
@@ -8121,14 +8063,6 @@ def teacher_weak_ui():
         cols = [(tx("Chủ đề", "Topic"), "topic"), (tx("Dạng bài", "Type"), "kind"), (tx("Từng câu", "Question"), "question")]
         for label, k in cols:
             hl_head(label, red=True)
-            if k == "question":
-                data = [{tx("Câu hỏi", "Question"): q_long(r["key"]).replace("Đề: ", ""),
-                         tx("Sai ở đâu", "What went wrong"): "; ".join(f"{_ERR_LABEL.get(e, e)} ×{c}" for e, c in sorted(errs_by_q.get(r["key"], {}).items(), key=lambda t: -t[1])) or "–",
-                         tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
-                         tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
-                         tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
-                hl_table(data, hide_index=True, width="stretch")
-                continue
             data = [{tx("Mục", "Item"): r["key"], tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                      tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
                      tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
@@ -8138,34 +8072,17 @@ def teacher_weak_ui():
             st.bar_chart({tx("Tỉ lệ sai %", "Wrong %"): {r["key"]: r["pct"] for r in top}})
         st.caption(tx("Chủ đề có tỉ lệ sai cao là chỗ nên ôn lại cho cả lớp.", "Topics with a high wrong rate are worth reviewing with the whole class."))
 
-        hl_head(tx("🔎 Phân tích từng câu sai: em nào sai chỗ nào", "🔎 Wrong questions: who got what wrong"), red=True)
-        wrong_by_q = {}
-        for x in sorted(subs, key=lambda x: (x["ts"], x["attempt"])):
-            if x["result"] != "dung":
-                wrong_by_q.setdefault(x["q"], []).append(x)
-        for r in w["question"]:
-            if not r["wrong"]:
-                continue
-            with st.expander(f'{q_short(r["key"])} · sai {r["wrong"]}/{r["n"]} lượt ({r["pct"]}%) · {r["students"]} em', expanded=r["pct"] >= 50):
-                st.markdown(f"**{q_long(r['key'])}**")
-                hl_table([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0],
-                           tx("Lần thử", "Attempt"): x["attempt"],
-                           tx("Lỗi", "Error"): _ERR_LABEL.get(x["result"], x["result"]),
-                           tx("Nhận xét", "Details"): wrong_note(x)} for x in wrong_by_q.get(r["key"], [])],
-                         hide_index=True, width="stretch")
-
         hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
         hl_table([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                        tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
-                       tx("Câu đã sai", "Questions missed"): ", ".join(q_short(q) for q in r["questions"]) or "–"} for r in ws],
+                       tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws],
                      hide_index=True, width="stretch")
 
         hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
         bad = sorted((x for x in subs if x["result"] != "dung"), key=lambda x: x["ts"], reverse=True)
         hl_table([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0], tx("Lớp", "Class"): cr.split_student(x["student"])[1] or x["code"],
-                       tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): q_short(x["q"]), tx("Chủ đề", "Topic"): x["topic"],
+                       tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): x["q"], tx("Chủ đề", "Topic"): x["topic"],
                        tx("Dạng", "Type"): {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(x["kind"], x["kind"]),
-                       tx("Lỗi", "Error"): _ERR_LABEL.get(x["result"], x["result"]), tx("Nhận xét", "Details"): wrong_note(x),
                        tx("Lần thử", "Attempt"): x["attempt"]} for x in bad[:300]],
                      hide_index=True, width="stretch")
         if len(bad) > 300:
