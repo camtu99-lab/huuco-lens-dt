@@ -2,7 +2,7 @@ import base64
 import copy
 import csv
 import hashlib
-from formula_input import formula_to_smiles
+from formula_input import formula_to_smiles, condensed_to_smiles, smiles_to_condensed
 import hmac
 import html
 import io
@@ -38,7 +38,7 @@ MAX_PER_SESSION = int(st.secrets.get("MAX_PER_SESSION", 15))
 MAX_PER_DAY = int(st.secrets.get("MAX_PER_DAY", 0) or 0)   # 0 = không giới hạn; tính theo từng học sinh có tên
 BENCH_MAX = int(st.secrets.get("BENCH_MAX", 30))
 
-APP_NAME = st.secrets.get("APP_NAME", "MolSnap")
+APP_NAME = st.secrets.get("APP_NAME", "ChemOrg")
 APP_ICON = st.secrets.get("APP_ICON", "🧪")
 
 st.set_page_config(page_title=APP_NAME, page_icon=APP_ICON, layout="wide", initial_sidebar_state="auto")
@@ -469,11 +469,44 @@ QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản
 "de_bai" là mảng rỗng nếu ảnh chỉ có phương trình mà không có câu hỏi hay yêu cầu nào; nếu ảnh có đề bài thì mỗi câu một phần tử.
 Mỗi phần tử của "phan_ung" có đầy đủ các trường như trên và được phân tích độc lập với các phần tử khác.
 Về cong_thuc: viết công thức phân tử gọn, chỉ số là số thường (H2SO4, [Ag(NH3)2]OH, CH2OH(CHOH)4COONH4), ion ghi điện tích sau dấu mũ (Fe^3+, SO4^2-, NH4^+, OH^-, Ag^+); không ghi kèm tên, trạng thái hay chữ giải thích trong cong_thuc.
+Về chất hữu cơ: smiles phải đúng đồng phân với tên chất (1,2-đibrompropan là CC(Br)CBr, không phải 1,3). Trường ten chỉ ghi tên chất; điều chưa chắc ghi vào luu_y.
 Về chat_oxi_hoa và chat_khu: ghi đúng chuỗi cong_thuc của chất đó như trong chat_tham_gia.
 Về tác nhân chỉ ghi trên mũi tên: nếu chất khử hoặc chất oxi hóa chỉ được ghi trên mũi tên (LiAlH4, NaBH4...) và phương trình trong ảnh không tự cân bằng được vì thiếu tác nhân đó, thì giữ tên tác nhân trong dieu_kien và thêm vào chat_tham_gia chất tương đương [H] (cong_thuc "[H]", ten "hiđro mới sinh [H] (từ LiAlH4)", smiles "[H]") với he_so đủ để cân bằng, ví dụ glucose bị khử thành sobitol thì thêm 2 [H]. Tương tự dùng [O] cho chất oxi hóa chỉ ghi trên mũi tên (KMnO4, K2Cr2O7...). Nếu H2, O2 đã ghi rõ trong phương trình thì giữ nguyên.
 Về hệ số có chữ n (6nCO2, nC6H12O6): he_so ghi phần số nguyên (6, hoặc 1 nếu chỉ có n); phuong_trinh vẫn chép nguyên văn.
 Về oxi_hoa_khu (áp dụng cho từng phương trình): liệt kê MỌI nguyên tố của MỌI chất (kể cả nguyên tố không đổi số oxi hóa) để tổng số nguyên tử và tổng số oxi hóa khớp công thức và điện tích của chất đó. Nếu trong một chất cùng một nguyên tố có nhiều số oxi hóa khác nhau (ví dụ C trong chất hữu cơ) thì ghi mỗi số oxi hóa một mục riêng với n tương ứng. Chất đơn chất có số oxi hóa 0. Ion ghi theo điện tích của ion.
 Nếu không có phương trình phản ứng nào hoặc không đọc được, trả về "phan_ung" là mảng rỗng và giải thích trong luu_y_chung."""
+
+
+def fix_structures(res):
+    """Viết lại công thức chất hữu cơ mạch hở theo đúng SMILES (hình vẽ), để công thức, phương trình và hình luôn khớp nhau."""
+    for r in reactions_of(res):
+        new = {}
+        for sp in (r.get("chat_tham_gia") or []) + (r.get("san_pham") or []):
+            old, smi = str(sp.get("cong_thuc") or ""), sp.get("smiles") or ""
+            cond = smiles_to_condensed(smi)
+            got, want = rx_parse_formula(old), _species_atoms_charge(sp)
+            if not cond or got is None or want is None or got[0] != want[0]:
+                continue   # SMILES khác số nguyên tử thì không dùng để sửa
+            typed = condensed_to_smiles(old)
+            if typed and typed != Chem.MolToSmiles(Chem.MolFromSmiles(smi), isomericSmiles=False):
+                note = f"Đã sửa công thức {old} thành {cond} cho khớp cấu tạo. Hãy đối chiếu với tên chất."
+                r["luu_y"] = _as_list(r.get("luu_y")) + [note]
+            sp["cong_thuc"] = new[old] = cond
+        if not new:
+            continue
+        pat = re.compile("(?<![A-Za-z=≡()\\[\\]-])(" + "|".join(map(re.escape, sorted(new, key=len, reverse=True))) + ")(?![A-Za-z0-9=≡()\\[\\]]|-(?!>))")
+        swap = lambda t: pat.sub(lambda m: new[m.group(1)], str(t or ""))
+        # hệ số viết liền trước công thức (2C2H5OH) được tách ra để thay đúng
+        for k in ("phuong_trinh", "phuong_trinh_can_bang"):
+            if r.get(k):
+                r[k] = swap(re.sub(r"(^|\+\s*|->\s*|→\s*)(\d+)(?=[A-Z])", r"\1\2 ", r[k]))
+        ox = r.get("oxi_hoa_khu") or {}
+        for k in ("chat_oxi_hoa", "chat_khu"):
+            if ox.get(k):
+                ox[k] = [new.get(f, f) for f in _as_list(ox[k])]
+        for it in ox.get("so_oxi_hoa") or []:
+            it["cong_thuc"] = new.get(it.get("cong_thuc"), it.get("cong_thuc"))
+    return res
 
 
 def analyze_reaction(img_bytes, text):
@@ -485,6 +518,7 @@ def analyze_reaction(img_bytes, text):
     else:
         res = ask_ai([head + f"Phương trình: {text}\n" + RFMT])
     res["_v"] = RX_BUILD
+    fix_structures(res)
     try:   # ảnh có đề bài: giải luôn các câu hỏi dựa trên dữ kiện đã phân tích; lỗi thì vẫn giữ phần phân tích phương trình
         sol = solve_questions(res)
         if sol:
@@ -494,7 +528,7 @@ def analyze_reaction(img_bytes, text):
     return res
 
 
-RX_BUILD = "2026-11-12 · lời giải v3"   # hiện trên màn hình để biết app đang chạy bản nào
+RX_BUILD = "2026-12-10 · công thức cấu tạo v4"   # hiện trên màn hình để biết app đang chạy bản nào
 
 
 RULES_SOLVE = """Bạn là giáo viên Hóa học Việt Nam. Hãy giải từng câu hỏi dưới đây theo chương trình SGK Việt Nam (Hóa 8-12), chỉ dựa vào các câu hỏi và các phương trình đã được phân tích (số oxi hóa, chất oxi hóa, chất khử đã được máy kiểm chứng). Giải thích và kết luận của từng phản ứng phải khớp với dữ kiện đã phân tích, không được mâu thuẫn với chúng.
@@ -960,6 +994,8 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .rxrole small{display:block;font-weight:800;font-size:.76rem;line-height:1.35;margin-bottom:.2rem}
 .rxrole b{display:block;font-size:1.15rem;color:#0d2532}
 .rxrole span{display:block;font-size:.85rem;color:#57817f;margin-bottom:.25rem}
+.block-container [data-testid="stMarkdownContainer"] .rxrole b,.block-container [data-testid="stMarkdownContainer"] .rxbal .eq :is(span:not(.ar),b,sub,sup){color:#0d2532!important;-webkit-text-fill-color:#0d2532}
+.block-container [data-testid="stMarkdownContainer"] .rxbal .ar{color:#047857!important}
 .rxrole.ox{background:#ffe9e0;border:1px solid #ffc9b3}.rxrole.ox small{color:#b42318}
 .rxrole.rd{background:#e1eff6;border:1px solid #b4d8e9}.rxrole.rd small{color:#138f8f}
 .rxhalf{margin-top:.6rem;font-size:.95rem;line-height:1.75;color:#0d2532}.rxhalf u{text-decoration:none;font-weight:800;color:#b45309}
@@ -983,6 +1019,11 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .rxfinal div{font-size:1.15rem;line-height:1.9}.rxfinal div b{font-size:1.3rem;color:#a7f3d0}
 .rxpills span.p0{color:#fff;background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 0.3rem .8rem rgba(5,150,105,.3)}
 .rxpills span.p1{color:#0fa19f;background:#e1eff6}.rxpills span.p2{color:#d97706;background:#fff1dc}.rxpills span.p3{color:#4fa3db;background:#e0edf6}.rxpills span.p4{color:#0f9db3;background:#ddedf5}
+.block-container [data-testid="stMarkdownContainer"] .rxq :is(h4,h4 span,p b,td span:not(.rxtag),th){color:#163240!important;-webkit-text-fill-color:#163240}
+.block-container [data-testid="stMarkdownContainer"] .rxq .rxtag{color:#0d2532!important;-webkit-text-fill-color:#0d2532;display:inline-block;white-space:normal;border-radius:.8rem}
+.rxtbl td:last-child{white-space:normal;text-align:left}
+@media(max-width:640px){.rxtbl,.rxtbl tbody,.rxtbl tr,.rxtbl td{display:block;width:100%}.rxtbl thead{display:none}
+.rxtbl tr{border:1px solid #d8ebf4;border-radius:.9rem;padding:.4rem .6rem;margin-bottom:.7rem}.rxtbl td{border:0;padding:.3rem 0}}
 </style>"""
 
 
@@ -1050,8 +1091,20 @@ def render_solution(sol):
                     unsafe_allow_html=True)
 
 
+def one_lang(o, L):
+    """Kết quả AI dạng song ngữ 'Việt | English': chỉ giữ phần đúng ngôn ngữ đang chọn."""
+    if isinstance(o, dict):
+        return {k: one_lang(v, L) for k, v in o.items()}
+    if isinstance(o, list):
+        return [one_lang(v, L) for v in o]
+    if L in ("vi", "en") and isinstance(o, str) and o.count(" | ") == 1:
+        return o.split(" | ")[0 if L == "vi" else 1].strip()
+    return o
+
+
 def render_reactions(res):
     """Hiện tất cả phương trình AI đọc được: bảng tổng quan rồi mỗi phương trình một thẻ riêng, hiện sẵn toàn bộ."""
+    res = one_lang(res, i18n.lang())
     items = reactions_of(res)
     general = _as_list((res or {}).get("luu_y_chung")) if isinstance(res, dict) else []
     st.markdown(RX_CSS, unsafe_allow_html=True)
@@ -4923,7 +4976,7 @@ def mindmap_ui():
 
 # ---------------- Giao diện ----------------
 # ====================================================================
-#  GIAO DIỆN MolSnap (thay thế lớp giao diện cũ, giữ nguyên toàn bộ logic phía trên)
+#  GIAO DIỆN ChemOrg (thay thế lớp giao diện cũ, giữ nguyên toàn bộ logic phía trên)
 # ====================================================================
 def _uri(svg):
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode()
@@ -6279,7 +6332,7 @@ function drawHud(t) {
   const si = curStep(t), s = steps[si], n = steps.length - 1;
   g.fillStyle = "rgba(7,24,33,.7)"; g.fillRect(0, 0, W, 44);
   g.fillStyle = "#fff"; g.textAlign = "left"; g.font = `bold 21px ${FONT}`; g.fillText(sub(D.ten || "Mô phỏng thí nghiệm"), 18, 29);
-  g.fillStyle = "#06e1e5"; g.font = `13px ${FONT}`; g.textAlign = "right"; g.fillText("MolSnap · Mô phỏng thí nghiệm", W - 16, 28);
+  g.fillStyle = "#06e1e5"; g.font = `13px ${FONT}`; g.textAlign = "right"; g.fillText("ChemOrg · Mô phỏng thí nghiệm", W - 16, 28);
   if (s.end) return;
   const x = 20, y = 440, w = W - 40, h = 90; g.fillStyle = "rgba(7,24,33,.86)"; rrect(x, y, w, h, 14); g.fill();
   g.fillStyle = "#6ee7ff"; g.textAlign = "left"; g.font = `bold 16px ${FONT}`; g.fillText(`Bước ${si + 1}/${n}  ·  ${s.tieu_de || ""}`, x + 16, y + 24);
@@ -6790,15 +6843,25 @@ def sim_spoken(text):
 @st.cache_data(show_spinner=False, max_entries=80)
 def _tts_wav(text, model, voice):
     """Thu giọng đọc bằng Gemini TTS: trả về (tệp WAV dạng data URI, thời lượng giây).
-    Model 3.8 coi toàn bộ chữ gửi vào là lời cần đọc (câu dặn giọng sẽ bị đọc to) nên chỉ gửi lời đọc, và trả về WAV có sẵn tiêu đề.
-    Model 2.5 cần câu dặn giọng và trả về PCM thô."""
-    import wave
-    is38 = "3.8" in model
-    resp = get_client().models.generate_content(
-        model=model, contents=text if is38 else "Hãy đọc to bằng giọng nữ giáo viên Việt Nam, ấm áp, tự nhiên, tốc độ vừa phải, ngắt nghỉ đúng dấu câu: " + text,
-        config=types.GenerateContentConfig(response_modalities=["AUDIO"], speech_config=types.SpeechConfig(
-            voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice)))))
-    data = resp.candidates[0].content.parts[0].inline_data.data
+    Gọi thẳng Interactions API (REST) vì generateContent báo lỗi 400 "Unknown name speechConfig"; cách này không phụ thuộc phiên bản google-genai.
+    Model 3.8 coi toàn bộ chữ gửi vào là lời cần đọc (câu dặn giọng sẽ bị đọc to) nên chỉ gửi lời đọc; model cũ hơn cần câu dặn giọng."""
+    import wave, urllib.request, urllib.error
+    prompt = text if "3.8" in model else "Hãy đọc to bằng giọng nữ giáo viên Việt Nam, ấm áp, tự nhiên, tốc độ vừa phải, ngắt nghỉ đúng dấu câu: " + text
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/interactions",
+        data=json.dumps({"model": model, "input": prompt, "response_format": {"type": "audio"},
+                         "generation_config": {"speech_config": [{"voice": voice}]}, "store": False}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-goog-api-key": st.secrets["GEMINI_API_KEY"]})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.load(r)
+    except urllib.error.HTTPError as e:   # giữ nguyên mã và nội dung lỗi để phần xử lý hạn mức (429) đọc được
+        raise RuntimeError(f"{e.code} {e.read().decode('utf-8', 'replace')}") from None
+    chunks = [base64.b64decode(c["data"]) for step in res.get("steps", []) if step.get("type") == "model_output"
+              for c in step.get("content", []) if c.get("type") == "audio" and c.get("data")]
+    if not chunks:
+        raise RuntimeError("Gemini không trả về âm thanh: " + json.dumps(res, ensure_ascii=False)[:200])
+    data = chunks[-1] if chunks[-1][:4] == b"RIFF" else b"".join(chunks)
     if data[:4] == b"RIFF":
         try:
             with wave.open(io.BytesIO(data), "rb") as w:
@@ -7110,8 +7173,6 @@ def _sim_ui(top):
     st.divider()
     custom = st.session_state.get("sim_custom")
     page = sim_html(sc, custom)
-    if st.session_state.get("voice_note"):
-        st.caption("🔈 Giọng đọc của phim này: " + st.session_state.voice_note)
     if hasattr(st, "iframe"):
         st.iframe(page, height=600)
     else:
@@ -9605,7 +9666,7 @@ def sidebar_account():
 
 _ACCT_SLOT = None
 with st.sidebar:
-    st.markdown(f'<div class="sb-brand"><img src="{_uri(LOGO_SVG)}"><div><b>{html.escape(APP_NAME[:3])}<i>{html.escape(APP_NAME[3:])}</i></b>'
+    st.markdown(f'<div class="sb-brand"><img src="{_uri(LOGO_SVG)}"><div><b>{html.escape(APP_NAME[:4])}<i>{html.escape(APP_NAME[4:])}</i></b>'
                 f'<span>Premium AI Chemistry Platform</span></div></div>', unsafe_allow_html=True)
     with st.container(key="sidenav"):
         _cur_nav = st.session_state.get("nav", HOME)

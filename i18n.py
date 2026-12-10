@@ -1,4 +1,4 @@
-"""Song ngữ Việt – Anh (bilingual Vietnamese – English) cho MolSnap.
+"""Song ngữ Việt – Anh (bilingual Vietnamese – English) cho ChemOrg.
 
 Ba chế độ, chọn ở thanh bên (session_state["lang"]):
     "vi"  Tiếng Việt (mặc định, giao diện cũ giữ nguyên)
