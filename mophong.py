@@ -283,7 +283,8 @@ Chỉ trả JSON: {"muc":[...],"ghi_chu":""}. Mỗi phần tử của "muc" thu�
 2) Xen phủ obitan σ, π: {"loai":"ob","ten":"công thức","smiles":"SMILES của đúng 1 phân tử cộng hóa trị","note":"số liên kết σ, π và kiểu xen phủ"}
 3) Tương tác lưỡng cực cảm ứng (van der Waals): {"loai":"dip","ten":"tên ngắn","a":"tên chất A","b":"tên chất B","kieu":"london" hoặc "debye","phan_cuc":số từ 1 đến 3 (độ phân cực hóa tương đối),"note":"giải thích"}
  - Với debye, A là phân tử có cực.
-Nếu người dùng chỉ ghi tên chất hoặc yêu cầu đầy đủ, hãy tạo đủ cả 3 loại phù hợp với chất đó. Nếu chỉ hỏi một loại thì chỉ trả loại đó. Tối đa 6 mục.
+Mặc định tạo đủ cả 3 loại, mỗi loại ít nhất 1 mục (ví dụ "ethanol trong nước": hb ethanol–nước, ob ethanol, ob nước, dip giữa hai phân tử ethanol).
+Chỉ trả một loại khi người dùng nói rõ chỉ muốn loại đó (ví dụ "xen phủ", "liên kết hydrogen", "London"). Tối đa 6 mục.
 Note viết tiếng Việt, 2-3 câu. Liên kết ion, kim loại hoặc nội dung ngoài 3 loại trên: để "muc" rỗng và giải thích trong "ghi_chu"."""
 
 
