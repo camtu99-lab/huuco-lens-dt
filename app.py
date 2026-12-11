@@ -3547,7 +3547,7 @@ def answer_sheet_ui(a, atts=(), side=None):
     blocks = _exam_blocks(au, atts)
     plan = exam_plan(blocks, sh) if blocks else None
     o_m = _opts_of(aid)
-    micro = bool(o_m["micro"]) and bool(plan) and not sh.get("tl")      # micro-quiz cần đề đã ghép vào phiếu và không có phần tự luận
+    micro = bool(o_m["micro"]) and bool(plan)      # micro-quiz cần đề đã ghép được vào phiếu
     if mine and not st.session_state.get(f"_redo_{aid}"):
         _review_ui(a, sh, plan, mine[-1], cr.sheet_review(au, aid))
         if st.button(tx("🔁 Làm lại bài", "🔁 Retake"), key=f"redo_{aid}"):
@@ -3608,9 +3608,9 @@ def answer_sheet_ui(a, atts=(), side=None):
     _total = len(sh["mc"]) + sum(len(x) for x in sh["tf"]) + len(sh["sa"])
     go = go_left = forced = False
     if o_m["micro"] and not micro:
-        st.caption(tx("ℹ️ Micro-quiz cần đề đã ghép được vào phiếu và không có phần tự luận, nên bài này hiển thị bình thường.", "ℹ️ Micro-quiz needs an exam matched to the sheet and no essay part, so this one is shown normally."))
+        st.caption(tx("ℹ️ Micro-quiz cần file đề .docx đính kèm và ghép được ô trả lời vào đề (hiện chưa ghép được), nên bài này hiển thị bình thường.", "ℹ️ Micro-quiz needs the attached .docx exam to be matched with the answer boxes (it is not), so this one is shown normally."))
     if micro:
-        r_ = _micro_sheet_ui(sh, plan, widget, mc, tf, sa, o_m, aid, n, is_test)
+        r_ = _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o_m, aid, n, is_test)
         if not r_:
             return
         go, go_left, forced = r_ == "done", r_ == "left", True
@@ -3984,22 +3984,22 @@ def _plan_groups(plan):
 
 
 def _ms_key(aid, n, w):
-    return f"sm_{aid}_{n}_{w[1]}" if w[0] == "mc" else f"st_{aid}_{n}_{w[1]}_{w[2]}" if w[0] == "tf" else f"ss_{aid}_{n}_{w[1]}"
+    return f"sm_{aid}_{n}_{w[1]}" if w[0] == "mc" else f"st_{aid}_{n}_{w[1]}_{w[2]}" if w[0] == "tf" else f"sl_{aid}_{n}_{w[1]}" if w[0] == "tl" else f"ss_{aid}_{n}_{w[1]}"
 
 
 def _ms_adv(S, ws, aid, n, pos, sec):
     for w in ws:
         v = st.session_state.get(_ms_key(aid, n, w))
-        S["ans"][w] = (v == tx("Đúng", "True") if v is not None else None) if w[0] == "tf" else (v or "").strip()[:60] if w[0] == "sa" else (v or "")
+        S["ans"][w] = (v == tx("Đúng", "True") if v is not None else None) if w[0] == "tf" else (v or "").strip()[:60] if w[0] == "sa" else (v or "")[:cr.TL_CHARS] if w[0] == "tl" else (v or "")
     S["pos"] = pos + 1
-    S["dl"] = time.time() + sec
+    S["dl"] = 0.0                      # đồng hồ câu sau bắt đầu chạy khi câu đó hiện ra
 
 
 def _ms_leave(S, total):
     S["pos"], S["left"] = total, True
 
 
-def _micro_sheet_ui(sh, plan, widget, mc, tf, sa, o, aid, n, guard_on):
+def _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o, aid, n, guard_on):
     """Micro-quiz cho phiếu trả lời có đề: mỗi lần một câu (đề + ô trả lời), thứ tự riêng từng học sinh, đồng hồ từng câu, không quay lại.
     Trả về None khi đang làm, 'done' khi đã hết câu, 'left' khi rời trang (chế độ tập trung); khi xong thì điền sẵn mc/tf/sa."""
     au, sec = cur_auth(), int(o["sec"])
@@ -4010,7 +4010,8 @@ def _micro_sheet_ui(sh, plan, widget, mc, tf, sa, o, aid, n, guard_on):
     order = cr.question_order(f"{aid}.sheet", au["key"], total, o["shuffle"])
     S = st.session_state.setdefault(f"_ms_{aid}_{n}", {"pos": -1, "ans": {}, "dl": 0.0, "left": False})
     if S["pos"] < 0:
-        st.info(tx(f"⚡ Micro-quiz: {total} câu, mỗi câu {sec} giây, mỗi lần chỉ hiện một câu. Hết giờ tự sang câu sau và không quay lại được. Câu chưa trả lời tính là sai.",
+        st.info(tx(f"⚡ Micro-quiz: {total} câu, mỗi câu {sec} giây, mỗi lần chỉ hiện một câu. Hết giờ tự sang câu sau và không quay lại được. Câu chưa trả lời tính là sai."
+                   + (" Câu tự luận được nhiều thời gian hơn và chỉ nộp bằng cách gõ chữ (không tải ảnh/tệp được ở chế độ này)." if sh.get("tl") else ""),
                    f"⚡ Micro-quiz: {total} questions, {sec} s each, one at a time, no going back. Unanswered counts as wrong."))
         if guard_on:
             st.warning(tx("⚠️ Chế độ tập trung: rời khỏi trang là bài tự nộp.", "⚠️ Focus mode: leaving the page submits the test."))
@@ -4029,11 +4030,16 @@ def _micro_sheet_ui(sh, plan, widget, mc, tf, sa, o, aid, n, guard_on):
                         tf[(w[1], w[2])] = v
                     elif w[0] == "sa":
                         sa[w[1]] = v or ""
+                    elif w[0] == "tl":
+                        tl[w[1]] = v or ""
         st.session_state.pop(f"_ms_{aid}_{n}", None)
         return "left" if S["left"] else "done"
     pos = S["pos"]
     items = units[order[pos]]
     wl = [w for _, ws in items for w in ws]
+    usec = max(sec * 5, 300) if any(w[0] == "tl" for w in wl) else sec          # câu tự luận được nhiều thời gian hơn
+    if not S["dl"]:
+        S["dl"] = time.time() + usec
     left = S["dl"] - time.time()
     if left < -3:                                         # quá giờ mà đồng hồ trình duyệt không chạy: chốt câu này
         _ms_adv(S, wl, aid, n, pos, sec)
@@ -4065,7 +4071,7 @@ def _micro_quiz_ui(a, x, qs, o, k):
         st.info(tx(f"⚡ Micro-quiz: {n} câu, mỗi câu {sec} giây, mỗi lần chỉ hiện một câu, hết giờ tự sang câu sau và không quay lại được. Câu chưa trả lời tính là sai.",
                    f"⚡ Micro-quiz: {n} questions, {sec} s each, one at a time, no going back. Unanswered counts as wrong."))
         if st.button(tx("▶️ Bắt đầu", "▶️ Start"), key=k + "_mqs", type="primary"):
-            S["pos"], S["dl"] = 0, time.time() + sec
+            S["pos"], S["dl"] = 0, 0.0
             st.rerun()
         return
     if S["pos"] >= n:
@@ -5219,9 +5225,10 @@ def _mm_photo_inputs(top):
 
 def _mm_topic_inputs(top):
     voice_text_input("mm_topic", "Chủ đề hoặc tên chất", "Ví dụ: Ancol, Etanol, Phản ứng thế, Este và lipit")
-    cols = st.columns(len(MM_EXAMPLES))
-    for c, t in zip(cols, MM_EXAMPLES):
-        c.button(t, key=f"mm_ex_{t}", on_click=_set_topic, args=(t,), width="stretch")
+    for r0 in range(0, len(MM_EXAMPLES), 2):                 # 2 nút mỗi hàng để tên dài không bị cắt / mất chữ ở khung hẹp
+        cols = st.columns(2)
+        for c, t in zip(cols, MM_EXAMPLES[r0:r0 + 2]):
+            c.button(t, key=f"mm_ex_{t}", on_click=_set_topic, args=(t,), width="stretch")
     level = st.radio("Mức chi tiết", ["Gọn (4 nhánh, mỗi nhánh 2-3 ý)", "Đầy đủ (6 nhánh, mỗi nhánh 3-4 ý)"], horizontal=True, key="mm_level")
     topic = st.session_state.get("mm_topic", "").strip()
     if st.button("Tạo sơ đồ tư duy", type="primary", disabled=not topic, key="mm_go"):
