@@ -3913,10 +3913,10 @@ def teacher_options_ui(a):
                      hide_index=True, width="stretch")
 
 
-def teacher_receipt_ui():
+def teacher_receipt_ui(key="rc_check"):
     """Giáo viên nhập mã học sinh ghi trong vở / in trên file để biết mã đó cấp cho ai, bài nào, lúc nào."""
     with st.expander(tx("🧾 Tra mã xác nhận của học sinh", "🧾 Check a student's receipt code")):
-        c = st.text_input(tx("Mã (dạng ABCD-EFGH)", "Code (ABCD-EFGH)"), key="rc_check", max_chars=12)
+        c = st.text_input(tx("Mã (dạng ABCD-EFGH)", "Code (ABCD-EFGH)"), key=key, max_chars=12)
         if c.strip():
             try:
                 v = cr.verify_receipt(cur_auth(), c)
@@ -8272,7 +8272,7 @@ def teacher_results_ui(cat=cr.TEST):
     cls = _t_class_pick(f"tr_{cat}_cls")
     if not cls:
         return
-    teacher_receipt_ui()
+    teacher_receipt_ui(f"rc_check_{cat}")
     try:
         asgs = [x for x in cr.assignments(cur_auth(), cls) if x["cat"] == cat]
         stu = [cr.identity(cls, n) for n in cr.students(cur_auth(), cls)]
