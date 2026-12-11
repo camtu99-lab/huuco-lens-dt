@@ -4565,7 +4565,7 @@ def _hide_exam_files(au, a, atts):
 
 
 def student_files_ui(a):
-    """Tệp giáo viên đính kèm, phiếu trả lời và khu nộp tệp. Bài đã chia hoạt động thì các phần này nằm trong thẻ hoạt động, không lặp lại ở dưới."""
+    """Tệp giáo viên đính kèm và phiếu trả lời. Bài đã chia hoạt động thì các phần này nằm trong thẻ hoạt động, không lặp lại ở dưới."""
     au = cur_auth()
     try:
         atts = cr.list_files(au, a["id"], kind=cr.ATT)
@@ -4588,17 +4588,7 @@ def student_files_ui(a):
         if not split and not _hide_exam_files(au, a, atts):
             file_rows_ui(atts, f"sa_{a['id']}", compact=True)
     _sheet_with_exam(a, atts, split)
-    if a.get("cat") == cr.TEST:          # bài kiểm tra: không có khu nộp tệp, chỉ làm trên phiếu
-        return
-    try:
-        mine = cr.list_files(au, a["id"], kind=cr.SUBF)
-    except OSError:
-        st.error(hs.last_error)
-        return
-    with st.expander(tx("📤 Nộp tệp bài làm", "📤 Submit a file"), expanded=bool(mine)):
-        if mine:
-            file_rows_ui(mine, f"sm_{a['id']}", can_delete=True)
-        upload_ui(a["id"], cr.SUBF, f"su_{a['id']}", tx("Chọn tệp bài làm (ảnh, PDF, Word…)", "Choose your file (photo, PDF, Word…)"), True)
+
 
 
 def _cat_label(c):
