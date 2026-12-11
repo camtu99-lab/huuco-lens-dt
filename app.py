@@ -3919,22 +3919,8 @@ def opts_editor_ui(key, ex=None):
 def student_options_ui(a):
     """Nhắc học sinh các yêu cầu của bài và cho biết dấu vết tự học hiện có."""
     o = _opts_of(a["id"])
-    if o["feature"]:
-        st.info("📌 " + {"mindmap": tx("Bài này yêu cầu nộp sơ đồ tư duy xuất từ tab Sơ đồ tư duy (PNG hoặc PowerPoint).", "This task needs a mind map exported from the Mind map tab (PNG/PowerPoint)."),
-                         "draw": tx("Bài này yêu cầu làm bài Vẽ công thức cấu tạo ở tab Luyện tập (máy chấm cấu trúc bằng RDKit).", "This task needs the structural formula drawing exercise in the Practice tab (graded by RDKit).")}[o["feature"]])
-    if o["trace"]:
-        try:
-            t = cr.trace(cur_auth(), a["id"])
-        except (OSError, cr.Denied):
-            t = None
-        if t:
-            msg = tx(f"Dấu vết tự học từ lúc giao bài: {t['visits']} lượt đăng nhập · {t['lookups']} lượt tra cứu · {t['bank']} câu làm trên ngân hàng đề (cần tối thiểu {t['need']}).",
-                     f"Study activity since assigned: {t['visits']} visits · {t['lookups']} lookups · {t['bank']} bank questions (minimum {t['need']}).")
-            (st.success if t["ok"] else st.warning)(("✅ " if t["ok"] else "⚠️ " + tx("Bài chưa được công nhận. ", "Not recognised yet. ")) + msg)
     if o["focus"]:
         st.caption(tx("🎯 Chế độ tập trung đang bật: rời khỏi trang làm bài là phiếu tự nộp.", "🎯 Focus mode is on: leaving the page submits the sheet."))
-    if o["lock_clear"]:
-        st.caption(tx("🔒 Giáo viên đang khóa nút Xóa lịch sử cho đến hạn nộp.", "🔒 Your teacher has locked Clear history until the due date."))
 
 
 def teacher_options_ui(a):
@@ -4631,8 +4617,6 @@ def practice_assign_ui(cat=None):
     student_activities_ui(a)
     student_files_ui(a)
     if not a["questions"]:
-        if not _assignment_activities(a):
-            st.info(tx("Bài này không có câu luyện tập từng chất. Hãy xem đề, làm phiếu trả lời và nộp tệp bài làm ở trên (nếu có).", "No per-compound practice here. Use the files, answer sheet and file upload above."))
         return
     try:
         prog = cr.progress(a, cr.submissions(au, aid=a["id"])).get(me, {})
