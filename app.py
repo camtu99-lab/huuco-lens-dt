@@ -3274,8 +3274,8 @@ _EXAM_CSS += _FMT_RULES + "</style>"
 
 _EXAM2_CSS = """<style>
 /* Giao diện làm bài theo kiểu thi V-SAT trên máy tính: thanh tiêu đề xanh đậm, nền xám xanh nhạt, thẻ câu hỏi phẳng, bảng danh sách câu hỏi, nút Nộp bài xanh lá */
-div[data-testid="stForm"]:has(.exam-mark){background:#eef3f9!important;border:1px solid #c5d3e3!important;border-radius:10px!important;padding:0 1rem 1.1rem!important;overflow:hidden;box-shadow:none}
-div[data-testid="stForm"]:has(.exam-mark) .eh{margin:0 -1rem 1rem;padding:.7rem 1.1rem .6rem;background:#0b5394;border-radius:0;color:#fff;font-family:Inter,Arial,sans-serif}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]){background:#eef3f9!important;border:1px solid #c5d3e3!important;border-radius:10px!important;padding:0 1rem 1.1rem!important;overflow:hidden;box-shadow:none}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .eh{margin:0 -1rem 1rem;padding:.7rem 1.1rem .6rem;background:#0b5394;border-radius:0;color:#fff;font-family:Inter,Arial,sans-serif}
 .eh .eh-top{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
 .eh .eh-l{flex:1 1 14rem;min-width:0}
 .eh .eh-t{display:block;font-size:1.05rem;font-weight:800;letter-spacing:.02em;color:#fff!important;line-height:1.25;text-transform:uppercase}
@@ -3290,38 +3290,43 @@ div[data-testid="stForm"]:has(.exam-mark) .eh{margin:0 -1rem 1rem;padding:.7rem 
 .eh .eh-nav span{display:inline-flex;align-items:center;justify-content:center;min-width:2.1rem;height:2.1rem;padding:0 .3rem;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#1f2d3d!important;font-size:.9rem;font-weight:700;cursor:pointer;user-select:none}
 .eh .eh-nav span.done{background:#0b5394;border-color:#7fb0e6;color:#fff!important}
 .eh .eh-nav span:hover{border-color:#fbbf24;box-shadow:0 0 0 2px rgba(251,191,36,.55)}
-div[data-testid="stForm"]:has(.exam-mark) .exam{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
   padding:.15rem .3rem!important;margin:.3rem 0!important;font-size:1.12rem;line-height:1.6;text-align:left}
-div[data-testid="stForm"]:has(.exam-mark) .exam,div[data-testid="stForm"]:has(.exam-mark) .exam *{color:#1f2d3d!important;-webkit-text-fill-color:#1f2d3d!important}
-div[data-testid="stForm"]:has(.exam-mark) .exam td,div[data-testid="stForm"]:has(.exam-mark) .exam th{border-color:#cbd5e1!important}
-div[data-testid="stForm"]:has(.exam-mark) .exam.stmt{background:transparent!important;border:0!important;box-shadow:none!important;padding:.1rem .3rem!important;margin:.15rem 0!important}
-div[data-testid="stForm"]:has(.exam-mark) .exam.opts table{border-collapse:separate!important;border-spacing:.5rem 0!important;border:0!important;width:100%}
-div[data-testid="stForm"]:has(.exam-mark) .exam.opts td,div[data-testid="stForm"]:has(.exam-mark) .exam.opts th{border:0!important;padding:.25rem .5rem!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam,:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam *{color:#1f2d3d!important;-webkit-text-fill-color:#1f2d3d!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam td,:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam th{border-color:#cbd5e1!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam.stmt{background:transparent!important;border:0!important;box-shadow:none!important;padding:.1rem .3rem!important;margin:.15rem 0!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam.opts table{border-collapse:separate!important;border-spacing:.5rem 0!important;border:0!important;width:100%}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam.opts td,:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam.opts th{border:0!important;padding:.25rem .5rem!important}
 .exam .qb{display:inline-block;background:#0b5394;color:#fff!important;-webkit-text-fill-color:#fff!important;border-radius:6px;padding:.1rem .7rem;margin-right:.5rem;font-weight:700;font-size:1rem;font-family:Inter,Arial,sans-serif}
-div[data-testid="stForm"]:has(.exam-mark) .exam .qb{color:#fff!important;-webkit-text-fill-color:#fff!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label *,
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label *,
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextArea"] > label *{color:#1f2d3d!important;font-weight:700}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [role="radiogroup"]{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:.45rem;width:100%;align-items:flex-start!important;align-content:flex-start}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]){flex:1 1 3.6rem;min-width:0;height:auto!important;min-height:0!important;max-height:4.2rem;align-self:flex-start;display:flex;align-items:center;margin:0!important;padding:.5rem .8rem!important;
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .exam .qb{color:#fff!important;-webkit-text-fill-color:#fff!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] > label,:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] > label *,
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stTextInput"] > label,:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stTextInput"] > label *,
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stTextArea"] > label *{color:#1f2d3d!important;font-weight:700}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] [role="radiogroup"]{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:.45rem;width:100%;align-items:flex-start!important;align-content:flex-start}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]){flex:1 1 3.6rem;min-width:0;height:auto!important;min-height:0!important;max-height:4.2rem;align-self:flex-start;display:flex;align-items:center;margin:0!important;padding:.5rem .8rem!important;
   background:#fff!important;border:1px solid #cbd5e1!important;border-radius:8px!important;justify-content:center;cursor:pointer;transition:.12s}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]):hover{background:#f1f6fd!important;border-color:#0b5394!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]){background:#dbeafe!important;border-color:#0b5394!important;box-shadow:0 0 0 2px rgba(11,83,148,.25)}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.15rem!important;font-weight:700!important;color:#0b3a68!important;margin:0!important;line-height:1.2!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div{height:auto!important;min-height:0!important;margin:0!important;padding:0!important;gap:.5rem}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div > div:first-child{border-color:#94a3b8!important;background-color:#fff!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#0b5394!important;border-color:#0b5394!important}
-div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"]{background:#fff;border:1px solid #d5dfeb;border-radius:10px;padding:.9rem 1.05rem 1rem;margin:.7rem 0;box-shadow:none;gap:.5rem;scroll-margin-top:4rem}
-div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
-div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam.stmt{background:transparent!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
-div[data-testid="stForm"]:has(.exam-mark) input[type="text"],div[data-testid="stForm"]:has(.exam-mark) textarea{background:#fff!important;color:#1f2d3d!important;-webkit-text-fill-color:#1f2d3d!important;
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]):hover{background:#f1f6fd!important;border-color:#0b5394!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]){background:#dbeafe!important;border-color:#0b5394!important;box-shadow:0 0 0 2px rgba(11,83,148,.25)}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.15rem!important;font-weight:700!important;color:#0b3a68!important;margin:0!important;line-height:1.2!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] [data-testid="stRadioOption"] > div{height:auto!important;min-height:0!important;margin:0!important;padding:0!important;gap:.5rem}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child,:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] [data-testid="stRadioOption"] > div > div:first-child{border-color:#94a3b8!important;background-color:#fff!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) > div:first-child,:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#0b5394!important;border-color:#0b5394!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) div[class*="st-key-qc_"]{background:#fff;border:1px solid #d5dfeb;border-radius:10px;padding:.9rem 1.05rem 1rem;margin:.7rem 0;box-shadow:none;gap:.5rem;scroll-margin-top:4rem}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) div[class*="st-key-qc_"] .exam{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) div[class*="st-key-qc_"] .exam.stmt{background:transparent!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) input[type="text"],:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) textarea{background:#fff!important;color:#1f2d3d!important;-webkit-text-fill-color:#1f2d3d!important;
   border:1px solid #cbd5e1!important;border-radius:7px!important;font-size:1.05rem!important;font-weight:600}
-div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="input"],div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="textarea"]{background:#fff!important;border-radius:7px!important}
-div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"]{background:#10b981!important;color:#fff!important;border:0!important;border-radius:8px!important;padding:.7rem 2.2rem!important;font-size:1.1rem!important;font-weight:700!important;box-shadow:none}
-div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"]:hover{background:#059669!important}
-div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"] p{color:#fff!important;font-size:1.1rem!important;font-weight:700!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"],div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"] *{color:#475569!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] > p,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] strong{color:#1f2d3d!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-baseweb="input"],:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-baseweb="textarea"]{background:#fff!important;border-radius:7px!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) button[kind="primaryFormSubmit"]{background:#10b981!important;color:#fff!important;border:0!important;border-radius:8px!important;padding:.7rem 2.2rem!important;font-size:1.1rem!important;font-weight:700!important;box-shadow:none}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) button[kind="primaryFormSubmit"]:hover{background:#059669!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) button[kind="primaryFormSubmit"] p{color:#fff!important;font-size:1.1rem!important;font-weight:700!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stCaptionContainer"],:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stCaptionContainer"] *{color:#475569!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stMarkdownContainer"] > p,:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stMarkdownContainer"] strong{color:#1f2d3d!important}
+/* nút bấm thường (Câu tiếp / Nộp bài) trong khung từng câu: xanh lá như nút Nộp bài của V-SAT */
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) button[kind="primary"]{background:#10b981!important;color:#fff!important;border:0!important;border-radius:8px!important;padding:.6rem 1.8rem!important;font-weight:700!important;box-shadow:none}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) button[kind="primary"]:hover{background:#059669!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) button[kind="primary"] p{color:#fff!important;font-size:1.05rem!important;font-weight:700!important}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) [data-testid="stRadio"] [data-testid="stWidgetLabel"] p{color:#1f2d3d!important;font-weight:700!important;font-size:1.08rem!important}
 </style>"""
 
 
@@ -3340,6 +3345,23 @@ def _exam_head(is_test, total, title="", who=""):
             f'<span class="eh-pill">{html.escape(tx("Đã làm", "Done"))} <b class="eh-done">0</b> / <b class="eh-tot">{int(total)}</b></span></div>'
             f'<div class="eh-bar"><i></i></div>'
             f'<div class="eh-pal"><b>{html.escape(tx("Danh sách câu hỏi", "Question list"))}</b><div class="eh-nav"></div></div></div>')
+
+
+def _micro_head(is_test, cur, total, title="", who="", done_mode=False):
+    """Thanh tiêu đề xanh đậm kiểu V-SAT cho chế độ từng câu (Câu x / n) và bài quiz; không có bảng danh sách vì không quay lại được."""
+    head_t = (tx("KỲ KIỂM TRA TRÊN MÁY TÍNH (MÔ PHỎNG V-SAT)", "COMPUTER-BASED TEST (V-SAT STYLE)") if is_test
+              else tx("LUYỆN TẬP TRÊN MÁY TÍNH (GIAO DIỆN V-SAT)", "COMPUTER-BASED PRACTICE (V-SAT STYLE)"))
+    sub = [tx("Môn: Hóa học", "Subject: Chemistry")]
+    if title:
+        sub.append(html.escape(str(title)))
+    if who:
+        sub.append(tx("Thí sinh: ", "Candidate: ") + html.escape(str(who)))
+    total = max(int(total), 1)
+    pill = (tx("Đã làm", "Done") + f" <b>{int(cur)}</b> / <b>{total}</b>") if done_mode else (tx("Câu", "Question") + f" <b>{int(cur)}</b> / <b>{total}</b>")
+    pct = round(100 * (int(cur) if done_mode else max(int(cur) - 1, 0)) / total)
+    return (f'<div class="eh"><div class="eh-top"><div class="eh-l"><b class="eh-t">{html.escape(head_t)}</b>'
+            f'<span class="eh-sub">{" · ".join(sub)}</span></div><span class="eh-pill">{pill}</span></div>'
+            f'<div class="eh-bar"><i style="width:{pct}%"></i></div></div>')
 
 
 _EXAM_PROGRESS_JS = """<script>
@@ -3660,7 +3682,7 @@ def answer_sheet_ui(a, atts=(), side=None):
     if o_m["micro"] and not micro:
         st.caption(tx("ℹ️ Micro-quiz cần file đề .docx đính kèm và ghép được ô trả lời vào đề (hiện chưa ghép được), nên bài này hiển thị bình thường.", "ℹ️ Micro-quiz needs the attached .docx exam to be matched with the answer boxes (it is not), so this one is shown normally."))
     if micro:
-        r_ = _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o_m, aid, n, is_test)
+        r_ = _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o_m, aid, n, is_test, a.get("title", ""))
         if not r_:
             return
         go, go_left, forced = r_ == "done", r_ == "left", True
@@ -3965,9 +3987,9 @@ def _mq_leave(S, n):
 
 def _mq_timer(left, lbl):
     """Đồng hồ đếm ngược của một câu; về 0 thì tự bấm nút có chữ lbl."""
-    components.html(f"""<div id="t" style="font:600 16px sans-serif;padding:6px 12px;border-radius:8px;background:#e2f0f7;color:#232e34;display:inline-block"></div>
+    components.html(f"""<div id="t" style="font:600 16px sans-serif;padding:6px 14px;border-radius:8px;background:#fff;border:1px solid #c5d3e3;color:#0b5394;display:inline-block"></div>
 <script>(function(){{const el=document.getElementById('t');let left={int(max(0, left))};const LBL={json.dumps(lbl)};let fired=false;
-function tick(){{el.textContent='⏱️ '+left+' s';el.style.background=left<=10?'#ffd9d9':'#e2f0f7';
+function tick(){{el.textContent='⏱️ '+left+' s';el.style.background=left<=10?'#ffd9d9':'#fff';
  if(left<=0){{if(!fired){{fired=true;try{{const d=window.parent.document;if(d.activeElement)d.activeElement.blur();
   setTimeout(()=>{{const b=[...d.querySelectorAll('button')].find(x=>x.innerText.includes(LBL));if(b)b.click();}},300);}}catch(e){{}}}}return;}}
  left--;setTimeout(tick,1000);}}tick();}})();</script>""", height=46)
@@ -4006,7 +4028,7 @@ def _ms_leave(S, total):
     S["pos"], S["left"] = total, True
 
 
-def _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o, aid, n, guard_on):
+def _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o, aid, n, guard_on, title=""):
     """Micro-quiz cho phiếu trả lời có đề: mỗi lần một câu (đề + ô trả lời), thứ tự riêng từng học sinh, đồng hồ từng câu, không quay lại.
     Trả về None khi đang làm, 'done' khi đã hết câu, 'left' khi rời trang (chế độ tập trung); khi xong thì điền sẵn mc/tf/sa."""
     au, sec = cur_auth(), int(o["sec"])
@@ -4054,15 +4076,16 @@ def _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o, aid, n, guard_on):
     last = pos == total - 1
     lbl = tx("📨 Nộp bài", "📨 Submit") if last else tx("➡️ Câu tiếp", "➡️ Next")
     st.markdown(_EXAM2_CSS + _EXAM_CSS, unsafe_allow_html=True)
-    st.progress(pos / total, text=tx(f"Câu {pos + 1}/{total}", f"Question {pos + 1}/{total}"))
-    _mq_timer(left, lbl.split(" ", 1)[1])
-    with st.container(key=f"qc_{aid}_{n}_{pos}"):
-        for h, ws in items:
-            if h != _LEFT:
-                _show_html(h)
-            for w in ws:
-                widget(w)
-    st.button(lbl, key=f"_ms_nx_{aid}_{n}_{pos}", type="primary", on_click=_ms_adv, args=(S, wl, aid, n, pos, sec))
+    with st.container(key=f"vsatwrap_{aid}_{n}"):
+        st.markdown(_micro_head(guard_on, pos + 1, total, title, au.get("name", "") if isinstance(au, dict) else ""), unsafe_allow_html=True)
+        _mq_timer(left, lbl.split(" ", 1)[1])
+        with st.container(key=f"qc_{aid}_{n}_{pos}"):
+            for h, ws in items:
+                if h != _LEFT:
+                    _show_html(h)
+                for w in ws:
+                    widget(w)
+        st.button(lbl, key=f"_ms_nx_{aid}_{n}_{pos}", type="primary", on_click=_ms_adv, args=(S, wl, aid, n, pos, sec))
     if guard_on:
         _exam_guard(f"{aid}_ms", use_blur=True, label_text=tx("Rời khỏi bài thi", "Left the exam"))
         st.button(tx("Rời khỏi bài thi", "Left the exam"), key=f"_ms_lv_{aid}_{n}", on_click=_ms_leave, args=(S, total))
@@ -4102,18 +4125,21 @@ def _micro_quiz_ui(a, x, qs, o, k):
         st.rerun()
     last = pos == n - 1
     lbl = tx("📨 Nộp bài quiz", "📨 Submit quiz") if last else tx("➡️ Câu tiếp", "➡️ Next")
-    st.progress(pos / n, text=tx(f"Câu {pos + 1}/{n}", f"Question {pos + 1}/{n}"))
-    components.html(f"""<div id="t" style="font:600 16px sans-serif;padding:6px 12px;border-radius:8px;background:#e2f0f7;color:#232e34;display:inline-block"></div>
-<script>(function(){{const el=document.getElementById('t');let left={int(max(0, left))};const LBL={json.dumps(lbl.split(' ', 1)[1])};let fired=false;
-function tick(){{el.textContent='⏱️ '+left+' s';el.style.background=left<=10?'#ffd9d9':'#e2f0f7';
- if(left<=0){{if(!fired){{fired=true;try{{const d=window.parent.document;if(d.activeElement)d.activeElement.blur();
-  setTimeout(()=>{{const b=[...d.querySelectorAll('button')].find(x=>x.innerText.includes(LBL));if(b)b.click();}},300);}}catch(e){{}}}}return;}}
- left--;setTimeout(tick,1000);}}tick();}})();</script>""", height=46)
-    if has_opts:
-        st.radio(f"{pos + 1}. {q['q']}", q["options"], index=None, key=wkey)
-    else:
-        st.text_input(f"{pos + 1}. {q['q']}", key=wkey, max_chars=60)
-    st.button(lbl, key=f"{wkey}_nx", type="primary", on_click=_mq_adv, args=(S, wkey, idx, pos, sec, has_opts))
+    st.markdown(_EXAM2_CSS + _EXAM_CSS, unsafe_allow_html=True)
+    with st.container(key=f"vsatwrap_{k}_mq"):
+        st.markdown(_micro_head(a.get("cat") == cr.TEST, pos + 1, n, a.get("title", ""), au.get("name", "") if isinstance(au, dict) else ""), unsafe_allow_html=True)
+        components.html(f"""<div id="t" style="font:600 16px sans-serif;padding:6px 14px;border-radius:8px;background:#fff;border:1px solid #c5d3e3;color:#0b5394;display:inline-block"></div>
+    <script>(function(){{const el=document.getElementById('t');let left={int(max(0, left))};const LBL={json.dumps(lbl.split(' ', 1)[1])};let fired=false;
+    function tick(){{el.textContent='⏱️ '+left+' s';el.style.background=left<=10?'#ffd9d9':'#fff';
+     if(left<=0){{if(!fired){{fired=true;try{{const d=window.parent.document;if(d.activeElement)d.activeElement.blur();
+      setTimeout(()=>{{const b=[...d.querySelectorAll('button')].find(x=>x.innerText.includes(LBL));if(b)b.click();}},300);}}catch(e){{}}}}return;}}
+     left--;setTimeout(tick,1000);}}tick();}})();</script>""", height=46)
+        with st.container(key=f"qc_{k}_mq_{pos}"):
+            if has_opts:
+                st.radio(f"Câu {pos + 1}. {q['q']}", q["options"], index=None, key=wkey)
+            else:
+                st.text_input(f"Câu {pos + 1}. {q['q']}", key=wkey, max_chars=60)
+        st.button(lbl, key=f"{wkey}_nx", type="primary", on_click=_mq_adv, args=(S, wkey, idx, pos, sec, has_opts))
     if o["focus"]:
         _exam_guard(f"{k}_mq", use_blur=True, label_text=tx("Rời khỏi bài quiz", "Left the quiz"))
         st.button(tx("Rời khỏi bài quiz", "Left the quiz"), key=f"{k}_mq_leave", on_click=_mq_leave, args=(S, n))
@@ -4146,14 +4172,20 @@ def student_quiz_ui(a, x):
             _micro_quiz_ui(a, x, qs, o_, k)
         return
     ans = []
-    for i, q in enumerate(qs):
-        if q["options"]:
-            v = st.radio(f"{i + 1}. {q['q']}", q["options"], index=None, key=f"{k}_{i}")
-            ans.append((v or "")[:1])
-        else:
-            ans.append(st.text_input(f"{i + 1}. {q['q']}", key=f"{k}_{i}", max_chars=60))
-    got = sum(1 for v in ans if v)
-    if st.button(tx(f"📨 Nộp bài ({got}/{len(qs)} câu đã trả lời)"), key=f"{k}_go", type="primary", width="stretch"):
+    st.markdown(_EXAM2_CSS + _EXAM_CSS, unsafe_allow_html=True)
+    with st.container(key=f"vsatwrap_{k}"):
+        _done0 = sum(1 for i in range(len(qs)) if st.session_state.get(f"{k}_{i}"))
+        st.markdown(_micro_head(a.get("cat") == cr.TEST, _done0, len(qs), a.get("title", ""), au.get("name", "") if isinstance(au, dict) else "", done_mode=True), unsafe_allow_html=True)
+        for i, q in enumerate(qs):
+            with st.container(key=f"qc_{k}_{i}"):
+                if q["options"]:
+                    v = st.radio(f"Câu {i + 1}. {q['q']}", q["options"], index=None, key=f"{k}_{i}")
+                    ans.append((v or "")[:1])
+                else:
+                    ans.append(st.text_input(f"Câu {i + 1}. {q['q']}", key=f"{k}_{i}", max_chars=60))
+        got = sum(1 for v in ans if v)
+        _go = st.button(tx(f"📨 Nộp bài ({got}/{len(qs)} câu đã trả lời)"), key=f"{k}_go", type="primary")
+    if _go:
         try:
             st.session_state[k + "_res"] = cr.submit_quiz(au, a["id"], x["n"], ans, _now().strftime("%Y-%m-%d %H:%M"))
             st.rerun()
