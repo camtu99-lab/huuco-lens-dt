@@ -1,0 +1,9 @@
+{"phut":50,"cau":[
+{"t":"ds","q":"Về cấu tạo nguyên tử và bảng tuần hoàn:","y":[["Nguyên tử có cấu hình 1s²2s²2p⁶3s²3p⁵ thuộc chu kì 3, nhóm VIIA.",1],["Trong một chu kì, bán kính nguyên tử tăng theo điện tích hạt nhân.",0],["Đồng vị có cùng số proton, khác số neutron.",1],["Mọi nguyên tố nhóm B đều là phi kim.",0]]},
+{"t":"ds","q":"Về liên kết hydrogen:","y":[["Giữa các phân tử H₂O có liên kết hydrogen.",1],["CH₄ tạo liên kết hydrogen mạnh với nước.",0],["Ethanol sôi cao hơn dimethyl ether.",1],["Liên kết hydrogen bền hơn liên kết cộng hóa trị O–H.",0]]},
+{"t":"tn","q":"Hợp chất nào là amine bậc hai?","o":["CH₃NHCH₃","C₂H₅NH₂","(CH₃)₃N","C₆H₅NH₂"],"d":0},
+{"t":"tn","q":"Kim loại nào cứng nhất?","o":["Fe","W","Cr","Cu"],"d":2},
+{"t":"gd","q":"Ghép polymer với monomer:","a":["Polyethylene","Poly(vinyl chloride)","Polystyrene"],"b":["CH₂=CHCl","CH₂=CH₂","C₆H₅CH=CH₂","CH₂=CHCN"],"d":[1,0,2]},
+{"t":"tl","q":"C₄H₈ có bao nhiêu đồng phân cấu tạo mạch hở?","d":3},
+{"t":"tl","q":"Hòa tan hết 13 g Zn trong H₂SO₄ loãng dư. Khối lượng ZnSO₄ (g)?","d":32.2}
+]}
