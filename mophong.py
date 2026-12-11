@@ -341,14 +341,6 @@ def sim_ui(ask_ai, voice_text_input):
                         if len(items) > 1:
                             i = st.radio("Cặp chất", range(len(items)), format_func=lambda n: items[n]["ten"], horizontal=True)
                         _dip(items[i])
-    st.markdown("##### Mẫu có sẵn")
-    t1, t2, t3 = st.tabs(["Liên kết hydrogen", "Xen phủ σ và π", "Lưỡng cực cảm ứng"])
-    with t1:
-        _view("hb")
-    with t2:
-        _view("ob")
-    with t3:
-        _dip()
 
 
 def _valid(de):
