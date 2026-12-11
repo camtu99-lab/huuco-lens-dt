@@ -1118,8 +1118,19 @@ def render_reactions(res):
             st.warning("Không giải được đề bài trong ảnh: " + meta["loi_giai_loi"])
         elif n > 1 and not sol:
             st.caption("AI không nhận ra đề bài/câu hỏi trong ảnh nên chỉ phân tích từng phương trình (không có phần Lời giải).")
-    if sol and items:   # đã có lời giải thì chỉ hiện lời giải, không hiện phần phân tích chi tiết từng phương trình
+    if sol and items:   # đã có lời giải: hiện lời giải, rồi phương trình đã cân bằng và quá trình electron của từng phản ứng
         render_solution(sol)
+        _qtxt = " ".join(str(q.get("yeu_cau") or "") for q in ((res or {}).get("de_bai") or []) if isinstance(q, dict)).lower()
+        _bal_q = any(k in _qtxt for k in ("cân bằng", "thăng bằng", "hệ số", "electron", "oxi hóa", "oxi hoá", "chất khử"))
+        st.markdown('<div class="rxsec">Phương trình đã cân bằng và quá trình electron</div>', unsafe_allow_html=True)
+        for i, it in enumerate(items, 1):
+            left, right = it.get("chat_tham_gia") or [], it.get("san_pham") or []
+            if not (left and right):
+                continue
+            ttl = (str(it.get("nhan") or "") + " " if it.get("nhan") else "") + (str(it.get("phuong_trinh") or "") or f"Phản ứng {i}")
+            with st.expander(ttl, expanded=_bal_q or n <= 3):
+                render_balance(it, left, right)
+                render_redox(it)
         return
     if not items:
         st.warning("Không tìm thấy phương trình phản ứng nào trong dữ liệu đầu vào.")
