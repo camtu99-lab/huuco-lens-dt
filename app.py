@@ -3605,7 +3605,7 @@ def answer_sheet_ui(a, atts=(), side=None):
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
         elif k == "tl":
             tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
-                                    height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây, hoặc tải ảnh/tệp bài làm ở mục \"Nộp bài tự luận bằng ảnh / tệp\" bên dưới đề.", "Type your answer here, or upload a photo/file in the essay upload section below the test."))
+                                    height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây.", "Type your answer here."))
         else:
             sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60,
                                    placeholder=tx("Nhập đáp án của em", "Type your answer") if plan else None, label_visibility="collapsed" if plan else "visible")
@@ -3619,8 +3619,6 @@ def answer_sheet_ui(a, atts=(), side=None):
         if st.button(tx("🔁 Làm lại bài", "🔁 Retake"), key=f"redo_{aid}"):
             st.session_state[f"_redo_{aid}"] = True
             st.rerun()
-        if sh.get("tl"):
-            essay_upload_ui(aid)
         return
     mins, t0, expired = int(a.get("mins") or 0), None, False
     if not mins:
@@ -3744,10 +3742,6 @@ def answer_sheet_ui(a, atts=(), side=None):
                     st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
                     for i in range(len(sh["tl"])):
                         widget(("tl", i))
-            if sh.get("tl"):
-                st.markdown("**📎 " + tx("Nộp bài tự luận bằng ảnh / tệp (không bắt buộc)", "Submit the essay part as a photo / file (optional)") + "**")
-                ess_files = st.file_uploader(tx("Chụp ảnh bài viết tay hoặc chọn file Word/PDF. Tệp được lưu khi em bấm Nộp bài.", "Photo of your handwritten answer, or a Word/PDF file. Saved when you press Submit."),
-                                             type=sorted(cr.ALLOWED_EXT), accept_multiple_files=True, key=f"sef_{aid}_{n}")
             go = st.form_submit_button(tx("📨 Nộp bài", "📨 Submit"), type="primary")
             go_left = st.form_submit_button(tx("Rời khỏi bài thi", "Left the exam")) if is_test else False      # nút phụ, bị ẩn; chỉ _exam_guard bấm
         components.html(_EXAM_PROGRESS_JS, height=0)
