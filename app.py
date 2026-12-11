@@ -3917,7 +3917,7 @@ def opts_editor_ui(key, ex=None):
 
 
 def student_options_ui(a):
-    """Nhắc học sinh các yêu cầu của bài và cho biết dấu vết tự học hiện có."""
+    """Nhắc học sinh khi bài đang bật chế độ tập trung."""
     o = _opts_of(a["id"])
     if o["focus"]:
         st.caption(tx("🎯 Chế độ tập trung đang bật: rời khỏi trang làm bài là phiếu tự nộp.", "🎯 Focus mode is on: leaving the page submits the sheet."))
@@ -4569,7 +4569,6 @@ def student_files_ui(a):
     au = cur_auth()
     try:
         atts = cr.list_files(au, a["id"], kind=cr.ATT)
-        mine = cr.list_files(au, a["id"], kind=cr.SUBF)
     except OSError:
         st.error(hs.last_error)
         return
@@ -4590,6 +4589,11 @@ def student_files_ui(a):
             file_rows_ui(atts, f"sa_{a['id']}", compact=True)
     _sheet_with_exam(a, atts, split)
     if a.get("cat") == cr.TEST:          # bài kiểm tra: không có khu nộp tệp, chỉ làm trên phiếu
+        return
+    try:
+        mine = cr.list_files(au, a["id"], kind=cr.SUBF)
+    except OSError:
+        st.error(hs.last_error)
         return
     with st.expander(tx("📤 Nộp tệp bài làm", "📤 Submit a file"), expanded=bool(mine)):
         if mine:
