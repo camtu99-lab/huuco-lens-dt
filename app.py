@@ -3506,7 +3506,7 @@ def answer_sheet_ui(a, atts=(), side=None):
         return
     if not sh:
         return
-    if mine:
+    if mine and not st.session_state.get(f"_redo_{a['id']}"):          # đang làm lại thì không hiện điểm lần trước
         last = mine[-1]
         det = last["detail"]
         wrong = {"mc": [i + 1 for i, v in enumerate(det.get("mc", [])) if v is False],
@@ -3516,8 +3516,6 @@ def answer_sheet_ui(a, atts=(), side=None):
                        f"Latest attempt ({last['ts']}): **{last['score']:g}/{last['max']:g}** · {len(mine)} attempt(s).") if last["max"]
                     else tx(f"Lần nộp gần nhất ({last['ts']}): đã nộp, chờ giáo viên chấm · đã nộp {len(mine)} lần.", f"Latest attempt ({last['ts']}): submitted, waiting for your teacher · {len(mine)} attempt(s)."))
                    + (tx(" Phần tự luận do giáo viên chấm riêng.", " Essays are graded separately by your teacher.") if sh.get("tl") and last["max"] else ""))
-        if last["max"]:
-            receipt_ui(a["id"], "phieu", f"{last['score']:g}/{last['max']:g} điểm", f"sh_{a['id']}_{len(mine)}")
         names = {"mc": tx("Phần I", "Part I"), "tf": tx("Phần II", "Part II"), "sa": tx("Phần III", "Part III")}
         bad = [f"{names[k]}: " + ", ".join(map(str, v)) for k, v in wrong.items() if v]
         if bad:
@@ -3824,29 +3822,6 @@ def _clear_locked():
         return False
 
 
-def receipt_ui(aid, kind, summary, key):
-    """Học sinh bấm lấy mã xác nhận ngắn (gắn tên, lớp, bài, giờ làm) để ghi vào vở; giáo viên tra mã ở tab Kết quả."""
-    au = cur_auth()
-    if not cr.is_student(au):
-        return
-    sk = f"_rc_{key}"
-    with st.container(border=True):
-        st.markdown("**🧾 " + tx("Mã xác nhận tự học", "Study receipt code") + "**")
-        code = st.session_state.get(sk)
-        if not code:
-            st.caption(tx("Bấm để lấy mã rồi ghi vào vở bài tập nộp cho giáo viên. Mã gắn với tên, lớp và giờ làm bài của em.",
-                          "Press to get a code and write it in your notebook. It is tied to your name, class and time."))
-            if st.button(tx("🧾 Lấy mã xác nhận", "🧾 Get receipt code"), key=sk + "_b"):
-                try:
-                    st.session_state[sk] = cr.issue_receipt(au, aid, kind, _now().strftime("%Y-%m-%d %H:%M"), summary, _SECRET or "chemorg")
-                    st.rerun()
-                except (OSError, cr.Denied) as e:
-                    st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
-        else:
-            st.code(code, language=None)
-            st.caption(tx(f"Ghi mã này vào vở. ({summary})", f"Write this code in your notebook. ({summary})"))
-
-
 def opts_editor_ui(key, ex=None):
     """Giáo viên chọn các tùy chọn của bài giao. Trả về dict (cr.clean_opts sẽ chuẩn hóa khi lưu)."""
     ex = ex or dict(cr.OPT_DEFAULT)
@@ -3866,7 +3841,7 @@ def opts_editor_ui(key, ex=None):
                           "🔒 Lock students' Clear history button until the due date"), value=ex["lock_clear"], key=f"{key}_lock")
     feats = ["", "mindmap", "draw"]
     feat = st.selectbox(tx("🧩 Sản phẩm bắt buộc làm bằng tính năng của app", "🧩 Required product made with an app feature"), feats, index=feats.index(ex["feature"]) if ex["feature"] in feats else 0,
-                        key=f"{key}_feat", format_func=lambda v: {"": tx("Không yêu cầu", "None"), "mindmap": tx("Sơ đồ tư duy (PNG/PowerPoint đóng dấu mã xác nhận)", "Mind map (PNG/PowerPoint stamped with a receipt code)"),
+                        key=f"{key}_feat", format_func=lambda v: {"": tx("Không yêu cầu", "None"), "mindmap": tx("Sơ đồ tư duy (nộp file PNG/PowerPoint xuất từ app)", "Mind map (hand in a PNG/PowerPoint exported from the app)"),
                                                                 "draw": tx("Vẽ công thức cấu tạo ở tab Luyện tập (RDKit chấm)", "Structural formula drawing in Practice (graded by RDKit)")}[v])
     if not (ex["micro"] or micro) and not (focus or trace or lock or feat):
         st.caption(tx("Chưa bật tùy chọn nào: bài giao như cũ.", "No option enabled: the assignment works as before."))
@@ -3877,7 +3852,7 @@ def student_options_ui(a):
     """Nhắc học sinh các yêu cầu của bài và cho biết dấu vết tự học hiện có."""
     o = _opts_of(a["id"])
     if o["feature"]:
-        st.info("📌 " + {"mindmap": tx("Bài này yêu cầu nộp sơ đồ tư duy xuất từ tab Sơ đồ tư duy (PNG hoặc PowerPoint đã đóng dấu mã xác nhận).", "This task needs a mind map exported from the Mind map tab (PNG/PowerPoint stamped with your receipt code)."),
+        st.info("📌 " + {"mindmap": tx("Bài này yêu cầu nộp sơ đồ tư duy xuất từ tab Sơ đồ tư duy (PNG hoặc PowerPoint).", "This task needs a mind map exported from the Mind map tab (PNG/PowerPoint)."),
                          "draw": tx("Bài này yêu cầu làm bài Vẽ công thức cấu tạo ở tab Luyện tập (máy chấm cấu trúc bằng RDKit).", "This task needs the structural formula drawing exercise in the Practice tab (graded by RDKit).")}[o["feature"]])
     if o["trace"]:
         try:
@@ -3911,7 +3886,6 @@ def teacher_options_ui(a):
     st.markdown("**" + tx("🔎 Dấu vết tự học của lớp (tính từ lúc giao bài)", "🔎 Class study activity (since assigned)") + "**")
     try:
         rows = cr.class_traces(cur_auth(), a["id"])
-        rc = cr.receipts(cur_auth(), aid=a["id"])
     except (OSError, cr.Denied) as e:
         st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
         return
@@ -3923,26 +3897,7 @@ def teacher_options_ui(a):
                       for r in sorted(rows, key=lambda r: (r["total"], r["name"].lower()))], hide_index=True, width="stretch")
         if not o["trace"]:
             st.caption(tx("Chưa bật yêu cầu dấu vết: cột Tự học chỉ để xem. Bật tùy chọn 🔎 ở trên để áp dụng.", "Trace requirement is off; the table is for information."))
-    if rc:
-        st.markdown("**" + tx("🧾 Mã xác nhận đã cấp", "🧾 Receipt codes issued") + "**")
-        st.dataframe([{tx("Mã", "Code"): x["code"], tx("Học sinh", "Student"): x["student"].rsplit(" [", 1)[0], tx("Loại", "Type"): x["kind"], tx("Lúc", "Time"): x["ts"], tx("Tóm tắt", "Summary"): x["summary"]} for x in rc],
-                     hide_index=True, width="stretch")
 
-
-def teacher_receipt_ui(key="rc_check"):
-    """Giáo viên nhập mã học sinh ghi trong vở / in trên file để biết mã đó cấp cho ai, bài nào, lúc nào."""
-    with st.expander(tx("🧾 Tra mã xác nhận của học sinh", "🧾 Check a student's receipt code")):
-        c = st.text_input(tx("Mã (dạng ABCD-EFGH)", "Code (ABCD-EFGH)"), key=key, max_chars=12)
-        if c.strip():
-            try:
-                v = cr.verify_receipt(cur_auth(), c)
-            except (OSError, cr.Denied) as e:
-                st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
-                return
-            if v:
-                st.success(tx(f"✅ Mã hợp lệ: {v['student'].rsplit(' [', 1)[0]} · lớp {v['cls']} · {v['ts']} · {v['summary']}", f"✅ Valid: {v['student']} · {v['cls']} · {v['ts']} · {v['summary']}"))
-            else:
-                st.error(tx("❌ Không có mã này trong hệ thống (hoặc không thuộc lớp của thầy/cô).", "❌ No such code (or not from your classes)."))
 
 
 def _mq_adv(S, wkey, idx, pos, sec, has_opts):
@@ -4129,8 +4084,6 @@ def student_quiz_ui(a, x):
         st.success(tx(f"✅ Đã nộp bài · điểm {res['pct']}% · " + " ".join(f"câu {i + 1}{'✅' if ok else '❌'}" for i, ok in enumerate(res["right"]))))
     else:
         st.markdown(tx("**Cách làm:** chọn đáp án cho tất cả các câu, rồi bấm nút **📨 Nộp bài** ở cuối phần này."))
-    if res:
-        receipt_ui(a["id"], "quiz", f"HĐ{x['n']} {res['pct']}%", f"q_{a['id']}_{x['n']}_{res['pct']}_{sum(res['right'])}")
     o_ = _opts_of(a["id"])
     if o_["micro"]:
         if res:
@@ -4846,26 +4799,7 @@ def _blend(hexc, a=0.12):
     return "{:02x}{:02x}{:02x}".format(*(round(c * a + 255 * (1 - a)) for c in (r, g, b)))
 
 
-def _stamp_png(png, text):
-    """Thêm dải chữ mã xác nhận ở chân ảnh PNG."""
-    try:
-        from PIL import Image, ImageDraw
-        f = _mm_font(22, True)
-        if f is None:
-            return png
-        im = Image.open(io.BytesIO(png)).convert("RGB")
-        h = 44
-        out = Image.new("RGB", (im.width, im.height + h), "white")
-        out.paste(im, (0, 0))
-        ImageDraw.Draw(out).text((12, im.height + 8), text, fill=(35, 46, 52), font=f)
-        b = io.BytesIO()
-        out.save(b, "PNG")
-        return b.getvalue()
-    except Exception:
-        return png
-
-
-def mm_pptx_bytes(L, stamp=""):
+def mm_pptx_bytes(L):
     """PowerPoint: mỗi khung là hình có chữ sửa được, đường nối dính vào khung nên kéo khung thì đường nối đi theo."""
     try:
         from pptx import Presentation
@@ -4917,10 +4851,6 @@ def mm_pptx_bytes(L, stamp=""):
         c.line.width = Pt(e["width"] * 0.75)
         tree.remove(c._element)
         tree.insert(2, c._element)  # đưa đường nối xuống dưới các khung
-    if stamp:
-        tb = slide.shapes.add_textbox(Emu(int(10 * E)), Emu(int((L["H"] - 30) * E)), Emu(int(min(L["W"] - 20, 700) * E)), Emu(int(26 * E)))
-        tb.text_frame.text = stamp
-        tb.text_frame.paragraphs[0].runs[0].font.size = Pt(12)
     buf = io.BytesIO()
     prs.save(buf)
     return buf.getvalue()
@@ -5257,33 +5187,6 @@ def _mm_topic_inputs(top):
                     show_top_error(top, "Có lỗi khi tạo sơ đồ, hãy thử lại.", e)
 
 
-def _mm_receipt_ui(title):
-    """Học sinh lấy mã xác nhận cho sơ đồ; sau đó PNG và PowerPoint tải về được đóng dấu mã (tên, giờ) để giáo viên đối chiếu."""
-    au = cur_auth()
-    if not cr.is_student(au):
-        return
-    with st.container(border=True):
-        st.markdown("**🧾 " + tx("Mã xác nhận sơ đồ (nộp kèm file cho giáo viên)", "🧾 Mind map receipt code (hand in with the file)") + "**")
-        try:
-            asgs = [x for x in cr.assignments(au, au["cls"])]
-        except OSError:
-            asgs = []
-        pick = st.selectbox(tx("Nộp cho bài", "For assignment"), [None] + asgs, key="mm_rc_asg",
-                            format_func=lambda x: tx("(không gắn bài nào)", "(none)") if x is None else x["title"] + (" 📌" if _opts_of(x["id"])["feature"] == "mindmap" else ""))
-        rc = st.session_state.get("_mm_rc")
-        if rc and rc[0] == title:
-            st.code(rc[1], language=None)
-            st.caption(tx("Các file PNG/PowerPoint tải về từ giờ có dòng chữ mã này ở chân sơ đồ.", "PNG/PowerPoint downloads now carry this code at the bottom."))
-        elif st.button(tx("🧾 Lấy mã và đóng dấu vào file", "🧾 Get code and stamp the files"), key="mm_rc_go"):
-            try:
-                now = _now().strftime("%Y-%m-%d %H:%M")
-                code = cr.issue_receipt(au, pick["id"] if pick else "", "somd", now, f"Sơ đồ tư duy: {title[:60]}", _SECRET or "chemorg")
-                st.session_state["_mm_rc"] = (title, code, now)
-                st.rerun()
-            except (OSError, cr.Denied) as e:
-                st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
-
-
 def _mm_result():
     r = st.session_state.get("mm")
     if r:
@@ -5313,12 +5216,8 @@ def _mm_result():
             L = mindmap_layout(title, branches)
             svg = svg_from_layout(L)
             png = None
-            _rc = st.session_state.get("_mm_rc")
-            stamp = f"ChemOrg {_rc[1]} · {student_name().rsplit(' [', 1)[0]} · {_rc[2]}" if _rc and _rc[0] == title and cr.is_student(cur_auth()) else ""
             try:
                 png = mm_png_bytes(L, svg)
-                if png and stamp:
-                    png = _stamp_png(png, stamp)
             except Exception:
                 png = None
             if png:   # nút tải chuẩn của Streamlit: chạy được cả trên điện thoại
@@ -5326,7 +5225,7 @@ def _mm_result():
             mm_component(svg, L["W"], L["H"], button=not png)
             st.markdown("**Tải về để chỉnh sửa tiếp trên máy**")
             c1, c2, c3 = st.columns(3)
-            pp = mm_pptx_bytes(L, stamp)
+            pp = mm_pptx_bytes(L)
             if pp:
                 c1.download_button("📊 PowerPoint (.pptx)", pp, file_name="so_do_tu_duy.pptx", key="mm_pptx",
                                    mime="application/vnd.openxmlformats-officedocument.presentationml.presentation", width="stretch")
@@ -5337,7 +5236,6 @@ def _mm_result():
             d1, d2 = st.columns(2)
             d1.download_button("🖼️ SVG (vector, in sắc nét)", svg.encode("utf-8"), file_name="so_do_tu_duy.svg", mime="image/svg+xml", key="mm_svg", width="stretch")
             d2.download_button("📝 Dàn ý (Markdown)", mm_outline(title, branches).encode("utf-8"), file_name="so_do_tu_duy.md", key="mm_md", width="stretch")
-            _mm_receipt_ui(title)
             st.caption("PowerPoint: mỗi khung là hình có chữ sửa được và đường nối dính vào khung, kéo khung thì đường nối đi theo. "
                        "draw.io mở bằng app.diagrams.net. File .mm mở bằng XMind, Freeplane, MindManager.")
         if r.get("smiles"):
@@ -8395,7 +8293,6 @@ def teacher_results_ui(cat=cr.TEST):
     cls = _t_class_pick(f"tr_{cat}_cls")
     if not cls:
         return
-    teacher_receipt_ui(f"rc_check_{cat}")
     try:
         asgs = [x for x in cr.assignments(cur_auth(), cls) if x["cat"] == cat]
         stu = [cr.identity(cls, n) for n in cr.students(cur_auth(), cls)]
