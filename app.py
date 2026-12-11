@@ -3681,6 +3681,11 @@ def answer_sheet_ui(a, atts=(), side=None):
             return
         go, go_left, forced = r_ == "done", r_ == "left", True
     else:
+        if not blocks and not atts:
+            st.warning(tx("⚠️ Bài này chưa có file đề đính kèm nên em chỉ thấy các ô trả lời. Em báo giáo viên tải đề lên lại (Giao bài > Bài đã giao > Tệp đính kèm).",
+                          "⚠️ No exam file is attached to this assignment, so you only see the answer boxes. Ask your teacher to upload the exam again."))
+        elif not blocks and not any(cr.ext_of(m["name"]) == "docx" for m in atts):
+            st.warning(tx("⚠️ Đề của bài này không đọc được trong trang làm bài. Em báo giáo viên.", "⚠️ The exam file cannot be shown here. Tell your teacher."))
         with st.form(f"sheet_{aid}_{n}"):
             st.markdown(_EXAM2_CSS + _exam_head(is_test, _total, a.get("title", ""), au.get("name", "") if isinstance(au, dict) else ""), unsafe_allow_html=True)
             if plan:
@@ -8206,11 +8211,13 @@ def teacher_assign_ui():
                             if x["auto"] == cr.AUTO_QUIZ and aiq.get(x["name"].strip()):
                                 cr.set_questions(cur_auth(), aid, n_, aiq[x["name"].strip()])
                     up = 0
+                    _skip_notes = []                              # ghi chú hiện trong thông báo sau khi giao (st.error trước st.rerun sẽ biến mất)
                     for f in files or []:
                         info = infos.get(f.name)
                         data = f.getvalue()
                         if info:
                             if use_sheet and info["key_only"]:
+                                _skip_notes.append(f"{f.name}: " + tx("nhận là file chỉ có đáp án nên KHÔNG gửi cho học sinh", "looks like an answer-only file, NOT sent to students"))
                                 continue
                             if info["stripped"]:
                                 data = info["stripped"]
@@ -8224,7 +8231,7 @@ def teacher_assign_ui():
                             cr.add_file(cur_auth(), aid, cr.ATT, f.name, f.type, data, _now().strftime("%Y-%m-%d %H:%M"))
                             up += 1
                         except cr.Denied as e:
-                            st.error(f"{f.name}: {e}")
+                            _skip_notes.append(f"{f.name}: {e}")
                     if use_sheet and sheet_cfg:
                         try:
                             cr.set_sheet(cur_auth(), aid, sheet_cfg)
@@ -8236,6 +8243,8 @@ def teacher_assign_ui():
                         st.session_state.pop(k_, None)
                     st.session_state["_toast"] = tx(f"Đã giao bài \"{title.strip()}\" ({up} tệp) cho lớp {cls}." + (f" Tự đặt giờ làm bài {guessed} phút theo tên bài." if guessed else ""),
                                                    f"Assigned \"{title.strip()}\" ({up} file(s)) to {cls}." + (f" Time limit set to {guessed} min from the title." if guessed else ""))
+                    if _skip_notes or (files and not up):
+                        st.session_state["_toast"] += " ⚠️ " + (tx("Đề CHƯA được đính kèm: ", "Exam NOT attached: ") if not up else "") + "; ".join(_skip_notes) + tx(" → mở bài trong mục \"Bài đã giao\" > Tệp đính kèm để tải đề lên lại.", " → open the assignment under Assignments > Attached files to upload it again.")
                     st.rerun()
                 except OSError:
                     st.error(hs.last_error)

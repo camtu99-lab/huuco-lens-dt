@@ -1887,7 +1887,15 @@ def key_only(data):
     km = _key_marker(els)
     if km is None:
         return False
-    return not any(e[0] == "p" and re.match(r"Câu\s+\d+\s*[.:]", e[1]) for e in els[:km])
+    before = els[:km]
+    texts = [e[1].strip() for e in before if e[0] == "p" and e[1].strip()]
+    if any(re.match(r"(?i)\s*(?:Câu|Question)\s*\d+", t) or re.match(r"\s*\d{1,3}\s*[.)]\s*\S", t) for t in texts):
+        return False                                   # còn câu hỏi đánh số bằng chữ ("Câu 1.", "Câu 1 (NB):", "Câu1.", "1.")
+    if any(re.match(r"\s*[A-D]\s*[.)]\s*\S", t) for t in texts):
+        return False                                   # có các dòng đáp án A. B. C. D. -> là đề
+    if any(e[0] == "t" for e in before) and len(texts) >= 2:
+        return False                                   # có bảng cùng chữ phía trên: là đề (số câu do Word tự đánh nên không có chữ "Câu")
+    return len(texts) < 6                              # đề thật (kể cả đánh số tự động của Word) có nhiều đoạn chữ trước phần đáp án
 
 
 def strip_key_docx(data):
