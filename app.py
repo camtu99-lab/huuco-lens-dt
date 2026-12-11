@@ -7586,7 +7586,7 @@ SECTIONS = [
     ("Sơ đồ tư duy", "Sơ đồ tư duy", "Nhập chủ đề hoặc tên chất, máy vẽ sơ đồ để ôn tập, sửa được và tải về PowerPoint, draw.io.", mindmap_ui, "mind"),
 ]
 LABELS = [x[0] for x in SECTIONS]
-NAV_OPTS = [HOME] + LABELS + [PRACTICE_TAB, TEST_TAB, HISTORY_TAB, ASSIST, "Mô phỏng liên kết", "Thi thử V-SAT"]
+NAV_OPTS = [HOME] + LABELS + [PRACTICE_TAB, TEST_TAB, HISTORY_TAB, ASSIST, "Mô phỏng liên kết"]
 STRUCT, REACT, ISO, EQUIP, MIND = LABELS[0], LABELS[1], LABELS[2], LABELS[3], LABELS[4]
 
 st.session_state.setdefault("nav", HOME)
@@ -10096,7 +10096,7 @@ def login_gate():
 nav = st.session_state.nav
 _tab_pages = tuple(LABELS) + (PRACTICE_TAB, TEST_TAB, HISTORY_TAB)
 _dark = nav in _tab_pages and is_logged_in()
-_is_home = not (nav in _tab_pages or nav in (ASSIST, "Mô phỏng liên kết", "Thi thử V-SAT"))
+_is_home = not (nav in _tab_pages or nav in (ASSIST, "Mô phỏng liên kết"))
 st.markdown("<style>" + BASE_CSS + (DARK_CSS if _dark else (HOME_CSS if _is_home else "")) + "</style>", unsafe_allow_html=True)
 if nav in NAV_OPTS + [ASSIST] and nav != HOME and not is_logged_in():
     login_gate()
@@ -10125,10 +10125,10 @@ elif nav in _tab_pages:
     if stp is not None:
         with stp.container():
             stepper(nav, any(st.session_state.get(k) for k in _tools_meta()[nav][4]))
-elif nav in ("Mô phỏng liên kết", "Thi thử V-SAT"):
-    page_banner("search", nav, "Quan sát mô hình tương tác." if nav == "Mô phỏng liên kết" else "Làm quen với bốn dạng câu hỏi.")
+elif nav == "Mô phỏng liên kết":
+    page_banner("search", nav, "Quan sát mô hình tương tác.")
     with st.container(key="panel"):
-        mophong.sim_ui(ask_ai, voice_text_input) if nav == "Mô phỏng liên kết" else mophong.vsat_ui(ask_ai, cr.is_teacher(cur_auth()), (cur_auth() or {}).get("name", "Thí sinh"))
+        mophong.sim_ui(ask_ai, voice_text_input)
 elif nav == ASSIST:
     page_banner("chat", "Trợ lý AI", "Hỏi bất cứ điều gì về hóa học, mình luôn ở đây!")
     with st.container(key="panel"):
