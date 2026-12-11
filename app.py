@@ -3333,11 +3333,8 @@ _EXAM2_CSS = """<style>
 def _exam_head(is_test, total, title="", who=""):
     """Thanh tiêu đề xanh đậm kiểu thi V-SAT: tên kỳ thi, môn, thí sinh, số ô đã làm, thanh tiến độ và bảng danh sách câu hỏi.
     Số liệu và bảng câu hỏi do script _EXAM_PROGRESS_JS cập nhật theo các ô đã làm."""
-    head_t = (tx("KỲ KIỂM TRA TRÊN MÁY TÍNH (MÔ PHỎNG V-SAT)", "COMPUTER-BASED TEST (V-SAT STYLE)") if is_test
-              else tx("LUYỆN TẬP TRÊN MÁY TÍNH (GIAO DIỆN V-SAT)", "COMPUTER-BASED PRACTICE (V-SAT STYLE)"))
+    head_t = str(title).strip() if title and str(title).strip() else (tx("BÀI KIỂM TRA", "TEST") if is_test else tx("BÀI LUYỆN TẬP", "PRACTICE"))
     sub = [tx("Môn: Hóa học", "Subject: Chemistry")]
-    if title:
-        sub.append(html.escape(str(title)))
     if who:
         sub.append(tx("Thí sinh: ", "Candidate: ") + html.escape(str(who)))
     return (f'<span class="exam-mark"></span><div class="eh"><div class="eh-top"><div class="eh-l"><b class="eh-t">{html.escape(head_t)}</b>'
@@ -3349,11 +3346,8 @@ def _exam_head(is_test, total, title="", who=""):
 
 def _micro_head(is_test, cur, total, title="", who="", done_mode=False):
     """Thanh tiêu đề xanh đậm kiểu V-SAT cho chế độ từng câu (Câu x / n) và bài quiz; không có bảng danh sách vì không quay lại được."""
-    head_t = (tx("KỲ KIỂM TRA TRÊN MÁY TÍNH (MÔ PHỎNG V-SAT)", "COMPUTER-BASED TEST (V-SAT STYLE)") if is_test
-              else tx("LUYỆN TẬP TRÊN MÁY TÍNH (GIAO DIỆN V-SAT)", "COMPUTER-BASED PRACTICE (V-SAT STYLE)"))
+    head_t = str(title).strip() if title and str(title).strip() else (tx("BÀI KIỂM TRA", "TEST") if is_test else tx("BÀI LUYỆN TẬP", "PRACTICE"))
     sub = [tx("Môn: Hóa học", "Subject: Chemistry")]
-    if title:
-        sub.append(html.escape(str(title)))
     if who:
         sub.append(tx("Thí sinh: ", "Candidate: ") + html.escape(str(who)))
     total = max(int(total), 1)
@@ -3390,12 +3384,12 @@ try{P.addEventListener('change',upd,true);P.addEventListener('click',function(){
 </script>"""
 
 
-def _decorate_exam(h):
+def _decorate_exam(h, num=None):
     """Gắn huy hiệu xanh cho "Câu N." ở đầu khối, và đánh dấu khối ý a) b) c) d) để tô nền xanh nhạt."""
     cls = "exam"
     m = re.search(r"(Câu\s*\d+\s*[.:])", h)
     if m and not _plain(h[:m.start()]).strip():
-        h = h[:m.start()] + f'<span class="qb">{m.group(1)}</span>' + h[m.end():]
+        h = h[:m.start()] + f'<span class="qb">{(f"Câu {num}." if num else m.group(1))}</span>' + h[m.end():]
     elif re.match(r"\s*(?:<[^>]+>)*\s*[a-d]\)", h):
         cls += " stmt"
     if "<table" in h and len(set(re.findall(r"<t[dh][^>]*>\s*(?:<[^>]+>)*\s*([A-D])\s*[.)]", h))) >= 3:
@@ -3403,8 +3397,8 @@ def _decorate_exam(h):
     return cls, h
 
 
-def _show_html(h):
-    cls, h = _decorate_exam(h)
+def _show_html(h, num=None):
+    cls, h = _decorate_exam(h, num)
     if hasattr(st, "html"):
         st.html(f'<div class="{cls}">{h}</div>')
     else:
@@ -4082,7 +4076,7 @@ def _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o, aid, n, guard_on, title
         with st.container(key=f"qc_{aid}_{n}_{pos}"):
             for h, ws in items:
                 if h != _LEFT:
-                    _show_html(h)
+                    _show_html(h, pos + 1)
                 for w in ws:
                     widget(w)
         st.button(lbl, key=f"_ms_nx_{aid}_{n}_{pos}", type="primary", on_click=_ms_adv, args=(S, wl, aid, n, pos, sec))
