@@ -547,6 +547,7 @@ def delete_assignment(auth, aid):
         keep = [r for r in rows if (r + [""])[col] != aid]
         if len(keep) != len(rows):
             hs.tbl_write(name, head, keep)
+    delete_opts(aid)
 
 
 # ---------------- Hoạt động trong bài giao, tiến độ và mức độ thành thạo ----------------
@@ -2348,7 +2349,7 @@ def _right(q, given):
     return _sa_match(given, q["answer"])
 
 
-def submit_quiz(auth, aid, n, answers, now):
+def submit_quiz(auth, aid, n, answers, now, allow_blank=False):
     """Học sinh nộp bài trắc nghiệm của hoạt động. Chấm ở máy chủ, chặn quá số lần, không lộ đáp án. Trả về {'pct','right':[bool]}."""
     if not is_student(auth):
         raise Denied("Cần đăng nhập học sinh.")
@@ -2357,7 +2358,7 @@ def submit_quiz(auth, aid, n, answers, now):
     if not act or not qs:
         raise Denied("Hoạt động này chưa có câu hỏi.")
     ans = [str((answers or [])[i] if i < len(answers or []) else "").strip()[:60] for i in range(len(qs))]
-    if any(not x for x in ans):
+    if any(not x for x in ans) and not allow_blank:      # micro-quiz: câu hết giờ chưa trả lời tính là sai
         raise Denied("Chưa trả lời hết các câu: câu " + ", ".join(str(i + 1) for i, x in enumerate(ans) if not x) + ".")
     right = [_right(q, g) for q, g in zip(qs, ans)]
     pct = round(100 * sum(right) / len(qs))
@@ -2512,3 +2513,207 @@ def parse_teacher_token(key, token, shared_code="", now=None):
         return (who, tid_of(who, salt)) if ok else None
     except Exception:
         return None
+
+
+# ---------------- Tùy chọn chống chép bài / chống nhờ AI ngoài (micro-quiz, dấu vết tự học, chế độ tập trung, mã xác nhận phiên) ----------------
+OPTS_H = ["id_bai", "json"]
+RCPT_H = ["ma", "id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "loai", "tom_tat"]
+OPT_DEFAULT = {"micro": False,        # làm từng câu một, xáo trộn, mỗi câu có đồng hồ đếm ngược, không quay lại câu trước
+               "sec": 60,             # giây cho mỗi câu khi bật micro-quiz
+               "shuffle": True,       # xáo thứ tự câu khác nhau cho từng học sinh
+               "focus": False,        # chế độ tập trung: rời trang / chuyển tab thì tự nộp (như bài kiểm tra)
+               "trace": False,        # chỉ công nhận hoàn thành khi tài khoản có dấu vết tự học thật
+               "min_trace": 1,        # số dấu vết tối thiểu (lượt đăng nhập + tra cứu + câu làm trên ngân hàng đề)
+               "lock_clear": False,   # khóa nút Xóa lịch sử của học sinh trong thời gian bài còn hạn
+               "feature": ""}         # sản phẩm bắt buộc xuất từ app: "" | "mindmap" | "draw"
+SEC_RANGE = (10, 600)
+
+
+def clean_opts(o):
+    o = dict(o or {})
+    out = dict(OPT_DEFAULT)
+    for k in ("micro", "shuffle", "focus", "trace", "lock_clear"):
+        if k in o:
+            out[k] = bool(o[k])
+    if o.get("feature") in ("mindmap", "draw"):
+        out["feature"] = o["feature"]
+    for k, (lo, hi) in (("sec", SEC_RANGE), ("min_trace", (1, 50))):
+        try:
+            out[k] = max(lo, min(int(o.get(k, OPT_DEFAULT[k])), hi))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def _opts_row(aid, force=False):
+    for r in hs.tbl_read("asg_opts", OPTS_H, force=force):
+        if r and r[0] == aid:
+            try:
+                return json.loads((r + [""])[1] or "{}")
+            except ValueError:
+                return {}
+    return None
+
+
+def get_opts(auth, aid, force=False):
+    """Tùy chọn của bài giao. Giáo viên xem bài của mình, học sinh xem bài của lớp mình."""
+    asg = _find_asg(aid)
+    if not asg:
+        return dict(OPT_DEFAULT)
+    if is_teacher(auth):
+        _need_aid(auth, aid)
+    elif not (is_student(auth) and auth["cls"] == asg[1]):
+        raise Denied("Không có quyền xem bài giao này.")
+    return clean_opts(_opts_row(aid, force))
+
+
+def set_opts(auth, aid, opts):
+    _need_teacher(auth)
+    _need_aid(auth, aid)
+    if not _find_asg(aid):
+        raise Denied("Không tìm thấy bài giao.")
+    o = clean_opts(opts)
+    rows = [r for r in hs.tbl_read("asg_opts", OPTS_H, force=True) if r and r[0] != aid]
+    rows.append([aid, json.dumps(o, ensure_ascii=False)])
+    hs.tbl_write("asg_opts", OPTS_H, rows)
+    return o
+
+
+def question_order(aid, key, n, shuffle=True):
+    """Thứ tự câu hỏi cho một học sinh: cố định với mỗi (bài, học sinh) nên tải lại trang không đổi, nhưng mỗi em một thứ tự khác."""
+    idx = list(range(n))
+    if shuffle and n > 1:
+        seed = hashlib.sha256(f"{aid}|{hs.slug(key)}".encode()).digest()
+        idx.sort(key=lambda i: hashlib.sha256(seed + str(i).encode()).digest())
+    return idx
+
+
+def lock_clear_active(auth, today):
+    """True nếu lớp của học sinh đang có bài bật 'khóa xóa lịch sử' mà chưa quá hạn (today dạng YYYY-MM-DD)."""
+    if not is_student(auth):
+        return False
+    for r in hs.tbl_read("asg_opts", OPTS_H):
+        if not r or not (r + [""])[1]:
+            continue
+        asg = _find_asg(r[0])
+        if not asg or asg[1] != auth["cls"]:
+            continue
+        try:
+            o = clean_opts(json.loads(r[1]))
+        except ValueError:
+            continue
+        if o["lock_clear"] and (not asg[4] or today <= asg[4]):
+            return True
+    return False
+
+
+def delete_opts(aid):
+    rows = hs.tbl_read("asg_opts", OPTS_H, force=True)
+    keep = [r for r in rows if r and r[0] != aid]
+    if len(keep) != len(rows):
+        hs.tbl_write("asg_opts", OPTS_H, keep)
+
+
+# ---- dấu vết tự học ----
+def _trace_one(created, key, visit_log, items, subs):
+    """Đếm dấu vết thật của một học sinh kể từ lúc bài được giao (created dạng 'YYYY-MM-DD HH:MM')."""
+    c = created or ""
+    visits = sum(1 for v in visit_log if str(v) >= c)
+    lookups = sum(1 for h in items if f'{h.get("d", "")} {h.get("t", "")}'.strip() >= c)
+    bank = sum(1 for s in subs if s["ts"] >= c)
+    return {"visits": visits, "lookups": lookups, "bank": bank, "total": visits + lookups + bank}
+
+
+def trace(auth, aid, student=None):
+    """Dấu vết tự học của học sinh trong bài giao: lượt đăng nhập, lượt tra cứu, câu làm trên ngân hàng đề (tính từ lúc giao bài)."""
+    asg = _find_asg(aid)
+    if not asg:
+        raise Denied("Không tìm thấy bài giao.")
+    if is_student(auth):
+        student = auth["key"]
+        if auth["cls"] != asg[1]:
+            raise Denied("Không có quyền xem.")
+    else:
+        _need_aid(auth, aid)
+        if not student:
+            raise Denied("Thiếu tên học sinh.")
+    vis = next((x["visit_log"] for x in hs.summary() if x["slug"] == hs.slug(student)), [])
+    subs = submissions(auth, student=student) if is_student(auth) else submissions(auth, code=asg[1], student=student)
+    t = _trace_one(asg[3], student, vis, hs.load(student), subs)
+    o = clean_opts(_opts_row(aid))
+    t["need"] = o["min_trace"] if o["trace"] else 0
+    t["ok"] = t["total"] >= t["need"]
+    return t
+
+
+def class_traces(auth, aid):
+    """Giáo viên: dấu vết tự học của từng học sinh trong lớp của bài giao, kèm trạng thái 'đạt yêu cầu tự học'."""
+    asg = _find_asg(aid)
+    if not asg:
+        raise Denied("Không tìm thấy bài giao.")
+    _need_aid(auth, aid)
+    o = clean_opts(_opts_row(aid))
+    vis = {x["slug"]: x["visit_log"] for x in hs.summary()}
+    subs_by = {}
+    for s in submissions(auth, code=asg[1]):
+        subs_by.setdefault(hs.slug(s["student"]), []).append(s)
+    out = []
+    for n in students(auth, asg[1]):
+        key = identity(asg[1], n)
+        sl = hs.slug(key)
+        t = _trace_one(asg[3], key, vis.get(sl, []), hs.load(key), subs_by.get(sl, []))
+        t.update(name=n, key=key, need=o["min_trace"] if o["trace"] else 0)
+        t["ok"] = t["total"] >= t["need"]
+        out.append(t)
+    return out
+
+
+# ---- mã xác nhận phiên (Session Receipt) ----
+_RC_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _rc_code(secret, aid, key, kind, now):
+    d = hmac.new(str(secret).encode(), f"RCPT|{aid}|{hs.slug(key)}|{kind}|{now}".encode(), hashlib.sha256).digest()
+    s = "".join(_RC_ALPHA[b % 32] for b in d[:8])
+    return f"{s[:4]}-{s[4:]}"
+
+
+def issue_receipt(auth, aid, kind, now, summary, secret):
+    """Học sinh nhận một mã ngắn gắn với tên, lớp, bài và thời gian làm bài để ghi vào vở / dán vào file nộp. Gọi lại cùng lúc thì trả cùng mã."""
+    if not is_student(auth):
+        raise Denied("Cần đăng nhập học sinh.")
+    asg = _find_asg(aid) if aid else None
+    if aid and (not asg or asg[1] != auth["cls"]):
+        raise Denied("Không có quyền với bài này.")
+    code = _rc_code(secret, aid or "-", auth["key"], kind, now)
+    with _SUBMIT_LOCK:
+        if not any(r and r[0] == code for r in hs.tbl_read("receipts", RCPT_H, force=True)):
+            hs.tbl_append("receipts", RCPT_H, [code, aid or "", auth["cls"], auth["key"], now, kind, str(summary)[:200]])
+    return code
+
+
+def receipts(auth, aid=None, student=None):
+    """Mã đã cấp. Học sinh chỉ thấy của mình; giáo viên thấy của lớp mình."""
+    mine = owned_codes(auth) if is_teacher(auth) else None
+    if not (is_teacher(auth) or is_student(auth)):
+        raise Denied("Cần đăng nhập.")
+    out = []
+    for r in hs.tbl_read("receipts", RCPT_H):
+        r = r + [""] * (7 - len(r))
+        if not r[0]:
+            continue
+        if is_student(auth) and hs.slug(r[3]) != hs.slug(auth["key"]):
+            continue
+        if mine is not None and r[2] not in mine:
+            continue
+        if (aid is None or r[1] == aid) and (student is None or hs.slug(r[3]) == hs.slug(student)):
+            out.append({"code": r[0], "aid": r[1], "cls": r[2], "student": r[3], "ts": r[4], "kind": r[5], "summary": r[6]})
+    return sorted(out, key=lambda x: x["ts"], reverse=True)
+
+
+def verify_receipt(auth, code):
+    """Giáo viên nhập mã học sinh ghi: trả về bản ghi (tên, lớp, bài, thời gian) hoặc None nếu mã không có."""
+    _need_teacher(auth)
+    c = re.sub(r"[^A-Z0-9]", "", str(code).upper())
+    c = c[:4] + "-" + c[4:8]
+    return next((x for x in receipts(auth) if x["code"] == c), None)

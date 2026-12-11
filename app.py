@@ -3446,9 +3446,9 @@ tick();
 </script>""", height=54)
 
 
-def _exam_guard(aid, use_blur=True):
+def _exam_guard(aid, use_blur=True, label_text=None):
     """Chống gian lận: học sinh chuyển tab, thu nhỏ trình duyệt hoặc thoát khỏi trang thì tự bấm nút nộp bài (nút phụ ẩn trong phiếu)."""
-    label = json.dumps(tx("Rời khỏi bài thi", "Left the exam"))
+    label = json.dumps(label_text or tx("Rời khỏi bài thi", "Left the exam"))
     components.html(f"""<script>
 (function(){{
  const P=window.parent,D=P.document,LBL={label};let fired=false;
@@ -3516,12 +3516,15 @@ def answer_sheet_ui(a, atts=(), side=None):
                        f"Latest attempt ({last['ts']}): **{last['score']:g}/{last['max']:g}** · {len(mine)} attempt(s).") if last["max"]
                     else tx(f"Lần nộp gần nhất ({last['ts']}): đã nộp, chờ giáo viên chấm · đã nộp {len(mine)} lần.", f"Latest attempt ({last['ts']}): submitted, waiting for your teacher · {len(mine)} attempt(s)."))
                    + (tx(" Phần tự luận do giáo viên chấm riêng.", " Essays are graded separately by your teacher.") if sh.get("tl") and last["max"] else ""))
+        if last["max"]:
+            receipt_ui(a["id"], "phieu", f"{last['score']:g}/{last['max']:g} điểm", f"sh_{a['id']}_{len(mine)}")
         names = {"mc": tx("Phần I", "Part I"), "tf": tx("Phần II", "Part II"), "sa": tx("Phần III", "Part III")}
         bad = [f"{names[k]}: " + ", ".join(map(str, v)) for k, v in wrong.items() if v]
         if bad:
             st.caption(tx("Câu cần xem lại — ", "Review these — ") + " · ".join(bad))
     n = len(mine)
     aid = a["id"]
+    guard = a.get("cat") == cr.TEST or _opts_of(aid)["focus"]        # bài kiểm tra, hoặc bài luyện tập giáo viên bật "chế độ tập trung"
     mc, tf, sa, tl = {}, {}, {}, {}
     ess_files = []
 
@@ -3563,8 +3566,8 @@ def answer_sheet_ui(a, atts=(), side=None):
         if t0 is None:
             st.info(tx(f"⏱️ Bài này giới hạn **{mins} phút**. Đồng hồ bắt đầu chạy khi em bấm nút bên dưới; hết giờ bài sẽ tự nộp.",
                        f"⏱️ This one is limited to **{mins} minutes**. The clock starts when you press the button; it submits itself at the end."))
-            if a.get("cat") == cr.TEST:
-                st.warning(tx("⚠️ Bài kiểm tra tự nộp ngay khi em chuyển tab, thu nhỏ trình duyệt hoặc thoát khỏi trang. Hãy ở yên trong trang này cho đến khi nộp bài.",
+            if guard:
+                st.warning(tx("⚠️ Bài này tự nộp ngay khi em chuyển tab, thu nhỏ trình duyệt hoặc thoát khỏi trang. Hãy ở yên trong trang này cho đến khi nộp bài.",
                               "⚠️ The test is submitted automatically as soon as you switch tabs, minimize the browser or leave this page. Stay on this page until you submit."))
             if side is not None:
                 with side:
@@ -3588,9 +3591,9 @@ def answer_sheet_ui(a, atts=(), side=None):
             return
         expired = left <= 3
         _exam_timer(aid, left, top="0" if side is not None else "3.2rem")
-    is_test = a.get("cat") == cr.TEST
+    is_test = guard
     if is_test:
-        st.caption(tx("⚠️ Bài kiểm tra: rời khỏi trang này (chuyển tab, thu nhỏ trình duyệt) là bài tự nộp.", "⚠️ Test: leaving this page (switching tabs, minimizing) submits it automatically."))
+        st.caption(tx("⚠️ Chế độ tập trung / kiểm tra: rời khỏi trang này (chuyển tab, thu nhỏ trình duyệt) là bài tự nộp.", "⚠️ Test: leaving this page (switching tabs, minimizing) submits it automatically."))
         _exam_guard(aid, use_blur=not sh.get("tl"))
     if side is not None:                                     # đề nằm khung trái, cuộn riêng
         with side:
@@ -3789,6 +3792,205 @@ def activities_editor_ui(key, existing=None):
              "level": lv_inv.get(r.get("Mức"), "th"), "req": bool(r.get("Bắt buộc", True)), "due": (r.get("Hạn (YYYY-MM-DD)") or "").strip(), "auto": inv.get(r.get("Hoàn thành khi"), cr.AUTO_NONE)} for r in ed]
 
 
+# ---------------- Tùy chọn chống nhờ AI ngoài: micro-quiz, dấu vết tự học, chế độ tập trung, mã xác nhận ----------------
+def _opts_of(aid):
+    try:
+        return cr.get_opts(cur_auth(), aid)
+    except (OSError, cr.Denied):
+        return dict(cr.OPT_DEFAULT)
+
+
+def _clear_locked():
+    """True khi giáo viên đang khóa nút Xóa lịch sử của lớp học sinh này (bài còn hạn)."""
+    try:
+        return cr.lock_clear_active(cur_auth(), _now().strftime("%Y-%m-%d"))
+    except OSError:
+        return False
+
+
+def receipt_ui(aid, kind, summary, key):
+    """Học sinh bấm lấy mã xác nhận ngắn (gắn tên, lớp, bài, giờ làm) để ghi vào vở; giáo viên tra mã ở tab Kết quả."""
+    au = cur_auth()
+    if not cr.is_student(au):
+        return
+    sk = f"_rc_{key}"
+    with st.container(border=True):
+        st.markdown("**🧾 " + tx("Mã xác nhận tự học", "Study receipt code") + "**")
+        code = st.session_state.get(sk)
+        if not code:
+            st.caption(tx("Bấm để lấy mã rồi ghi vào vở bài tập nộp cho giáo viên. Mã gắn với tên, lớp và giờ làm bài của em.",
+                          "Press to get a code and write it in your notebook. It is tied to your name, class and time."))
+            if st.button(tx("🧾 Lấy mã xác nhận", "🧾 Get receipt code"), key=sk + "_b"):
+                try:
+                    st.session_state[sk] = cr.issue_receipt(au, aid, kind, _now().strftime("%Y-%m-%d %H:%M"), summary, _SECRET or "chemorg")
+                    st.rerun()
+                except (OSError, cr.Denied) as e:
+                    st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+        else:
+            st.code(code, language=None)
+            st.caption(tx(f"Ghi mã này vào vở. ({summary})", f"Write this code in your notebook. ({summary})"))
+
+
+def opts_editor_ui(key, ex=None):
+    """Giáo viên chọn các tùy chọn của bài giao. Trả về dict (cr.clean_opts sẽ chuẩn hóa khi lưu)."""
+    ex = ex or dict(cr.OPT_DEFAULT)
+    micro = st.checkbox(tx("⚡ Micro-quiz: làm từng câu một, xáo thứ tự, mỗi câu có đồng hồ đếm ngược, không quay lại (áp dụng cho hoạt động trắc nghiệm trong app)",
+                           "⚡ Micro-quiz: one question at a time, shuffled, per-question countdown, no going back (for in-app quiz activities)"), value=ex["micro"], key=f"{key}_micro")
+    c1, c2 = st.columns(2)
+    sec = c1.number_input(tx("Giây cho mỗi câu", "Seconds per question"), 10, 600, int(ex["sec"]), step=5, key=f"{key}_sec", disabled=not micro,
+                          help=tx("VD 10 câu trong 8-10 phút: đặt 50-60 giây. Đủ để nghĩ, không đủ để chụp ảnh, hỏi AI rồi nhập lại.", "Short enough that there is no time to photograph, ask an AI and type back."))
+    shuffle = c2.checkbox(tx("Mỗi học sinh một thứ tự câu", "Different order per student"), value=ex["shuffle"], key=f"{key}_shuf", disabled=not micro)
+    focus = st.checkbox(tx("🎯 Chế độ tập trung: học sinh chuyển tab / thu nhỏ trình duyệt / thoát trang thì phiếu tự nộp (cho cả bài luyện tập)",
+                           "🎯 Focus mode: switching tab / minimizing / leaving the page auto-submits (also for practice)"), value=ex["focus"], key=f"{key}_focus")
+    t1, t2 = st.columns([3, 1], vertical_alignment="center")
+    trace = t1.checkbox(tx("🔎 Chỉ công nhận hoàn thành khi tài khoản có dấu vết tự học thật (lượt đăng nhập, tra cứu, câu làm trên ngân hàng đề)",
+                           "🔎 Only recognise completion if the account shows real study activity"), value=ex["trace"], key=f"{key}_trace")
+    mt = t2.number_input(tx("Tối thiểu", "Minimum"), 1, 50, int(ex["min_trace"]), key=f"{key}_mint", disabled=not trace)
+    lock = st.checkbox(tx("🔒 Khóa nút Xóa lịch sử của học sinh trong thời gian bài còn hạn (giữ nguyên dấu vết tra cứu)",
+                          "🔒 Lock students' Clear history button until the due date"), value=ex["lock_clear"], key=f"{key}_lock")
+    feats = ["", "mindmap", "draw"]
+    feat = st.selectbox(tx("🧩 Sản phẩm bắt buộc làm bằng tính năng của app", "🧩 Required product made with an app feature"), feats, index=feats.index(ex["feature"]) if ex["feature"] in feats else 0,
+                        key=f"{key}_feat", format_func=lambda v: {"": tx("Không yêu cầu", "None"), "mindmap": tx("Sơ đồ tư duy (PNG/PowerPoint đóng dấu mã xác nhận)", "Mind map (PNG/PowerPoint stamped with a receipt code)"),
+                                                                "draw": tx("Vẽ công thức cấu tạo ở tab Luyện tập (RDKit chấm)", "Structural formula drawing in Practice (graded by RDKit)")}[v])
+    if not (ex["micro"] or micro) and not (focus or trace or lock or feat):
+        st.caption(tx("Chưa bật tùy chọn nào: bài giao như cũ.", "No option enabled: the assignment works as before."))
+    return {"micro": micro, "sec": sec, "shuffle": shuffle, "focus": focus, "trace": trace, "min_trace": mt, "lock_clear": lock, "feature": feat}
+
+
+def student_options_ui(a):
+    """Nhắc học sinh các yêu cầu của bài và cho biết dấu vết tự học hiện có."""
+    o = _opts_of(a["id"])
+    if o["feature"]:
+        st.info("📌 " + {"mindmap": tx("Bài này yêu cầu nộp sơ đồ tư duy xuất từ tab Sơ đồ tư duy (PNG hoặc PowerPoint đã đóng dấu mã xác nhận).", "This task needs a mind map exported from the Mind map tab (PNG/PowerPoint stamped with your receipt code)."),
+                         "draw": tx("Bài này yêu cầu làm bài Vẽ công thức cấu tạo ở tab Luyện tập (máy chấm cấu trúc bằng RDKit).", "This task needs the structural formula drawing exercise in the Practice tab (graded by RDKit).")}[o["feature"]])
+    if o["trace"]:
+        try:
+            t = cr.trace(cur_auth(), a["id"])
+        except (OSError, cr.Denied):
+            t = None
+        if t:
+            msg = tx(f"Dấu vết tự học từ lúc giao bài: {t['visits']} lượt đăng nhập · {t['lookups']} lượt tra cứu · {t['bank']} câu làm trên ngân hàng đề (cần tối thiểu {t['need']}).",
+                     f"Study activity since assigned: {t['visits']} visits · {t['lookups']} lookups · {t['bank']} bank questions (minimum {t['need']}).")
+            (st.success if t["ok"] else st.warning)(("✅ " if t["ok"] else "⚠️ " + tx("Bài chưa được công nhận. ", "Not recognised yet. ")) + msg)
+    if o["focus"]:
+        st.caption(tx("🎯 Chế độ tập trung đang bật: rời khỏi trang làm bài là phiếu tự nộp.", "🎯 Focus mode is on: leaving the page submits the sheet."))
+    if o["lock_clear"]:
+        st.caption(tx("🔒 Giáo viên đang khóa nút Xóa lịch sử cho đến hạn nộp.", "🔒 Your teacher has locked Clear history until the due date."))
+
+
+def teacher_options_ui(a):
+    """Giáo viên: sửa tùy chọn, xem dấu vết tự học cả lớp và mã xác nhận đã cấp cho bài này."""
+    try:
+        o = cr.get_opts(cur_auth(), a["id"], force=True)
+    except (OSError, cr.Denied):
+        o = dict(cr.OPT_DEFAULT)
+    new = opts_editor_ui(f"to_{a['id']}", o)
+    if st.button(tx("💾 Lưu tùy chọn", "💾 Save options"), key=f"to_save_{a['id']}", type="primary"):
+        try:
+            cr.set_opts(cur_auth(), a["id"], new)
+            st.session_state["_toast"] = tx("Đã lưu tùy chọn.", "Options saved.")
+            st.rerun()
+        except (OSError, cr.Denied) as e:
+            st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+    st.markdown("**" + tx("🔎 Dấu vết tự học của lớp (tính từ lúc giao bài)", "🔎 Class study activity (since assigned)") + "**")
+    try:
+        rows = cr.class_traces(cur_auth(), a["id"])
+        rc = cr.receipts(cur_auth(), aid=a["id"])
+    except (OSError, cr.Denied) as e:
+        st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+        return
+    if not rows:
+        st.caption(tx("Lớp chưa có học sinh.", "No students yet."))
+    else:
+        st.dataframe([{tx("Học sinh", "Student"): r["name"], tx("Đăng nhập", "Visits"): r["visits"], tx("Tra cứu", "Lookups"): r["lookups"], tx("Câu ngân hàng đề", "Bank questions"): r["bank"],
+                       tx("Tổng", "Total"): r["total"], tx("Tự học", "Study trace"): ("✅" if r["ok"] else tx("⚠️ chưa đạt (0 lượt)" if not r["total"] else "⚠️ chưa đủ", "⚠️ not enough")) if r["need"] else "–"}
+                      for r in sorted(rows, key=lambda r: (r["total"], r["name"].lower()))], hide_index=True, width="stretch")
+        if not o["trace"]:
+            st.caption(tx("Chưa bật yêu cầu dấu vết: cột Tự học chỉ để xem. Bật tùy chọn 🔎 ở trên để áp dụng.", "Trace requirement is off; the table is for information."))
+    if rc:
+        st.markdown("**" + tx("🧾 Mã xác nhận đã cấp", "🧾 Receipt codes issued") + "**")
+        st.dataframe([{tx("Mã", "Code"): x["code"], tx("Học sinh", "Student"): x["student"].rsplit(" [", 1)[0], tx("Loại", "Type"): x["kind"], tx("Lúc", "Time"): x["ts"], tx("Tóm tắt", "Summary"): x["summary"]} for x in rc],
+                     hide_index=True, width="stretch")
+
+
+def teacher_receipt_ui():
+    """Giáo viên nhập mã học sinh ghi trong vở / in trên file để biết mã đó cấp cho ai, bài nào, lúc nào."""
+    with st.expander(tx("🧾 Tra mã xác nhận của học sinh", "🧾 Check a student's receipt code")):
+        c = st.text_input(tx("Mã (dạng ABCD-EFGH)", "Code (ABCD-EFGH)"), key="rc_check", max_chars=12)
+        if c.strip():
+            try:
+                v = cr.verify_receipt(cur_auth(), c)
+            except (OSError, cr.Denied) as e:
+                st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+                return
+            if v:
+                st.success(tx(f"✅ Mã hợp lệ: {v['student'].rsplit(' [', 1)[0]} · lớp {v['cls']} · {v['ts']} · {v['summary']}", f"✅ Valid: {v['student']} · {v['cls']} · {v['ts']} · {v['summary']}"))
+            else:
+                st.error(tx("❌ Không có mã này trong hệ thống (hoặc không thuộc lớp của thầy/cô).", "❌ No such code (or not from your classes)."))
+
+
+def _mq_adv(S, wkey, idx, pos, sec, has_opts):
+    v = st.session_state.get(wkey)
+    S["ans"][idx] = (v or "")[:1] if has_opts else (v or "").strip()[:60]
+    S["pos"] = pos + 1
+    S["dl"] = time.time() + sec
+
+
+def _mq_leave(S, n):
+    S["pos"] = n
+
+
+def _micro_quiz_ui(a, x, qs, o, k):
+    """Micro-quiz: mỗi lần một câu, thứ tự riêng của từng học sinh, đồng hồ đếm ngược cho từng câu, hết giờ tự sang câu sau, không quay lại."""
+    au, n, sec = cur_auth(), len(qs), int(o["sec"])
+    order = cr.question_order(f"{a['id']}.{x['n']}", au["key"], n, o["shuffle"])
+    S = st.session_state.setdefault(k + "_mq", {"pos": -1, "ans": {}, "dl": 0.0})
+    if S["pos"] < 0:
+        st.info(tx(f"⚡ Micro-quiz: {n} câu, mỗi câu {sec} giây, mỗi lần chỉ hiện một câu, hết giờ tự sang câu sau và không quay lại được. Câu chưa trả lời tính là sai.",
+                   f"⚡ Micro-quiz: {n} questions, {sec} s each, one at a time, no going back. Unanswered counts as wrong."))
+        if st.button(tx("▶️ Bắt đầu", "▶️ Start"), key=k + "_mqs", type="primary"):
+            S["pos"], S["dl"] = 0, time.time() + sec
+            st.rerun()
+        return
+    if S["pos"] >= n:
+        try:
+            ans = [S["ans"].get(i, "") for i in range(n)]
+            st.session_state[k + "_res"] = cr.submit_quiz(au, a["id"], x["n"], ans, _now().strftime("%Y-%m-%d %H:%M"), allow_blank=True)
+            st.session_state.pop(k + "_mq", None)
+            st.rerun()
+        except (OSError, cr.Denied) as e:
+            st.session_state.pop(k + "_mq", None)
+            st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+        return
+    pos = S["pos"]
+    idx = order[pos]
+    q = qs[idx]
+    wkey = f"{k}_mq_{pos}"
+    left = S["dl"] - time.time()
+    has_opts = bool(q["options"])
+    if left < -3:                                        # đã quá giờ (đồng hồ trình duyệt không chạy): chốt câu này rồi sang câu sau
+        _mq_adv(S, wkey, idx, pos, sec, has_opts)
+        st.rerun()
+    last = pos == n - 1
+    lbl = tx("📨 Nộp bài quiz", "📨 Submit quiz") if last else tx("➡️ Câu tiếp", "➡️ Next")
+    st.progress(pos / n, text=tx(f"Câu {pos + 1}/{n}", f"Question {pos + 1}/{n}"))
+    components.html(f"""<div id="t" style="font:600 16px sans-serif;padding:6px 12px;border-radius:8px;background:#e2f0f7;color:#232e34;display:inline-block"></div>
+<script>(function(){{const el=document.getElementById('t');let left={int(max(0, left))};const LBL={json.dumps(lbl.split(' ', 1)[1])};let fired=false;
+function tick(){{el.textContent='⏱️ '+left+' s';el.style.background=left<=10?'#ffd9d9':'#e2f0f7';
+ if(left<=0){{if(!fired){{fired=true;try{{const d=window.parent.document;if(d.activeElement)d.activeElement.blur();
+  setTimeout(()=>{{const b=[...d.querySelectorAll('button')].find(x=>x.innerText.includes(LBL));if(b)b.click();}},300);}}catch(e){{}}}}return;}}
+ left--;setTimeout(tick,1000);}}tick();}})();</script>""", height=46)
+    if has_opts:
+        st.radio(f"{pos + 1}. {q['q']}", q["options"], index=None, key=wkey)
+    else:
+        st.text_input(f"{pos + 1}. {q['q']}", key=wkey, max_chars=60)
+    st.button(lbl, key=f"{wkey}_nx", type="primary", on_click=_mq_adv, args=(S, wkey, idx, pos, sec, has_opts))
+    if o["focus"]:
+        _exam_guard(f"{k}_mq", use_blur=True, label_text=tx("Rời khỏi bài quiz", "Left the quiz"))
+        st.button(tx("Rời khỏi bài quiz", "Left the quiz"), key=f"{k}_mq_leave", on_click=_mq_leave, args=(S, n))
+        st.caption(tx("🎯 Chế độ tập trung: rời khỏi trang là bài tự nộp.", "🎯 Focus mode: leaving the page submits the quiz."))
+
+
 def student_quiz_ui(a, x):
     """Học sinh làm trắc nghiệm / trả lời ngắn của một hoạt động; chấm ở máy chủ, chỉ hiện đúng/sai từng câu, không lộ đáp án."""
     au, k = cur_auth(), f"qz_{a['id']}_{x['n']}"
@@ -3805,6 +4007,17 @@ def student_quiz_ui(a, x):
         st.success(tx(f"✅ Đã nộp bài · điểm {res['pct']}% · " + " ".join(f"câu {i + 1}{'✅' if ok else '❌'}" for i, ok in enumerate(res["right"]))))
     else:
         st.markdown(tx("**Cách làm:** chọn đáp án cho tất cả các câu, rồi bấm nút **📨 Nộp bài** ở cuối phần này."))
+    if res:
+        receipt_ui(a["id"], "quiz", f"HĐ{x['n']} {res['pct']}%", f"q_{a['id']}_{x['n']}_{res['pct']}_{sum(res['right'])}")
+    o_ = _opts_of(a["id"])
+    if o_["micro"]:
+        if res:
+            if st.button(tx("🔁 Làm lại", "🔁 Retry"), key=k + "_mqr"):
+                st.session_state.pop(k + "_res", None)
+                st.rerun()
+        else:
+            _micro_quiz_ui(a, x, qs, o_, k)
+        return
     ans = []
     for i, q in enumerate(qs):
         if q["options"]:
@@ -4261,6 +4474,7 @@ def practice_assign_ui(cat=None):
         return
     a = st.selectbox(tx("Chọn bài", "Choose an assignment"), asgs, key=f"asg_pick_{cat}",
                      format_func=lambda x: (f"[{x['kind']}] " if x["kind"] else "") + x["title"] + (f" · ⏱️ {x['mins']} {tx('phút', 'min')}" if x["mins"] else "") + (f" · {tx('hạn', 'due')} {x['due']}" if x["due"] else ""))
+    student_options_ui(a)
     student_activities_ui(a)
     student_files_ui(a)
     if not a["questions"]:
@@ -4510,7 +4724,26 @@ def _blend(hexc, a=0.12):
     return "{:02x}{:02x}{:02x}".format(*(round(c * a + 255 * (1 - a)) for c in (r, g, b)))
 
 
-def mm_pptx_bytes(L):
+def _stamp_png(png, text):
+    """Thêm dải chữ mã xác nhận ở chân ảnh PNG."""
+    try:
+        from PIL import Image, ImageDraw
+        f = _mm_font(22, True)
+        if f is None:
+            return png
+        im = Image.open(io.BytesIO(png)).convert("RGB")
+        h = 44
+        out = Image.new("RGB", (im.width, im.height + h), "white")
+        out.paste(im, (0, 0))
+        ImageDraw.Draw(out).text((12, im.height + 8), text, fill=(35, 46, 52), font=f)
+        b = io.BytesIO()
+        out.save(b, "PNG")
+        return b.getvalue()
+    except Exception:
+        return png
+
+
+def mm_pptx_bytes(L, stamp=""):
     """PowerPoint: mỗi khung là hình có chữ sửa được, đường nối dính vào khung nên kéo khung thì đường nối đi theo."""
     try:
         from pptx import Presentation
@@ -4562,6 +4795,10 @@ def mm_pptx_bytes(L):
         c.line.width = Pt(e["width"] * 0.75)
         tree.remove(c._element)
         tree.insert(2, c._element)  # đưa đường nối xuống dưới các khung
+    if stamp:
+        tb = slide.shapes.add_textbox(Emu(int(10 * E)), Emu(int((L["H"] - 30) * E)), Emu(int(min(L["W"] - 20, 700) * E)), Emu(int(26 * E)))
+        tb.text_frame.text = stamp
+        tb.text_frame.paragraphs[0].runs[0].font.size = Pt(12)
     buf = io.BytesIO()
     prs.save(buf)
     return buf.getvalue()
@@ -4897,6 +5134,33 @@ def _mm_topic_inputs(top):
                     show_top_error(top, "Có lỗi khi tạo sơ đồ, hãy thử lại.", e)
 
 
+def _mm_receipt_ui(title):
+    """Học sinh lấy mã xác nhận cho sơ đồ; sau đó PNG và PowerPoint tải về được đóng dấu mã (tên, giờ) để giáo viên đối chiếu."""
+    au = cur_auth()
+    if not cr.is_student(au):
+        return
+    with st.container(border=True):
+        st.markdown("**🧾 " + tx("Mã xác nhận sơ đồ (nộp kèm file cho giáo viên)", "🧾 Mind map receipt code (hand in with the file)") + "**")
+        try:
+            asgs = [x for x in cr.assignments(au, au["cls"])]
+        except OSError:
+            asgs = []
+        pick = st.selectbox(tx("Nộp cho bài", "For assignment"), [None] + asgs, key="mm_rc_asg",
+                            format_func=lambda x: tx("(không gắn bài nào)", "(none)") if x is None else x["title"] + (" 📌" if _opts_of(x["id"])["feature"] == "mindmap" else ""))
+        rc = st.session_state.get("_mm_rc")
+        if rc and rc[0] == title:
+            st.code(rc[1], language=None)
+            st.caption(tx("Các file PNG/PowerPoint tải về từ giờ có dòng chữ mã này ở chân sơ đồ.", "PNG/PowerPoint downloads now carry this code at the bottom."))
+        elif st.button(tx("🧾 Lấy mã và đóng dấu vào file", "🧾 Get code and stamp the files"), key="mm_rc_go"):
+            try:
+                now = _now().strftime("%Y-%m-%d %H:%M")
+                code = cr.issue_receipt(au, pick["id"] if pick else "", "somd", now, f"Sơ đồ tư duy: {title[:60]}", _SECRET or "chemorg")
+                st.session_state["_mm_rc"] = (title, code, now)
+                st.rerun()
+            except (OSError, cr.Denied) as e:
+                st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+
+
 def _mm_result():
     r = st.session_state.get("mm")
     if r:
@@ -4926,8 +5190,12 @@ def _mm_result():
             L = mindmap_layout(title, branches)
             svg = svg_from_layout(L)
             png = None
+            _rc = st.session_state.get("_mm_rc")
+            stamp = f"ChemOrg {_rc[1]} · {student_name().rsplit(' [', 1)[0]} · {_rc[2]}" if _rc and _rc[0] == title and cr.is_student(cur_auth()) else ""
             try:
                 png = mm_png_bytes(L, svg)
+                if png and stamp:
+                    png = _stamp_png(png, stamp)
             except Exception:
                 png = None
             if png:   # nút tải chuẩn của Streamlit: chạy được cả trên điện thoại
@@ -4935,7 +5203,7 @@ def _mm_result():
             mm_component(svg, L["W"], L["H"], button=not png)
             st.markdown("**Tải về để chỉnh sửa tiếp trên máy**")
             c1, c2, c3 = st.columns(3)
-            pp = mm_pptx_bytes(L)
+            pp = mm_pptx_bytes(L, stamp)
             if pp:
                 c1.download_button("📊 PowerPoint (.pptx)", pp, file_name="so_do_tu_duy.pptx", key="mm_pptx",
                                    mime="application/vnd.openxmlformats-officedocument.presentationml.presentation", width="stretch")
@@ -4946,6 +5214,7 @@ def _mm_result():
             d1, d2 = st.columns(2)
             d1.download_button("🖼️ SVG (vector, in sắc nét)", svg.encode("utf-8"), file_name="so_do_tu_duy.svg", mime="image/svg+xml", key="mm_svg", width="stretch")
             d2.download_button("📝 Dàn ý (Markdown)", mm_outline(title, branches).encode("utf-8"), file_name="so_do_tu_duy.md", key="mm_md", width="stretch")
+            _mm_receipt_ui(title)
             st.caption("PowerPoint: mỗi khung là hình có chữ sửa được và đường nối dính vào khung, kéo khung thì đường nối đi theo. "
                        "draw.io mở bằng app.diagrams.net. File .mm mở bằng XMind, Freeplane, MindManager.")
         if r.get("smiles"):
@@ -7382,7 +7651,14 @@ def can_rerun(h):
     return has_saved(h) or (k == "Công thức" and bool((h.get("p") or {}).get("smi"))) or k in ("Đồng phân", "Hỏi đáp")
 
 
+def _locked_msg():
+    st.session_state["_toast"] = tx("🔒 Giáo viên đang khóa nút xóa lịch sử cho đến hạn nộp bài.", "🔒 Your teacher has locked history clearing until the due date.")
+
+
 def clear_tab_hist(kinds):
+    if _clear_locked():
+        _locked_msg()
+        return
     rids = [(h.get("p") or {}).get("rid") for h in st.session_state.hist if h.get("k") in kinds]
     for r in rids:
         st.session_state.get("_snaps", {}).pop(r, None)
@@ -7401,6 +7677,9 @@ def clear_tab_hist(kinds):
 
 
 def clear_all_hist():
+    if _clear_locked():
+        _locked_msg()
+        return
     st.session_state.pop("_snaps", None)
     if student_name():
         try:
@@ -7446,7 +7725,7 @@ def tab_history_ui(tab):
         a.download_button(tx("⬇️ Tải lịch sử (CSV)", "⬇️ Download history (CSV)"),
                           hs.to_csv([(who or "khách", h) for h in items], tab_of=lambda k: KIND_TAB.get(k, "")),
                           file_name=f"lich_su_{hs.slug(who) or 'khach'}.csv", mime="text/csv", key=f"thd_{tab}")
-        b.button(tx("🗑️ Xóa lịch sử tab này", "🗑️ Clear this tab's history"), key=f"thc_{tab}", on_click=clear_tab_hist, args=(kinds,))
+        b.button(tx("🗑️ Xóa lịch sử tab này", "🗑️ Clear this tab's history"), key=f"thc_{tab}", on_click=clear_tab_hist, args=(kinds,), disabled=_clear_locked())
 
 
 
@@ -7555,7 +7834,7 @@ def my_history_ui():
     a, b = st.columns(2)
     a.download_button(tx("⬇️ Tải lịch sử (CSV)", "⬇️ Download history (CSV)"), hs.to_csv([(who or "khách", h) for h in shown], tab_of=lambda k: KIND_TAB.get(k, "")),
                       file_name=f"lich_su_{hs.slug(who) or 'khach'}.csv", mime="text/csv", key="mh_dl")
-    b.button(tx("🗑️ Xóa toàn bộ lịch sử của tôi", "🗑️ Clear all my history"), key="mh_clear", on_click=clear_all_hist)
+    b.button(tx("🗑️ Xóa toàn bộ lịch sử của tôi", "🗑️ Clear all my history"), key="mh_clear", on_click=clear_all_hist, disabled=_clear_locked())
 
 
 def _t_class_pick(key):
@@ -7792,6 +8071,8 @@ def teacher_assign_ui():
             else:
                 st.info(tx("Chưa tìm thấy đáp án trong file, hãy nhập tay bên dưới (hoặc tải thêm file đáp án .docx).", "No answer key found in the file; enter it below or upload a separate key file (.docx)."))
         sheet_cfg = sheet_editor_ui(f"ta_sh{st.session_state.get('_ta_n', 0)}", detected=struct, existing=prefill)
+    with st.expander(tx("🛡️ Tùy chọn micro-quiz, chế độ tập trung, dấu vết tự học, khóa xóa lịch sử", "🛡️ Micro-quiz, focus mode, study trace, history lock")):
+        new_opts = opts_editor_ui("ta_opt")
     if st.button(tx("Giao bài", "Assign"), type="primary", key="ta_go"):
         qs = []
         guessed = 0
@@ -7812,6 +8093,7 @@ def teacher_assign_ui():
             else:
                 try:
                     aid = cr.create_assignment(cur_auth(), cls, title, qs, due.isoformat() if due_on else "", hints, _now().strftime("%Y-%m-%d %H:%M"), kind, cat, int(minutes))
+                    cr.set_opts(cur_auth(), aid, new_opts)
                     if any(x["name"].strip() for x in new_acts):
                         aiq = st.session_state.get("ta_ai_qs", {}) if st.session_state.get("ta_ai_useq") and st.session_state.get("ta_ai_ok") else {}
                         for x in new_acts:
@@ -7883,6 +8165,8 @@ def teacher_assign_ui():
                 except (OSError, cr.Denied) as e:
                     st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
             st.caption(tx("Chỉ áp dụng cho bài làm trên phiếu trả lời. Học sinh phải bấm Bắt đầu thì đồng hồ mới chạy.", "Applies to the online answer sheet only. The clock starts when the student presses Start."))
+        with st.expander(tx("🛡️ Tùy chọn chống nhờ AI ngoài và dấu vết tự học", "🛡️ Anti-outside-AI options and study trace")):
+            teacher_options_ui(a)
         try:
             ex_acts = cr.activities(cur_auth(), a["id"])
         except (OSError, cr.Denied):
@@ -7988,6 +8272,7 @@ def teacher_results_ui(cat=cr.TEST):
     cls = _t_class_pick(f"tr_{cat}_cls")
     if not cls:
         return
+    teacher_receipt_ui()
     try:
         asgs = [x for x in cr.assignments(cur_auth(), cls) if x["cat"] == cat]
         stu = [cr.identity(cls, n) for n in cr.students(cur_auth(), cls)]
@@ -9434,7 +9719,7 @@ def home_activity():
             st.button(tx("Tải lại", "Refresh"), key="act_refresh", on_click=lambda: st.session_state.__setitem__("_act_force", True))
     elif st.session_state.hist:
         with st.container(key="hclear"):
-            st.button("Xóa lịch sử", key="hist_clear", on_click=clear_all_hist)
+            st.button("Xóa lịch sử", key="hist_clear", on_click=clear_all_hist, disabled=_clear_locked())
 
 
 def home_ui():
