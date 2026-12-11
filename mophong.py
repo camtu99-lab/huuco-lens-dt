@@ -24,12 +24,17 @@ function stick(a,b){const d=V(b).sub(V(a)),x=add(new THREE.CylinderGeometry(.1,.
 function mol(atoms,bonds,hb){atoms.forEach(a=>ball(a.slice(1),...EL[a[0]]));bonds.forEach(([i,j])=>stick(atoms[i].slice(1),atoms[j].slice(1)));
  hb.forEach(([i,j])=>{for(let k=1;k<7;k++)ball(V(atoms[i].slice(1)).lerp(V(atoms[j].slice(1)),k/7).toArray(),.09,0xf5b81f)})}
 // thùy obitan p: hướng dir tính từ hạt nhân p
-function lobe(p,dir,col){const pts=[];for(let i=0;i<=30;i++){const t=i/30;pts.push(new THREE.Vector2(.95*Math.sin(Math.PI*t)*Math.sqrt(t),2.2*t))}
+function lobe(p,dir,col,len=2.2,w=1){const pts=[];for(let i=0;i<=30;i++){const t=i/30;pts.push(new THREE.Vector2(.95*w*Math.sin(Math.PI*t)*Math.sqrt(t),len*t))}
  add(new THREE.LatheGeometry(pts,32),M(col,.65),p).quaternion.setFromUnitVectors(V([0,1,0]),V(dir))}
 const px=x=>{lobe([x,0,0],[1,0,0],0x2196d3);lobe([x,0,0],[-1,0,0],0x5cc8f0);ball([x,0,0],.15,0xffffff)};
 const s=x=>{ball([x,0,0],1.3,0xe8466a,.6);ball([x,0,0],.15,0xffffff)};
 const py=x=>{lobe([x,0,0],[0,1,0],0xe8466a);lobe([x,0,0],[0,-1,0],0x2196d3);ball([x,0,0],.15,0xffffff)};
 const zone=(p,sc,col)=>ball(p,1,col,.55).scale.set(...sc);
+// vẽ xen phủ obitan của phân tử bất kỳ; k: 1 = σ, 2 = π, 3 = cả hai
+function overlap(o,k){o.at.forEach(a=>ball(a.slice(1),a[0]=='H'?.13:.22,EL[a[0]][1]));o.bonds.forEach(([i,j])=>stick(o.at[i].slice(1),o.at[j].slice(1)));
+ const draw=g=>{g.s.forEach(i=>ball(o.at[i].slice(1),g.rs,0xe8466a,.55));g.l.forEach(([i,d,col,len,w])=>lobe(o.at[i].slice(1),d,col,len,w));
+ g.z.forEach(([p,u,v,sc,col])=>{const m=ball(p,1,col,.55),U=V(u),W=V(v);m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(U,W,U.clone().cross(W)));m.scale.set(...sc)})};
+ if(k&1)draw(o.sig);if(k&2)draw(o.pi)}
 const DATA={
 hb:{
 "Nước – nước":["Liên phân tử: H của phân tử này hút cặp electron riêng trên O của phân tử kia.",()=>mol([["O",-2,0,0],["H",-1,0,0],["H",-2.4,.9,0],["O",1.4,0,0],["H",2,.8,.3],["H",2,-.8,-.3]],[[0,1],[0,2],[3,4],[3,5]],[[1,3]])],
@@ -41,23 +46,28 @@ ob:{
 "s–s (H₂)":["Hai obitan 1s xen phủ trục tạo liên kết σ.",()=>{s(-1.1);s(1.1);zone([0,0,0],[.4,.8,.8],0xf5b81f)}],
 "s–p (HF)":["Obitan 1s của H xen phủ trục với một thùy 2p của F (σ).",()=>{px(-1.6);s(1.5);zone([.3,0,0],[.5,.8,.8],0xf5b81f)}],
 "p–p trục (F₂)":["Hai obitan 2p xen phủ đầu–đầu dọc trục liên nhân (σ).",()=>{px(-1.8);px(1.8);zone([0,0,0],[.5,.8,.8],0xf5b81f)}],
-"p–p bên (π)":["Hai obitan p song song xen phủ ở trên và dưới trục (một liên kết π).",()=>{py(-1.1);py(1.1);zone([0,1.35,0],[1.2,.45,.6],0xa855f7);zone([0,-1.35,0],[1.2,.45,.6],0xa855f7)}]}}[KIND];
-if(__C__){for(const k in DATA)delete DATA[k];DATA["Mô phỏng của bạn"]=[CU.note,()=>mol(CU.a,CU.b,CU.h)];EL.Cl=[.7,0x10b981];EL.S=[.72,0xf5c518];EL.Br=[.8,0x9a3412];EL.X=[.6,0xc084fc]}
-Object.keys(DATA).forEach((k,i)=>{const x=document.createElement('button');x.textContent=k;x.onclick=()=>{G.clear();G.rotation.set(0,0,0);DATA[k][1]();n.textContent=DATA[k][0]+" Kéo để xoay, cuộn để phóng to.";[...b.children].forEach(e=>e.className=e==x?'on':'')};b.append(x);if(!i)setTimeout(x.onclick)});
+"p–p bên (π)":["Hai obitan p song song xen phủ ở trên và dưới trục (một liên kết π).",()=>{py(-1.1);py(1.1);zone([0,1.35,0],[1.2,.45,.6],0xa855f7);zone([0,-1.35,0],[1.2,.45,.6],0xa855f7)}]}}[KIND]||{};
+Object.assign(EL,{Cl:[.7,0x10b981],S:[.72,0xf5c518],Br:[.8,0x9a3412],X:[.6,0xc084fc]});
+const CU=__CU__;if(CU){for(const k in DATA)delete DATA[k];CU.forEach(o=>{const add1=(name,f)=>{let t=name;while(t in DATA)t+=' ·';DATA[t]=[o.note,f,o.at||o.a]};
+ if(o.loai=='hb')add1(o.ten,()=>mol(o.a,o.b,o.h));
+ else if(o.pi.l.length){add1(o.ten+' – σ',()=>overlap(o,1));add1(o.ten+' – π',()=>overlap(o,2));add1(o.ten+' – σ và π',()=>overlap(o,3))}
+ else add1(o.ten+' – σ',()=>overlap(o,1))})}
+Object.keys(DATA).forEach((k,i)=>{const x=document.createElement('button');x.textContent=k;x.onclick=()=>{G.clear();G.rotation.set(0,0,0);C.position.z=Math.max(13,...(DATA[k][2]||[]).map(q=>Math.hypot(q[1],q[2],q[3])*3.2));DATA[k][1]();n.textContent=DATA[k][0]+" Kéo để xoay, cuộn để phóng to.";[...b.children].forEach(e=>e.className=e==x?'on':'')};b.append(x);if(!i)setTimeout(x.onclick)});
 let last;c.onpointerdown=e=>{last=e;c.setPointerCapture(e.pointerId)};c.onpointerup=()=>last=null;
 c.onpointermove=e=>{if(last){G.rotation.y+=(e.clientX-last.clientX)*.01;G.rotation.x+=(e.clientY-last.clientY)*.01;last=e}};
-c.onwheel=e=>{e.preventDefault();C.position.z=Math.min(30,Math.max(6,C.position.z+e.deltaY*.01))};
+c.onwheel=e=>{e.preventDefault();C.position.z=Math.min(60,Math.max(6,C.position.z+e.deltaY*.01))};
 (function loop(){const w=c.clientWidth;if(w){R.setSize(w,430,false);C.aspect=w/430;C.updateProjectionMatrix();R.render(S,C)}requestAnimationFrame(loop)})();
 </script>"""
 
 _DIP = _CSS + """<select id=m><option value=0>Tạm thời → cảm ứng (London)</option><option value=1>Vĩnh cửu → cảm ứng (Debye)</option></select>
 Khoảng cách <input id=r type=range min=200 max=400 value=240> Độ phân cực hóa <input id=a type=range min=1 max=3 step=.1 value=2>
 <canvas id=c width=800 height=330></canvas><p id=n></p>
-<script>const x=c.getContext('2d');
+<p id=g></p>
+<script>const x=c.getContext('2d'),CU=__CU__,NA=CU?CU.a:'Phân tử A',NB=CU?CU.b:'Phân tử B';if(CU){m.value=CU.mode;a.value=CU.al;g.textContent=CU.note}
 function atom(X,rad,sh){const g=x.createRadialGradient(X+sh,165,5,X,165,rad);g.addColorStop(0,'#e8466a');g.addColorStop(1,'#2563eb55');x.fillStyle=g;x.beginPath();x.ellipse(X,165,rad+Math.abs(sh)/3,rad,0,0,7);x.fill();
 x.fillStyle='#f5b81f';x.beginPath();x.arc(X,165,9,0,7);x.fill();x.fillStyle='#fff';x.font='22px sans-serif';if(Math.abs(sh)>4){x.fillText(sh<0?'δ−':'δ+',X-rad,100);x.fillText(sh<0?'δ+':'δ−',X+rad-20,100)}}
 function draw(t){const d=+r.value,al=+a.value,rad=45+al*14,sA=m.value==1?-30:-30*Math.sin(t/700),sB=sA*al*Math.pow(240/d,3)/2;
-x.clearRect(0,0,800,330);atom(400-d/2-20,rad,sA);atom(400+d/2+20,rad,sB);x.fillStyle='#fff';x.font='16px sans-serif';x.fillText('Phân tử A',350-d/2,300);x.fillText('Phân tử B',390+d/2,300);
+x.clearRect(0,0,800,330);atom(400-d/2-20,rad,sA);atom(400+d/2+20,rad,sB);x.fillStyle='#fff';x.font='16px sans-serif';x.textAlign='center';x.fillText(NA,380-d/2,300);x.fillText(NB,420+d/2,300);x.textAlign='left';
 n.textContent='Lực hút tương đối so với mức ban đầu: '+(Math.pow(al/2,2)*Math.pow(240/d,6)).toFixed(2)+' lần (mô hình định tính, năng lượng tỉ lệ nghịch với r⁶).';requestAnimationFrame(draw)}
 requestAnimationFrame(draw);</script>"""
 
@@ -101,27 +111,59 @@ def _js(x):
 
 
 def _view(kind, custom=None):
-    components.html(_3D.replace("[KIND]", f"['{kind}']").replace("if(__C__){", f"const CU={_js(custom)};if(CU){{"), height=560)
+    components.html(_3D.replace("[KIND]", f"['{kind}']").replace("__CU__", _js(custom)), height=600)
+
+
+def _dip(custom=None):
+    components.html(_DIP.replace("__CU__", _js(custom)), height=580 if custom else 500)
+
+
+_DONOR = ("O", "N", "F")
+
+
+def _mol3d(smi, intra=False):
+    """Tọa độ 3D của một phân tử; intra=True thì chọn dạng có liên kết hydrogen nội phân tử."""
+    m = Chem.MolFromSmiles(smi)
+    if m is None:
+        raise ValueError(smi)
+    m = Chem.AddHs(m)
+    ids = list(AllChem.EmbedMultipleConfs(m, numConfs=30 if intra else 1, randomSeed=7))
+    if not ids:
+        raise ValueError(smi)
+    best, pair = ids[0], None
+    if intra:
+        if AllChem.MMFFHasAllMoleculeParams(m):
+            AllChem.MMFFOptimizeMoleculeConfs(m)
+        top, short = Chem.GetDistanceMatrix(m), 2.6
+        donors = [a.GetIdx() for a in m.GetAtoms()
+                  if a.GetSymbol() == "H" and a.GetNeighbors()[0].GetSymbol() in _DONOR]
+        accept = [a.GetIdx() for a in m.GetAtoms() if a.GetSymbol() in _DONOR]
+        for c in ids:
+            pos = m.GetConformer(c).GetPositions()
+            for h in donors:
+                for o in accept:
+                    d = np.linalg.norm(pos[h] - pos[o])
+                    if top[h][o] >= 4 and d < short:
+                        best, short, pair = c, d, (h, o)
+    xyz = m.GetConformer(best).GetPositions()
+    return m, xyz - xyz.mean(0), pair
+
+
+def _sym(m):
+    return [a.GetSymbol() if a.GetSymbol() in ("H", "C", "N", "O", "F", "S", "Cl", "Br") else "X" for a in m.GetAtoms()]
 
 
 def build(smiles):
     """Dựng tọa độ bằng RDKit, đặt các phân tử theo liên kết hydrogen D–H···A."""
-    atoms, bonds, hb = [], [], []
+    atoms, bonds, hb, donors = [], [], [], []
     for smi in smiles[:4]:
-        m = Chem.AddHs(Chem.MolFromSmiles(smi))
-        if AllChem.EmbedMolecule(m, randomSeed=7) != 0:
-            raise ValueError(smi)
-        xyz = m.GetConformer().GetPositions()
-        xyz = xyz - xyz.mean(0)
+        m, xyz, pair = _mol3d(smi, intra=len(smiles) == 1)
         sym = [a.GetSymbol() for a in m.GetAtoms()]
-        acc = [i for i, e in enumerate(sym) if e in ("O", "N", "F")]
-        don = [(a.GetIdx(), a.GetNeighbors()[0].GetIdx()) for a in m.GetAtoms()
-               if a.GetSymbol() == "H" and a.GetNeighbors()[0].GetSymbol() in ("O", "N", "F")]
+        acc = [i for i, e in enumerate(sym) if e in _DONOR]
         base = len(atoms)
         if atoms:
             old = np.array([a[1:] for a in atoms])
             xyz = xyz + [old[:, 0].max() - xyz[:, 0].min() + 2, 0, 0]
-            donors = [(h, d) for h, d in prev_don]
             if donors and acc:
                 h, d = max(donors, key=lambda t: atoms[t[0]][1])
                 u = np.array(atoms[h][1:]) - np.array(atoms[d][1:])
@@ -135,24 +177,169 @@ def build(smiles):
                 R = np.eye(3) + K + K @ K / (1 + c) if c > -0.99 else -np.eye(3)
                 xyz = rel @ R.T + atoms[h][1:] + u * 1.9
                 hb.append([h, base + o])
-        atoms += [[e if e in ("H", "C", "N", "O", "F", "S", "Cl", "Br") else "X", *map(float, p)] for e, p in zip(sym, xyz)]
+        if pair:
+            hb.append([base + pair[0], base + pair[1]])
+        atoms += [[e, *map(float, p)] for e, p in zip(_sym(m), xyz)]
         bonds += [[base + b.GetBeginAtomIdx(), base + b.GetEndAtomIdx()] for b in m.GetBonds()]
-        prev_don = [(base + h, base + d) for h, d in don]
+        donors = [(base + a.GetIdx(), base + a.GetNeighbors()[0].GetIdx()) for a in m.GetAtoms()
+                  if a.GetSymbol() == "H" and a.GetNeighbors()[0].GetSymbol() in _DONOR]
     mid = np.array([a[1:] for a in atoms]).mean(0)
     atoms = [[a[0], *(np.array(a[1:]) - mid).round(2).tolist()] for a in atoms]
     return {"a": atoms, "b": bonds, "h": hb}
 
 
+def _unit(v):
+    return v / np.linalg.norm(v)
+
+
+def _perp(u):
+    return _unit(np.cross(u, [0, 0, 1] if abs(u[2]) < 0.9 else [1, 0, 0]))
+
+
+def orbital(smi):
+    """Dữ liệu vẽ xen phủ σ, π của một phân tử cộng hóa trị (mô hình định tính)."""
+    m, xyz, _ = _mol3d(smi)
+    n = m.GetNumAtoms()
+    if not 2 <= n <= 30 or len(Chem.GetMolFrags(m)) > 1 or any(a.GetFormalCharge() for a in m.GetAtoms()) and n == 2:
+        raise ValueError(smi)
+    Chem.Kekulize(m, clearAromaticFlags=True)
+    sym = _sym(m)
+    sig = {"s": [], "l": [], "z": [], "rs": 0.9}
+    pi = {"s": [], "l": [], "z": [], "rs": 0.9}
+    RED, BLUE, SKY, GOLD, PURPLE = 0xE8466A, 0x2196D3, 0x5CC8F0, 0xF5B81F, 0xA855F7
+    vec = lambda v: np.round(v, 3).tolist()
+    diatomic = n == 2
+    if diatomic:
+        order = m.GetBonds()[0].GetBondTypeAsDouble()
+        hs = sym.count("H")
+        d = 2.4 if order > 1 else {2: 2.2, 1: 3.1, 0: 3.6}[hs]
+        xyz = np.array([[-d / 2, 0, 0], [d / 2, 0, 0]])
+        sig["rs"] = 1.3
+    else:
+        # xoay mặt phẳng phân tử nằm ngang, nghiêng nhẹ để thấy rõ thùy π
+        axes = np.linalg.svd(xyz)[2][[0, 2, 1]].T
+        if np.linalg.det(axes) < 0:
+            axes[:, 2] *= -1
+        co, si = np.cos(0.5), np.sin(0.5)
+        xyz = xyz @ axes @ np.array([[1, 0, 0], [0, co, si], [0, -si, co]]) * 2.4
+    if diatomic:
+        for i in range(2):
+            if sym[i] == "H":
+                sig["s"].append(i)
+            else:
+                sig["l"] += [[i, [1, 0, 0], BLUE, 2.2, 1], [i, [-1, 0, 0], SKY, 2.2, 1]]
+    used = {}
+    for b in m.GetBonds():
+        i, j = b.GetBeginAtomIdx(), b.GetEndAtomIdx()
+        u, L = _unit(xyz[j] - xyz[i]), float(np.linalg.norm(xyz[j] - xyz[i]))
+        mid = (xyz[i] + xyz[j]) / 2
+        if not diatomic:
+            for a, way in ((i, u), (j, -u)):
+                if sym[a] == "H":
+                    sig["s"].append(a)
+                else:
+                    sig["l"].append([a, vec(way), BLUE, round(0.64 * L, 2), 0.65])
+        v = _perp(u)
+        sig["z"].append([vec(mid), vec(u), vec(v), [0.45, 0.55, 0.55] if not diatomic else [0.5, 0.8, 0.8], GOLD])
+        count = int(round(b.GetBondTypeAsDouble())) - 1
+        if count < 1:
+            continue
+        for a, other in ((i, j), (j, i)):
+            for k in m.GetAtomWithIdx(a).GetNeighbors():
+                c = np.cross(u, xyz[k.GetIdx()] - xyz[a])
+                if k.GetIdx() != other and np.linalg.norm(c) > 0.3:
+                    v = _unit(c)
+                    break
+            else:
+                continue
+            break
+        if diatomic:
+            v = np.array([0.0, 1.0, 0.0])
+        for w in used.get(i, []) + used.get(j, []):
+            if abs(v @ w) > 0.7:
+                v = _unit(np.cross(u, w))
+        normals = [v, _unit(np.cross(u, v))][:count]
+        for v in normals:
+            used.setdefault(i, []).append(v)
+            used.setdefault(j, []).append(v)
+            size, wide = (2.2, 1) if diatomic else (1.7, 0.65)
+            for a in (i, j):
+                pi["l"] += [[a, vec(v), RED, size, wide], [a, vec(-v), BLUE, size, wide]]
+            for sign in (1, -1):
+                pi["z"].append([vec(mid + sign * v * (1.35 if diatomic else 1.05)), vec(u), vec(v),
+                                [round(L * 0.5, 2), 0.35, 0.5], PURPLE])
+    sig["s"] = sorted(set(sig["s"]))
+    return {"at": [[e, *vec(p)] for e, p in zip(sym, xyz)],
+            "bonds": [[b.GetBeginAtomIdx(), b.GetEndAtomIdx()] for b in m.GetBonds()],
+            "sig": sig, "pi": pi}
+
+
+_SIM_PROMPT = """Người dùng yêu cầu mô phỏng liên kết hóa học: "__Q__".
+Chỉ trả JSON: {"muc":[...],"ghi_chu":""}. Mỗi phần tử của "muc" thuộc đúng một trong 3 loại:
+1) Liên kết hydrogen: {"loai":"hb","ten":"tên ngắn","smiles":[SMILES từng phân tử, 1 đến 4],"note":"giải thích"}
+ - Liên phân tử: liệt kê đủ số phân tử (một chất thì lặp lại ít nhất 2 lần), phân tử cho H đứng trước.
+ - Nội phân tử: chỉ ghi đúng 1 SMILES.
+ - Chất không tạo liên kết hydrogen vẫn trả mục này và nói rõ trong note.
+2) Xen phủ obitan σ, π: {"loai":"ob","ten":"công thức","smiles":"SMILES của đúng 1 phân tử cộng hóa trị","note":"số liên kết σ, π và kiểu xen phủ"}
+3) Tương tác lưỡng cực cảm ứng (van der Waals): {"loai":"dip","ten":"tên ngắn","a":"tên chất A","b":"tên chất B","kieu":"london" hoặc "debye","phan_cuc":số từ 1 đến 3 (độ phân cực hóa tương đối),"note":"giải thích"}
+ - Với debye, A là phân tử có cực.
+Nếu người dùng chỉ ghi tên chất hoặc yêu cầu đầy đủ, hãy tạo đủ cả 3 loại phù hợp với chất đó. Nếu chỉ hỏi một loại thì chỉ trả loại đó. Tối đa 6 mục.
+Note viết tiếng Việt, 2-3 câu. Liên kết ion, kim loại hoặc nội dung ngoài 3 loại trên: để "muc" rỗng và giải thích trong "ghi_chu"."""
+
+
+def make_sims(r):
+    """Chuyển JSON của AI thành dữ liệu vẽ; mục nào lỗi thì bỏ qua và báo tên."""
+    out, bad = {"hb": [], "ob": [], "dip": [], "ghi_chu": str(r.get("ghi_chu") or "")}, []
+    for it in (r.get("muc") or [])[:6]:
+        try:
+            kind, ten, note = it["loai"], str(it["ten"]), str(it.get("note", ""))
+            if kind == "hb":
+                data = build(it["smiles"])
+                if not data["h"]:
+                    note += " (Mô hình không có liên kết hydrogen.)"
+                out["hb"].append(dict(data, loai="hb", ten=ten, note=note))
+            elif kind == "ob":
+                out["ob"].append(dict(orbital(it["smiles"]), loai="ob", ten=ten, note=note))
+            else:
+                assert kind == "dip"
+                al = min(3.0, max(1.0, float(it.get("phan_cuc", 2))))
+                out["dip"].append({"ten": ten, "a": str(it["a"]), "b": str(it["b"]), "al": al,
+                                   "mode": 1 if it.get("kieu") == "debye" else 0, "note": note})
+        except Exception:
+            bad.append(str(it.get("ten", "?")) if isinstance(it, dict) else "?")
+    return out, bad
+
+
 def sim_ui(ask_ai, voice_text_input):
-    q = voice_text_input("sim_q", "Gõ hoặc nói chất cần mô phỏng", "Ví dụ: ethanol trong nước, 3 phân tử acid acetic")
+    q = voice_text_input("sim_q", "Gõ hoặc nói chất, loại liên kết cần mô phỏng",
+                         "Ví dụ: đầy đủ cho ethanol; xen phủ N2 và C2H4; London giữa Cl2")
     if st.button("Tạo mô phỏng", type="primary") and q.strip():
         try:
-            r = ask_ai('Người dùng muốn mô phỏng liên kết giữa các phân tử: "' + q + '". Trả JSON {"smiles":[SMILES từng phân tử, tối đa 4, phân tử cho H đứng trước],"note":"giải thích ngắn tiếng Việt về liên kết hydrogen, nói rõ nếu không có"}', lang_note=False)
-            st.session_state["sim_r"] = dict(build(r["smiles"]), note=r.get("note", ""))
+            with st.spinner("Đang dựng mô phỏng..."):
+                r = ask_ai(_SIM_PROMPT.replace("__Q__", q.replace('"', "'")), temperature=0, lang_note=False)
+                st.session_state["sim_kq"] = make_sims(r)
         except Exception as e:
+            st.session_state.pop("sim_kq", None)
             st.error(f"Chưa dựng được mô phỏng, hãy ghi rõ tên chất hơn. ({type(e).__name__})")
-    if st.session_state.get("sim_r"):
-        _view("hb", st.session_state["sim_r"])
+    if st.session_state.get("sim_kq"):
+        res, bad = st.session_state["sim_kq"]
+        if bad:
+            st.warning("Chưa dựng được: " + ", ".join(bad))
+        if res["ghi_chu"]:
+            st.info(res["ghi_chu"])
+        names = [(k, t) for k, t in (("hb", "Liên kết hydrogen"), ("ob", "Xen phủ σ và π"), ("dip", "Lưỡng cực cảm ứng")) if res[k]]
+        if names:
+            st.markdown("##### Mô phỏng của bạn")
+            for tab, (k, _) in zip(st.tabs([t for _, t in names]), names):
+                with tab:
+                    if k != "dip":
+                        _view(k, res[k])
+                    else:
+                        items = res[k]
+                        i = 0
+                        if len(items) > 1:
+                            i = st.radio("Cặp chất", range(len(items)), format_func=lambda n: items[n]["ten"], horizontal=True)
+                        _dip(items[i])
     st.markdown("##### Mẫu có sẵn")
     t1, t2, t3 = st.tabs(["Liên kết hydrogen", "Xen phủ σ và π", "Lưỡng cực cảm ứng"])
     with t1:
@@ -160,7 +347,7 @@ def sim_ui(ask_ai, voice_text_input):
     with t2:
         _view("ob")
     with t3:
-        components.html(_DIP, height=500)
+        _dip()
 
 
 def _valid(de):
