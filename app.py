@@ -3273,68 +3273,95 @@ _EXAM_CSS += _FMT_RULES + "</style>"
 
 
 _EXAM2_CSS = """<style>
-div[data-testid="stForm"]:has(.exam-mark){background:linear-gradient(180deg,#e0f3f7 0%,#f3fafc 60%,#e6f5f8 100%)!important;border:1.5px solid #a9d9e6!important;
-  border-radius:26px!important;padding:0 1.1rem 1.2rem!important;overflow:hidden;box-shadow:0 .6rem 1.8rem rgba(10,127,149,.18)}
-div[data-testid="stForm"]:has(.exam-mark) .eh{margin:0 -1.1rem 1.1rem;padding:.9rem 1.3rem .8rem;background:linear-gradient(95deg,#053a4a 0%,#075468 60%,#0a7f95 100%);
-  border-radius:0 0 26px 26px;color:#fff;box-shadow:0 .4rem 1rem rgba(5,58,74,.35)}
-.eh .eh-top{display:flex;align-items:center;gap:.8rem}.eh .eh-ic{font-size:1.9rem;line-height:1}
-.eh .eh-t{flex:1 1 auto;font-size:1.5rem;font-weight:800;color:#fff!important;line-height:1.2}
-.eh .eh-pill{flex:0 0 auto;border:1.5px solid rgba(255,255,255,.55);border-radius:99px;padding:.3rem 1.1rem;font-size:1.1rem;font-weight:700;color:#fff!important;background:rgba(255,255,255,.12);white-space:nowrap}
-.eh .eh-pill b{color:#ffd23f!important;font-size:1.25rem}
-.eh .eh-bar{margin-top:.7rem;height:12px;border-radius:99px;background:#e6f0ff;overflow:hidden}
-.eh .eh-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#1fc33a,#52e05a);transition:width .35s}
+/* Giao diện làm bài theo kiểu thi V-SAT trên máy tính: thanh tiêu đề xanh đậm, nền xám xanh nhạt, thẻ câu hỏi phẳng, bảng danh sách câu hỏi, nút Nộp bài xanh lá */
+div[data-testid="stForm"]:has(.exam-mark){background:#eef3f9!important;border:1px solid #c5d3e3!important;border-radius:10px!important;padding:0 1rem 1.1rem!important;overflow:hidden;box-shadow:none}
+div[data-testid="stForm"]:has(.exam-mark) .eh{margin:0 -1rem 1rem;padding:.7rem 1.1rem .6rem;background:#0b5394;border-radius:0;color:#fff;font-family:Inter,Arial,sans-serif}
+.eh .eh-top{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+.eh .eh-l{flex:1 1 14rem;min-width:0}
+.eh .eh-t{display:block;font-size:1.05rem;font-weight:800;letter-spacing:.02em;color:#fff!important;line-height:1.25;text-transform:uppercase}
+.eh .eh-sub{display:block;font-size:.86rem;color:#d6e4f5!important;margin-top:.1rem}
+.eh .eh-pill{flex:0 0 auto;border-radius:8px;padding:.3rem .9rem;font-size:.95rem;font-weight:700;color:#0b5394!important;background:#fff;white-space:nowrap}
+.eh .eh-pill b{color:#0b5394!important;font-size:1.05rem}
+.eh .eh-bar{margin:.55rem 0 0;height:5px;border-radius:3px;background:rgba(255,255,255,.28);overflow:hidden}
+.eh .eh-bar i{display:block;height:100%;width:0;border-radius:3px;background:#34d399;transition:width .35s}
+.eh .eh-pal{margin:.6rem -1.1rem -.6rem;padding:.5rem 1.1rem .45rem;background:#123a6b}
+.eh .eh-pal b{display:block;font-size:.82rem;font-weight:700;color:#d6e4f5!important;margin-bottom:.25rem}
+.eh .eh-nav{display:flex;flex-wrap:wrap;gap:4px}
+.eh .eh-nav span{display:inline-flex;align-items:center;justify-content:center;min-width:2.1rem;height:2.1rem;padding:0 .3rem;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#1f2d3d!important;font-size:.9rem;font-weight:700;cursor:pointer;user-select:none}
+.eh .eh-nav span.done{background:#0b5394;border-color:#7fb0e6;color:#fff!important}
+.eh .eh-nav span:hover{border-color:#fbbf24;box-shadow:0 0 0 2px rgba(251,191,36,.55)}
 div[data-testid="stForm"]:has(.exam-mark) .exam{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
-  padding:.15rem 1.15rem!important;margin:.35rem 0!important;font-size:1.18rem;line-height:1.6;text-align:justify}
-div[data-testid="stForm"]:has(.exam-mark) .exam,div[data-testid="stForm"]:has(.exam-mark) .exam *{color:#0f2f3c!important;-webkit-text-fill-color:#0f2f3c!important}
-div[data-testid="stForm"]:has(.exam-mark) .exam td,div[data-testid="stForm"]:has(.exam-mark) .exam th{border-color:#8fc9d9!important}
-div[data-testid="stForm"]:has(.exam-mark) .exam.stmt{background:transparent!important;border:0!important;box-shadow:none!important;padding:.1rem 1.15rem!important;margin:.15rem 0!important}
+  padding:.15rem .3rem!important;margin:.3rem 0!important;font-size:1.12rem;line-height:1.6;text-align:left}
+div[data-testid="stForm"]:has(.exam-mark) .exam,div[data-testid="stForm"]:has(.exam-mark) .exam *{color:#1f2d3d!important;-webkit-text-fill-color:#1f2d3d!important}
+div[data-testid="stForm"]:has(.exam-mark) .exam td,div[data-testid="stForm"]:has(.exam-mark) .exam th{border-color:#cbd5e1!important}
+div[data-testid="stForm"]:has(.exam-mark) .exam.stmt{background:transparent!important;border:0!important;box-shadow:none!important;padding:.1rem .3rem!important;margin:.15rem 0!important}
 div[data-testid="stForm"]:has(.exam-mark) .exam.opts table{border-collapse:separate!important;border-spacing:.5rem 0!important;border:0!important;width:100%}
 div[data-testid="stForm"]:has(.exam-mark) .exam.opts td,div[data-testid="stForm"]:has(.exam-mark) .exam.opts th{border:0!important;padding:.25rem .5rem!important}
-.exam .qb{display:inline-block;background:#0a7f95;color:#fff!important;-webkit-text-fill-color:#fff!important;border-radius:14px;padding:.12rem .85rem;margin-right:.5rem;font-weight:800;font-size:1.08rem}
+.exam .qb{display:inline-block;background:#0b5394;color:#fff!important;-webkit-text-fill-color:#fff!important;border-radius:6px;padding:.1rem .7rem;margin-right:.5rem;font-weight:700;font-size:1rem;font-family:Inter,Arial,sans-serif}
 div[data-testid="stForm"]:has(.exam-mark) .exam .qb{color:#fff!important;-webkit-text-fill-color:#fff!important}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] > label *,
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextInput"] > label *,
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextArea"] > label *{color:#0f2f3c!important;font-weight:700}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [role="radiogroup"]{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:.5rem;width:100%;align-items:flex-start!important;align-content:flex-start}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]){flex:1 1 3.6rem;min-width:0;height:auto!important;min-height:0!important;max-height:4.6rem;align-self:flex-start;display:flex;align-items:center;margin:0!important;padding:.6rem .8rem!important;
-  background:#fff!important;border:2px solid #3aa9c9!important;border-radius:16px!important;justify-content:center;cursor:pointer;transition:.15s}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]):hover{background:#e8f7fb!important;border-color:#0a8fae!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]){background:#d6f0f6!important;border-color:#076b80!important;box-shadow:0 0 0 3px rgba(10,127,149,.22)}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.3rem!important;font-weight:800!important;color:#0f3f50!important;margin:0!important;line-height:1.2!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stTextArea"] > label *{color:#1f2d3d!important;font-weight:700}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [role="radiogroup"]{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:.45rem;width:100%;align-items:flex-start!important;align-content:flex-start}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]){flex:1 1 3.6rem;min-width:0;height:auto!important;min-height:0!important;max-height:4.2rem;align-self:flex-start;display:flex;align-items:center;margin:0!important;padding:.5rem .8rem!important;
+  background:#fff!important;border:1px solid #cbd5e1!important;border-radius:8px!important;justify-content:center;cursor:pointer;transition:.12s}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]):hover{background:#f1f6fd!important;border-color:#0b5394!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"]:has(input:checked),[data-testid="stRadioOption"][data-selected="true"]){background:#dbeafe!important;border-color:#0b5394!important;box-shadow:0 0 0 2px rgba(11,83,148,.25)}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] :is(label[data-baseweb="radio"],[data-testid="stRadioOption"]) p{font-size:1.15rem!important;font-weight:700!important;color:#0b3a68!important;margin:0!important;line-height:1.2!important}
 div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div{height:auto!important;min-height:0!important;margin:0!important;padding:0!important;gap:.5rem}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div > div:first-child{border-color:#3aa9c9!important;background-color:#fff!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#0a7f95!important;border-color:#0a7f95!important}
-div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"]{background:#fff;border:1.5px solid #b5dce8;border-radius:22px;padding:1rem 1.15rem 1.15rem;margin:.8rem 0;box-shadow:0 .4rem 1.2rem rgba(10,127,149,.16);gap:.55rem}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"] > div > div:first-child{border-color:#94a3b8!important;background-color:#fff!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) > div:first-child,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stRadio"] [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child{background-color:#0b5394!important;border-color:#0b5394!important}
+div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"]{background:#fff;border:1px solid #d5dfeb;border-radius:10px;padding:.9rem 1.05rem 1rem;margin:.7rem 0;box-shadow:none;gap:.5rem;scroll-margin-top:4rem}
 div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
 div[data-testid="stForm"]:has(.exam-mark) div[class*="st-key-qc_"] .exam.stmt{background:transparent!important;border-radius:0!important;padding:.1rem 0!important;margin:.15rem 0!important}
-div[data-testid="stForm"]:has(.exam-mark) input[type="text"],div[data-testid="stForm"]:has(.exam-mark) textarea{background:#fff!important;color:#0f2f3c!important;-webkit-text-fill-color:#0f2f3c!important;
-  border:2px solid #6fc3da!important;border-radius:14px!important;font-size:1.15rem!important;font-weight:600}
-div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="input"],div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="textarea"]{background:#fff!important;border-radius:14px!important}
-div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"]{
-  background:linear-gradient(90deg,#0a7f95,#2b9fe0)!important;color:#fff!important;border:0!important;border-radius:99px!important;padding:.85rem 2.8rem!important;
-  font-size:1.3rem!important;font-weight:800!important;box-shadow:0 .5rem 1.2rem rgba(10,127,149,.40)}
-div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"] p{color:#fff!important;font-size:1.3rem!important;font-weight:800!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"],div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"] *{color:#2f5565!important}
-div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] > p,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] strong{color:#0f2f3c!important}
+div[data-testid="stForm"]:has(.exam-mark) input[type="text"],div[data-testid="stForm"]:has(.exam-mark) textarea{background:#fff!important;color:#1f2d3d!important;-webkit-text-fill-color:#1f2d3d!important;
+  border:1px solid #cbd5e1!important;border-radius:7px!important;font-size:1.05rem!important;font-weight:600}
+div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="input"],div[data-testid="stForm"]:has(.exam-mark) [data-baseweb="textarea"]{background:#fff!important;border-radius:7px!important}
+div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"]{background:#10b981!important;color:#fff!important;border:0!important;border-radius:8px!important;padding:.7rem 2.2rem!important;font-size:1.1rem!important;font-weight:700!important;box-shadow:none}
+div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"]:hover{background:#059669!important}
+div[data-testid="stForm"]:has(.exam-mark) button[kind="primaryFormSubmit"] p{color:#fff!important;font-size:1.1rem!important;font-weight:700!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"],div[data-testid="stForm"]:has(.exam-mark) [data-testid="stCaptionContainer"] *{color:#475569!important}
+div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] > p,div[data-testid="stForm"]:has(.exam-mark) [data-testid="stMarkdownContainer"] strong{color:#1f2d3d!important}
 </style>"""
 
 
-def _exam_head(is_test, total):
-    """Thanh tiêu đề xanh + thanh tiến độ của khung làm bài; số liệu do script _EXAM_PROGRESS_JS cập nhật theo số ô đã làm."""
-    title = tx("Làm bài kiểm tra", "Take the test") if is_test else tx("Làm bài luyện tập", "Practice task")
-    return (f'<span class="exam-mark"></span><div class="eh"><div class="eh-top"><span class="eh-ic">🎓</span><span class="eh-t">{html.escape(title)}</span>'
+def _exam_head(is_test, total, title="", who=""):
+    """Thanh tiêu đề xanh đậm kiểu thi V-SAT: tên kỳ thi, môn, thí sinh, số ô đã làm, thanh tiến độ và bảng danh sách câu hỏi.
+    Số liệu và bảng câu hỏi do script _EXAM_PROGRESS_JS cập nhật theo các ô đã làm."""
+    head_t = (tx("KỲ KIỂM TRA TRÊN MÁY TÍNH (MÔ PHỎNG V-SAT)", "COMPUTER-BASED TEST (V-SAT STYLE)") if is_test
+              else tx("LUYỆN TẬP TRÊN MÁY TÍNH (GIAO DIỆN V-SAT)", "COMPUTER-BASED PRACTICE (V-SAT STYLE)"))
+    sub = [tx("Môn: Hóa học", "Subject: Chemistry")]
+    if title:
+        sub.append(html.escape(str(title)))
+    if who:
+        sub.append(tx("Thí sinh: ", "Candidate: ") + html.escape(str(who)))
+    return (f'<span class="exam-mark"></span><div class="eh"><div class="eh-top"><div class="eh-l"><b class="eh-t">{html.escape(head_t)}</b>'
+            f'<span class="eh-sub">{" · ".join(sub)}</span></div>'
             f'<span class="eh-pill">{html.escape(tx("Đã làm", "Done"))} <b class="eh-done">0</b> / <b class="eh-tot">{int(total)}</b></span></div>'
-            f'<div class="eh-bar"><i></i></div></div>')
+            f'<div class="eh-bar"><i></i></div>'
+            f'<div class="eh-pal"><b>{html.escape(tx("Danh sách câu hỏi", "Question list"))}</b><div class="eh-nav"></div></div></div>')
 
 
 _EXAM_PROGRESS_JS = """<script>
 (function(){var P=window.parent.document;
+function chk(r){return !!r.querySelector('input:checked,[data-selected="true"]')}
 function upd(){var f=[].slice.call(P.querySelectorAll('[data-testid="stForm"]')).filter(function(x){return x.querySelector('.exam-mark')})[0];if(!f)return;
  var tot=0,done=0;
- f.querySelectorAll('[data-testid="stRadio"]').forEach(function(r){tot++;if(r.querySelector('input:checked,[data-selected="true"]'))done++;});
+ f.querySelectorAll('[data-testid="stRadio"]').forEach(function(r){tot++;if(chk(r))done++;});
  f.querySelectorAll('[data-testid="stTextInput"] input').forEach(function(i){tot++;if((i.value||'').trim())done++;});
  var a=f.querySelector('.eh-done'),b=f.querySelector('.eh-tot'),bar=f.querySelector('.eh-bar i');
- if(a)a.textContent=done;if(b)b.textContent=tot;if(bar)bar.style.width=(tot?Math.round(100*done/tot):0)+'%';}
+ if(a)a.textContent=done;if(b)b.textContent=tot;if(bar)bar.style.width=(tot?Math.round(100*done/tot):0)+'%';
+ // bảng danh sách câu hỏi: mỗi thẻ câu hỏi một ô, xanh đậm khi đã làm đủ, bấm để nhảy tới câu
+ var nav=f.querySelector('.eh-nav');if(!nav)return;
+ var qs=[].slice.call(f.querySelectorAll('div[class*="st-key-qc_"]'));
+ if(!qs.length){qs=[].slice.call(f.querySelectorAll('[data-testid="stRadio"],[data-testid="stTextInput"]'));}
+ if(nav.children.length!==qs.length){nav.innerHTML='';qs.forEach(function(q,i){var s=P.createElement('span');s.setAttribute('role','button');
+   var m=(q.querySelector('.qb')||{}).textContent||'';m=(m.match(/\\d+/)||[i+1])[0];s.textContent=m;
+   s.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var t=qs[i];if(t&&t.scrollIntoView)t.scrollIntoView({behavior:'smooth',block:'start'});});nav.appendChild(s);});}
+ qs.forEach(function(q,i){var s=nav.children[i];if(!s)return;var g=[].slice.call(q.querySelectorAll('[data-testid="stRadio"]')),t=[].slice.call(q.querySelectorAll('[data-testid="stTextInput"] input'));
+   var ok=(g.length+t.length)>0&&g.every(chk)&&t.every(function(x){return (x.value||'').trim()});
+   if(q.matches&&q.matches('[data-testid="stRadio"]'))ok=chk(q);else if(q.matches&&q.matches('[data-testid="stTextInput"]')){var x=q.querySelector('input');ok=!!(x&&(x.value||'').trim());}
+   s.classList.toggle('done',ok);});}
 setInterval(upd,500);upd();
 try{P.addEventListener('change',upd,true);P.addEventListener('click',function(){setTimeout(upd,120)},true);P.addEventListener('input',upd,true);}catch(e){}
 })();
@@ -3639,7 +3666,7 @@ def answer_sheet_ui(a, atts=(), side=None):
         go, go_left, forced = r_ == "done", r_ == "left", True
     else:
         with st.form(f"sheet_{aid}_{n}"):
-            st.markdown(_EXAM2_CSS + _exam_head(is_test, _total), unsafe_allow_html=True)
+            st.markdown(_EXAM2_CSS + _exam_head(is_test, _total, a.get("title", ""), au.get("name", "") if isinstance(au, dict) else ""), unsafe_allow_html=True)
             if plan:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
                 groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
