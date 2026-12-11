@@ -5723,7 +5723,7 @@ html{font-size:14.5px!important}
 """
 
 # Biểu tượng cho từng mục điều hướng (thứ tự = thứ tự trong thanh bên)
-NAV_ICON_ORDER = ["home", "structure", "flask", "isomer", "equipment", "mind", "practice", "test", "clock", "sparkle", "flask", "test"]
+NAV_ICON_ORDER = ["home", "structure", "flask", "flask", "isomer", "equipment", "mind", "practice", "test", "clock", "sparkle"]
 _nav_css = "".join(
     f'.st-key-sidenav label[data-baseweb="radio"]:nth-of-type({i + 1}){{--ic:{_mask(n)}}}.st-key-sidenav [role="radiogroup"]>div:nth-of-type({i + 1}) [data-testid="stRadioOption"]{{--ic:{_mask(n)}}}' for i, n in enumerate(NAV_ICON_ORDER)
 )
@@ -7586,7 +7586,7 @@ SECTIONS = [
     ("Sơ đồ tư duy", "Sơ đồ tư duy", "Nhập chủ đề hoặc tên chất, máy vẽ sơ đồ để ôn tập, sửa được và tải về PowerPoint, draw.io.", mindmap_ui, "mind"),
 ]
 LABELS = [x[0] for x in SECTIONS]
-NAV_OPTS = [HOME] + LABELS + [PRACTICE_TAB, TEST_TAB, HISTORY_TAB, ASSIST, "Mô phỏng liên kết"]
+NAV_OPTS = [HOME, LABELS[0], "Mô phỏng liên kết"] + LABELS[1:] + [PRACTICE_TAB, TEST_TAB, HISTORY_TAB, ASSIST]
 STRUCT, REACT, ISO, EQUIP, MIND = LABELS[0], LABELS[1], LABELS[2], LABELS[3], LABELS[4]
 
 st.session_state.setdefault("nav", HOME)
@@ -9489,8 +9489,8 @@ BASE_CSS = """
 .tb-bc b{color:#1e8997;font-weight:700}.tb-bc i{font-style:normal;opacity:.55}.tb-bc svg{color:#1e8997}
 .tb-row .tb-right{display:flex;align-items:center;gap:1rem}
 .sb-brand span{letter-spacing:.02em}
-.st-key-sidenav [role="radiogroup"]>*:nth-child(7){margin-top:.9rem;position:relative}
-.st-key-sidenav [role="radiogroup"]>*:nth-child(7)::before{content:"";position:absolute;left:.4rem;right:.4rem;top:-.55rem;height:1px;background:rgba(5,202,202,.4)}
+.st-key-sidenav [role="radiogroup"]>*:nth-child(8){margin-top:.9rem;position:relative}
+.st-key-sidenav [role="radiogroup"]>*:nth-child(8)::before{content:"";position:absolute;left:.4rem;right:.4rem;top:-.55rem;height:1px;background:rgba(5,202,202,.4)}
 .dna{width:62%;margin:.2rem auto 0}.dna img{width:100%;display:block;filter:drop-shadow(0 0 .8rem rgba(5,213,198,.55))}
 """
 DNA_ART = _dna_svg()
