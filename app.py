@@ -10075,7 +10075,7 @@ elif nav in _tab_pages:
 elif nav in ("Mô phỏng liên kết", "Thi thử V-SAT"):
     page_banner("search", nav, "Quan sát mô hình tương tác." if nav == "Mô phỏng liên kết" else "Làm quen với bốn dạng câu hỏi.")
     with st.container(key="panel"):
-        mophong.sim_ui() if nav == "Mô phỏng liên kết" else mophong.vsat_ui()
+        mophong.sim_ui(ask_ai, voice_text_input) if nav == "Mô phỏng liên kết" else mophong.vsat_ui(ask_ai, cr.is_teacher(cur_auth()), (cur_auth() or {}).get("name", "Thí sinh"))
 elif nav == ASSIST:
     page_banner("chat", "Trợ lý AI", "Hỏi bất cứ điều gì về hóa học, mình luôn ở đây!")
     with st.container(key="panel"):
