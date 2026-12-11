@@ -4551,6 +4551,19 @@ def _sheet_with_exam(a, atts, split):
             answer_sheet_ui(a, atts, side=left)
 
 
+def _hide_exam_files(au, a, atts):
+    """Bài kiểm tra: không cho xem/tải đề trước khi làm bài. Đề chỉ hiện trong phiếu sau khi bấm Bắt đầu;
+    nếu đề không ghép được vào phiếu thì chỉ cho xem sau khi đã bắt đầu."""
+    if a.get("cat") != cr.TEST:
+        return False
+    try:
+        if _exam_blocks(au, atts):
+            return True
+        return not (a.get("mins") and cr.get_start(au, a["id"]) is not None)
+    except (OSError, cr.Denied):
+        return True
+
+
 def student_files_ui(a):
     """Tệp giáo viên đính kèm, phiếu trả lời và khu nộp tệp. Bài đã chia hoạt động thì các phần này nằm trong thẻ hoạt động, không lặp lại ở dưới."""
     au = cur_auth()
@@ -4564,7 +4577,7 @@ def student_files_ui(a):
     if acts:
         linked = {i for x in acts for i in cr.activity_files(a["id"], x["n"])}
         rest = [m for m in atts if m["id"] not in linked]          # tệp chưa gắn hoạt động nào: thu gọn, không chiếm chỗ
-        if rest:
+        if rest and not _hide_exam_files(au, a, rest):
             with st.expander(tx("📎 Tài liệu chung của bài", "📎 Shared files"), expanded=False):
                 file_rows_ui(rest, f"sa_{a['id']}", compact=True)
         if any(x["auto"] == cr.AUTO_SHEET for x in acts):          # chỉ hiện phiếu khi có hoạt động làm phiếu
@@ -4573,7 +4586,7 @@ def student_files_ui(a):
     split = bool(atts) and _sheet_split_wanted(au, a, atts)
     if atts:
         st.markdown("#### " + (tx("📝 Làm bài kiểm tra", "📝 Take the test") if a.get("cat") == cr.TEST else tx("📝 Làm bài luyện tập", "📝 Practice task")))
-        if not split:
+        if not split and not _hide_exam_files(au, a, atts):
             file_rows_ui(atts, f"sa_{a['id']}", compact=True)
     _sheet_with_exam(a, atts, split)
     with st.expander(tx("📤 Nộp tệp bài làm", "📤 Submit a file"), expanded=bool(mine)):
