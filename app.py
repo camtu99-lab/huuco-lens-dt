@@ -1024,6 +1024,19 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .rxtbl td:last-child{white-space:normal;text-align:left}
 @media(max-width:640px){.rxtbl,.rxtbl tbody,.rxtbl tr,.rxtbl td{display:block;width:100%}.rxtbl thead{display:none}
 .rxtbl tr{border:1px solid #d8ebf4;border-radius:.9rem;padding:.4rem .6rem;margin-bottom:.7rem}.rxtbl td{border:0;padding:.3rem 0}}
+/* nền tối của trang: ép màu chữ trong các khung sáng (cân bằng, oxi hóa - khử) để luôn đọc được */
+.block-container [data-testid="stMarkdownContainer"] .rxsec{color:#e6f7fb!important;-webkit-text-fill-color:#e6f7fb}
+.block-container [data-testid="stMarkdownContainer"] .rxbal.ok small{color:#047857!important;-webkit-text-fill-color:#047857}
+.block-container [data-testid="stMarkdownContainer"] .rxbal.no small{color:#92400e!important;-webkit-text-fill-color:#92400e}
+.block-container [data-testid="stMarkdownContainer"] .rxbal .eq,.block-container [data-testid="stMarkdownContainer"] .rxbal .eq *{color:#0d2532!important;-webkit-text-fill-color:#0d2532}
+.block-container [data-testid="stMarkdownContainer"] .rxbal .eq .ar{color:#047857!important;-webkit-text-fill-color:#047857}
+.block-container [data-testid="stMarkdownContainer"] .rxredox{background:#fff;border:1px solid #fde2a1;border-radius:1.1rem;padding:.8rem 1rem;margin:.7rem 0}
+.block-container [data-testid="stMarkdownContainer"] .rxredhead{color:#92400e!important;-webkit-text-fill-color:#92400e}
+.block-container [data-testid="stMarkdownContainer"] .rxrole.ox small{color:#b42318!important;-webkit-text-fill-color:#b42318}
+.block-container [data-testid="stMarkdownContainer"] .rxrole.rd small{color:#0b6e6e!important;-webkit-text-fill-color:#0b6e6e}
+.block-container [data-testid="stMarkdownContainer"] .rxrole span{color:#3d5f5e!important;-webkit-text-fill-color:#3d5f5e}
+.block-container [data-testid="stMarkdownContainer"] .rxhalf,.block-container [data-testid="stMarkdownContainer"] .rxhalf div{color:#0d2532!important;-webkit-text-fill-color:#0d2532}
+.block-container [data-testid="stMarkdownContainer"] .rxhalf u{color:#92400e!important;-webkit-text-fill-color:#92400e}
 </style>"""
 
 
