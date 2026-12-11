@@ -4589,6 +4589,8 @@ def student_files_ui(a):
         if not split and not _hide_exam_files(au, a, atts):
             file_rows_ui(atts, f"sa_{a['id']}", compact=True)
     _sheet_with_exam(a, atts, split)
+    if a.get("cat") == cr.TEST:          # bài kiểm tra: không có khu nộp tệp, chỉ làm trên phiếu
+        return
     with st.expander(tx("📤 Nộp tệp bài làm", "📤 Submit a file"), expanded=bool(mine)):
         if mine:
             file_rows_ui(mine, f"sm_{a['id']}", can_delete=True)
