@@ -3546,6 +3546,8 @@ def answer_sheet_ui(a, atts=(), side=None):
 
     blocks = _exam_blocks(au, atts)
     plan = exam_plan(blocks, sh) if blocks else None
+    o_m = _opts_of(aid)
+    micro = bool(o_m["micro"]) and bool(plan) and not sh.get("tl")      # micro-quiz cần đề đã ghép vào phiếu và không có phần tự luận
     if mine and not st.session_state.get(f"_redo_{aid}"):
         _review_ui(a, sh, plan, mine[-1], cr.sheet_review(au, aid))
         if st.button(tx("🔁 Làm lại bài", "🔁 Retake"), key=f"redo_{aid}"):
@@ -3590,87 +3592,101 @@ def answer_sheet_ui(a, atts=(), side=None):
                     st.error(hs.last_error)
             return
         expired = left <= 3
-        _exam_timer(aid, left, top="0" if side is not None else "3.2rem")
+        if not micro:
+            _exam_timer(aid, left, top="0" if side is not None else "3.2rem")
     is_test = guard
     if is_test:
         st.caption(tx("⚠️ Chế độ tập trung / kiểm tra: rời khỏi trang này (chuyển tab, thu nhỏ trình duyệt) là bài tự nộp.", "⚠️ Test: leaving this page (switching tabs, minimizing) submits it automatically."))
-        _exam_guard(aid, use_blur=not sh.get("tl"))
+        if not micro:
+            _exam_guard(aid, use_blur=not sh.get("tl"))
     if side is not None:                                     # đề nằm khung trái, cuộn riêng
         with side:
-            _exam_viewer(au, atts)
+            if micro:
+                st.info(tx("⚡ Micro-quiz: đề chỉ hiện từng câu một ở khung bên phải.", "⚡ Micro-quiz: the exam shows one question at a time on the right."))
+            else:
+                _exam_viewer(au, atts)
     _total = len(sh["mc"]) + sum(len(x) for x in sh["tf"]) + len(sh["sa"])
-    with st.form(f"sheet_{aid}_{n}"):
-        st.markdown(_EXAM2_CSS + _exam_head(is_test, _total), unsafe_allow_html=True)
-        if plan:
-            st.markdown(_EXAM_CSS, unsafe_allow_html=True)
-            groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
-            qs_ = getattr(plan, "qs", frozenset())
-            for pi_, (h, ws) in enumerate(plan):
-                t_ = "" if h == _LEFT else _plain(h)
-                if h != _LEFT and not cr.part_head(t_) and (pi_ in qs_ or _Q_START.match(t_) or re.match(r"\s*<(?:ol|li)\b", h)):
-                    groups.append([True, [(h, ws)]])
-                elif h == _LEFT or cr.part_head(t_) or re.match(r"^[-–—\s]*HẾT\b", t_, re.I):
-                    groups.append([False, [(h, ws)]])
-                elif groups and groups[-1][0]:
-                    groups[-1][1].append((h, ws))
-                else:
-                    groups.append([False, [(h, ws)]])
-            for gi, (is_q, items_) in enumerate(groups):
-                with (st.container(key=f"qc_{aid}_{n}_{gi}") if is_q else st.container()):
-                    for h, ws in items_:
-                        if h == _LEFT:
-                            st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
-                        else:
-                            _show_html(h)
-                        for w in ws:
-                            widget(w)
-                    if is_q and not any(ws for _, ws in items_):
-                        st.caption(tx("⚠️ Câu này chưa có ô trả lời vì phiếu đáp án của bài chưa khai câu này. Em báo giáo viên bổ sung (giáo viên: vào Giao bài, mục phiếu đáp án, tăng số câu).",
-                                      "⚠️ This question has no answer box because the answer sheet doesn't include it yet. Ask your teacher to add it."))
-        else:
-            if blocks:
+    go = go_left = forced = False
+    if o_m["micro"] and not micro:
+        st.caption(tx("ℹ️ Micro-quiz cần đề đã ghép được vào phiếu và không có phần tự luận, nên bài này hiển thị bình thường.", "ℹ️ Micro-quiz needs an exam matched to the sheet and no essay part, so this one is shown normally."))
+    if micro:
+        r_ = _micro_sheet_ui(sh, plan, widget, mc, tf, sa, o_m, aid, n, is_test)
+        if not r_:
+            return
+        go, go_left, forced = r_ == "done", r_ == "left", True
+    else:
+        with st.form(f"sheet_{aid}_{n}"):
+            st.markdown(_EXAM2_CSS + _exam_head(is_test, _total), unsafe_allow_html=True)
+            if plan:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
-                for h in blocks:
-                    _show_html(h)
-                st.caption(tx("Chọn đáp án ở phiếu dưới đây.", "Answer on the sheet below."))
-            if sh["mc"]:
-                st.markdown("**" + tx("Phần I. Chọn 1 đáp án", "Part I. Pick one answer") + "**")
-                cols = st.columns(2 if side is not None else 3)
-                for i in range(len(sh["mc"])):
-                    with cols[i % len(cols)]:
-                        widget(("mc", i))
-            if sh["tf"]:
-                st.markdown("**" + tx("Phần II. Đúng / Sai từng ý", "Part II. True / False per statement") + "**")
-                for i, items in enumerate(sh["tf"]):
-                    st.markdown(tx(f"Câu {i + 1}", f"Q{i + 1}"))
-                    cols = st.columns(2 if side is not None else len(items))
-                    for j in range(len(items)):
-                        with cols[j % len(cols)]:
-                            widget(("tf", i, j))
-            if sh["sa"]:
-                st.markdown("**" + tx("Phần III. Trả lời ngắn", "Part III. Short answer") + "**")
-                cols = st.columns(2 if side is not None else 3)
-                for i in range(len(sh["sa"])):
-                    with cols[i % len(cols)]:
-                        widget(("sa", i))
+                groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
+                qs_ = getattr(plan, "qs", frozenset())
+                for pi_, (h, ws) in enumerate(plan):
+                    t_ = "" if h == _LEFT else _plain(h)
+                    if h != _LEFT and not cr.part_head(t_) and (pi_ in qs_ or _Q_START.match(t_) or re.match(r"\s*<(?:ol|li)\b", h)):
+                        groups.append([True, [(h, ws)]])
+                    elif h == _LEFT or cr.part_head(t_) or re.match(r"^[-–—\s]*HẾT\b", t_, re.I):
+                        groups.append([False, [(h, ws)]])
+                    elif groups and groups[-1][0]:
+                        groups[-1][1].append((h, ws))
+                    else:
+                        groups.append([False, [(h, ws)]])
+                for gi, (is_q, items_) in enumerate(groups):
+                    with (st.container(key=f"qc_{aid}_{n}_{gi}") if is_q else st.container()):
+                        for h, ws in items_:
+                            if h == _LEFT:
+                                st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
+                            else:
+                                _show_html(h)
+                            for w in ws:
+                                widget(w)
+                        if is_q and not any(ws for _, ws in items_):
+                            st.caption(tx("⚠️ Câu này chưa có ô trả lời vì phiếu đáp án của bài chưa khai câu này. Em báo giáo viên bổ sung (giáo viên: vào Giao bài, mục phiếu đáp án, tăng số câu).",
+                                          "⚠️ This question has no answer box because the answer sheet doesn't include it yet. Ask your teacher to add it."))
+            else:
+                if blocks:
+                    st.markdown(_EXAM_CSS, unsafe_allow_html=True)
+                    for h in blocks:
+                        _show_html(h)
+                    st.caption(tx("Chọn đáp án ở phiếu dưới đây.", "Answer on the sheet below."))
+                if sh["mc"]:
+                    st.markdown("**" + tx("Phần I. Chọn 1 đáp án", "Part I. Pick one answer") + "**")
+                    cols = st.columns(2 if side is not None else 3)
+                    for i in range(len(sh["mc"])):
+                        with cols[i % len(cols)]:
+                            widget(("mc", i))
+                if sh["tf"]:
+                    st.markdown("**" + tx("Phần II. Đúng / Sai từng ý", "Part II. True / False per statement") + "**")
+                    for i, items in enumerate(sh["tf"]):
+                        st.markdown(tx(f"Câu {i + 1}", f"Q{i + 1}"))
+                        cols = st.columns(2 if side is not None else len(items))
+                        for j in range(len(items)):
+                            with cols[j % len(cols)]:
+                                widget(("tf", i, j))
+                if sh["sa"]:
+                    st.markdown("**" + tx("Phần III. Trả lời ngắn", "Part III. Short answer") + "**")
+                    cols = st.columns(2 if side is not None else 3)
+                    for i in range(len(sh["sa"])):
+                        with cols[i % len(cols)]:
+                            widget(("sa", i))
+                if sh.get("tl"):
+                    st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
+                    for i in range(len(sh["tl"])):
+                        widget(("tl", i))
             if sh.get("tl"):
-                st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
-                for i in range(len(sh["tl"])):
-                    widget(("tl", i))
-        if sh.get("tl"):
-            st.markdown("**📎 " + tx("Nộp bài tự luận bằng ảnh / tệp (không bắt buộc)", "Submit the essay part as a photo / file (optional)") + "**")
-            ess_files = st.file_uploader(tx("Chụp ảnh bài viết tay hoặc chọn file Word/PDF. Tệp được lưu khi em bấm Nộp bài.", "Photo of your handwritten answer, or a Word/PDF file. Saved when you press Submit."),
-                                         type=sorted(cr.ALLOWED_EXT), accept_multiple_files=True, key=f"sef_{aid}_{n}")
-        go = st.form_submit_button(tx("📨 Nộp bài", "📨 Submit"), type="primary")
-        go_left = st.form_submit_button(tx("Rời khỏi bài thi", "Left the exam")) if is_test else False      # nút phụ, bị ẩn; chỉ _exam_guard bấm
-    components.html(_EXAM_PROGRESS_JS, height=0)
+                st.markdown("**📎 " + tx("Nộp bài tự luận bằng ảnh / tệp (không bắt buộc)", "Submit the essay part as a photo / file (optional)") + "**")
+                ess_files = st.file_uploader(tx("Chụp ảnh bài viết tay hoặc chọn file Word/PDF. Tệp được lưu khi em bấm Nộp bài.", "Photo of your handwritten answer, or a Word/PDF file. Saved when you press Submit."),
+                                             type=sorted(cr.ALLOWED_EXT), accept_multiple_files=True, key=f"sef_{aid}_{n}")
+            go = st.form_submit_button(tx("📨 Nộp bài", "📨 Submit"), type="primary")
+            go_left = st.form_submit_button(tx("Rời khỏi bài thi", "Left the exam")) if is_test else False      # nút phụ, bị ẩn; chỉ _exam_guard bấm
+        components.html(_EXAM_PROGRESS_JS, height=0)
     if go or go_left:
         ans = {"mc": [mc.get(i) or "" for i in range(len(sh["mc"]))],
                "tf": [[tf.get((i, j)) for j in range(len(items))] for i, items in enumerate(sh["tf"])],
                "sa": [sa.get(i, "") for i in range(len(sh["sa"]))],
                "tl": [tl.get(i, "") for i in range(len(sh.get("tl", [])))]}
         miss = cr.missing_parts(sh, ans)
-        if (miss["mc"] or miss["tf"] or miss["sa"]) and not go_left and not (mins and t0 and time.time() >= t0 + mins * 60 - 3):
+        if (miss["mc"] or miss["tf"] or miss["sa"]) and not go_left and not forced and not (mins and t0 and time.time() >= t0 + mins * 60 - 3):
             st.error(tx("⚠️ Em chưa làm đủ các ô nên chưa nộp được. Còn thiếu: ", "⚠️ Some answers are still empty, so it can't be submitted yet. Missing: ")
                      + cr.missing_text(miss, "vi" if i18n.lang() != "en" else "en"))
             return
@@ -3938,6 +3954,106 @@ def _mq_adv(S, wkey, idx, pos, sec, has_opts):
 
 def _mq_leave(S, n):
     S["pos"] = n
+
+
+def _mq_timer(left, lbl):
+    """Đồng hồ đếm ngược của một câu; về 0 thì tự bấm nút có chữ lbl."""
+    components.html(f"""<div id="t" style="font:600 16px sans-serif;padding:6px 12px;border-radius:8px;background:#e2f0f7;color:#232e34;display:inline-block"></div>
+<script>(function(){{const el=document.getElementById('t');let left={int(max(0, left))};const LBL={json.dumps(lbl)};let fired=false;
+function tick(){{el.textContent='⏱️ '+left+' s';el.style.background=left<=10?'#ffd9d9':'#e2f0f7';
+ if(left<=0){{if(!fired){{fired=true;try{{const d=window.parent.document;if(d.activeElement)d.activeElement.blur();
+  setTimeout(()=>{{const b=[...d.querySelectorAll('button')].find(x=>x.innerText.includes(LBL));if(b)b.click();}},300);}}catch(e){{}}}}return;}}
+ left--;setTimeout(tick,1000);}}tick();}})();</script>""", height=46)
+
+
+def _plan_groups(plan):
+    """Gom đề đã ghép thành từng 'Câu N.' (đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ)."""
+    groups = []
+    qs_ = getattr(plan, "qs", frozenset())
+    for pi_, (h, ws) in enumerate(plan):
+        t_ = "" if h == _LEFT else _plain(h)
+        if h != _LEFT and not cr.part_head(t_) and (pi_ in qs_ or _Q_START.match(t_) or re.match(r"\s*<(?:ol|li)\b", h)):
+            groups.append([True, [(h, ws)]])
+        elif h == _LEFT or cr.part_head(t_) or re.match(r"^[-–—\s]*HẾT\b", t_, re.I):
+            groups.append([False, [(h, ws)]])
+        elif groups and groups[-1][0]:
+            groups[-1][1].append((h, ws))
+        else:
+            groups.append([False, [(h, ws)]])
+    return groups
+
+
+def _ms_key(aid, n, w):
+    return f"sm_{aid}_{n}_{w[1]}" if w[0] == "mc" else f"st_{aid}_{n}_{w[1]}_{w[2]}" if w[0] == "tf" else f"ss_{aid}_{n}_{w[1]}"
+
+
+def _ms_adv(S, ws, aid, n, pos, sec):
+    for w in ws:
+        v = st.session_state.get(_ms_key(aid, n, w))
+        S["ans"][w] = (v == tx("Đúng", "True") if v is not None else None) if w[0] == "tf" else (v or "").strip()[:60] if w[0] == "sa" else (v or "")
+    S["pos"] = pos + 1
+    S["dl"] = time.time() + sec
+
+
+def _ms_leave(S, total):
+    S["pos"], S["left"] = total, True
+
+
+def _micro_sheet_ui(sh, plan, widget, mc, tf, sa, o, aid, n, guard_on):
+    """Micro-quiz cho phiếu trả lời có đề: mỗi lần một câu (đề + ô trả lời), thứ tự riêng từng học sinh, đồng hồ từng câu, không quay lại.
+    Trả về None khi đang làm, 'done' khi đã hết câu, 'left' khi rời trang (chế độ tập trung); khi xong thì điền sẵn mc/tf/sa."""
+    au, sec = cur_auth(), int(o["sec"])
+    units = [items for is_q, items in _plan_groups(plan) if any(ws for _, ws in items)]
+    total = len(units)
+    if not total:
+        return "done"
+    order = cr.question_order(f"{aid}.sheet", au["key"], total, o["shuffle"])
+    S = st.session_state.setdefault(f"_ms_{aid}_{n}", {"pos": -1, "ans": {}, "dl": 0.0, "left": False})
+    if S["pos"] < 0:
+        st.info(tx(f"⚡ Micro-quiz: {total} câu, mỗi câu {sec} giây, mỗi lần chỉ hiện một câu. Hết giờ tự sang câu sau và không quay lại được. Câu chưa trả lời tính là sai.",
+                   f"⚡ Micro-quiz: {total} questions, {sec} s each, one at a time, no going back. Unanswered counts as wrong."))
+        if guard_on:
+            st.warning(tx("⚠️ Chế độ tập trung: rời khỏi trang là bài tự nộp.", "⚠️ Focus mode: leaving the page submits the test."))
+        if st.button(tx("▶️ Bắt đầu", "▶️ Start"), key=f"_ms_go_{aid}_{n}", type="primary"):
+            S["pos"], S["dl"] = 0, time.time() + sec
+            st.rerun()
+        return None
+    if S["pos"] >= total:
+        for items in units:
+            for _, ws in items:
+                for w in ws:
+                    v = S["ans"].get(w)
+                    if w[0] == "mc":
+                        mc[w[1]] = v or ""
+                    elif w[0] == "tf":
+                        tf[(w[1], w[2])] = v
+                    elif w[0] == "sa":
+                        sa[w[1]] = v or ""
+        st.session_state.pop(f"_ms_{aid}_{n}", None)
+        return "left" if S["left"] else "done"
+    pos = S["pos"]
+    items = units[order[pos]]
+    wl = [w for _, ws in items for w in ws]
+    left = S["dl"] - time.time()
+    if left < -3:                                         # quá giờ mà đồng hồ trình duyệt không chạy: chốt câu này
+        _ms_adv(S, wl, aid, n, pos, sec)
+        st.rerun()
+    last = pos == total - 1
+    lbl = tx("📨 Nộp bài", "📨 Submit") if last else tx("➡️ Câu tiếp", "➡️ Next")
+    st.markdown(_EXAM2_CSS + _EXAM_CSS, unsafe_allow_html=True)
+    st.progress(pos / total, text=tx(f"Câu {pos + 1}/{total}", f"Question {pos + 1}/{total}"))
+    _mq_timer(left, lbl.split(" ", 1)[1])
+    with st.container(key=f"qc_{aid}_{n}_{pos}"):
+        for h, ws in items:
+            if h != _LEFT:
+                _show_html(h)
+            for w in ws:
+                widget(w)
+    st.button(lbl, key=f"_ms_nx_{aid}_{n}_{pos}", type="primary", on_click=_ms_adv, args=(S, wl, aid, n, pos, sec))
+    if guard_on:
+        _exam_guard(f"{aid}_ms", use_blur=True, label_text=tx("Rời khỏi bài thi", "Left the exam"))
+        st.button(tx("Rời khỏi bài thi", "Left the exam"), key=f"_ms_lv_{aid}_{n}", on_click=_ms_leave, args=(S, total))
+    return None
 
 
 def _micro_quiz_ui(a, x, qs, o, k):
