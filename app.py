@@ -2192,6 +2192,32 @@ def analyze_image_strict(img):
 
 RANDOM_Q = "🎲 Ngẫu nhiên"
 BANK_BY_NAME = {b[0]: b for b in BANK}
+BANK_TABLE, BANK_HEAD = "custom_bank", ["name", "smiles", "aliases", "ts"]
+
+
+def bank_custom():
+    """Chất do giáo viên thêm (lưu ở bảng custom_bank). Dòng SMILES hỏng bị bỏ qua."""
+    try:
+        rows = hs.tbl_read(BANK_TABLE, BANK_HEAD)
+    except OSError:
+        return []
+    out = []
+    for r in rows:
+        r = list(r) + [""] * 4
+        nm, smi = r[0].strip(), r[1].strip()
+        if nm and smi and Chem.MolFromSmiles(smi) is not None:
+            out.append((nm, smi, [x.strip() for x in r[2].split(";") if x.strip()]))
+    return out
+
+
+def bank_all():
+    """Ngân hàng chất đầy đủ: danh sách có sẵn cộng chất giáo viên thêm."""
+    base = {b[0] for b in BANK}
+    return list(BANK) + [b for b in bank_custom() if b[0] not in base]
+
+
+def bank_by_name():
+    return {b[0]: b for b in bank_all()}
 MAX_TRIES = 3          # số lần nộp tối đa cho một câu, hết lượt thì hiện đáp án
 PRACTICE_KINDS = {"draw": "✍️ Vẽ công thức cấu tạo", "name": "🏷️ Gọi tên chất"}
 
@@ -2263,7 +2289,7 @@ def record_submission(q, ten, given, res, mt):
 def render_question(q, allow_hints=True, next_cb=None, next_args=()):
     """Một câu hỏi: gợi ý từng bước, nộp bài, chấm bằng RDKit, thử lại, hiện đáp án khi xong."""
     spec = q["spec"]
-    ten, smi, alias = BANK_BY_NAME[spec["n"]]
+    ten, smi, alias = bank_by_name()[spec["n"]]
     mt = Chem.MolFromSmiles(smi)
     is_draw = spec["k"] == "draw"
     uid = q["uid"]
@@ -3606,6 +3632,12 @@ def answer_sheet_ui(a, atts=(), side=None):
         elif k == "tl":
             tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
                                     height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây.", "Type your answer here."))
+            _exts = sorted(cr.ALLOWED_EXT)
+            for _f in st.file_uploader(tx(f"📎 Đính kèm tệp bài làm câu {w[1] + 1} (ảnh chụp bài viết tay, PDF, Word…)", f"📎 Attach your work for Q{w[1] + 1} (photo of handwriting, PDF, Word…)"),
+                                       type=_exts, accept_multiple_files=True, key=f"slf_{aid}_{n}_{w[1]}",
+                                       help=tx(f"Tối đa {cr.MAX_FILE // 1000} KB mỗi tệp (ảnh png/jpg sẽ tự nén). Tệp được gửi khi em bấm Nộp bài.",
+                                               f"Up to {cr.MAX_FILE // 1000} KB per file (png/jpg photos are auto-compressed). Files are sent when you press Submit.")) or []:
+                ess_files.append((w[1], _f))
         else:
             sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60,
                                    placeholder=tx("Nhập đáp án của em", "Type your answer") if plan else None, label_visibility="collapsed" if plan else "visible")
@@ -3758,9 +3790,9 @@ def answer_sheet_ui(a, atts=(), side=None):
         try:
             g = cr.submit_sheet(au, aid, ans, _now().strftime("%Y-%m-%d %H:%M"), left=bool(go_left))
             bad_f = []
-            for f_ in (ess_files or [])[:cr.MAX_ATT] if sh.get("tl") else []:
+            for qi_, f_ in (ess_files or [])[:cr.MAX_ATT] if sh.get("tl") else []:
                 try:
-                    cr.add_file(au, aid, cr.SUBF, f_.name, f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
+                    cr.add_file(au, aid, cr.SUBF, f"Câu {qi_ + 1} - {f_.name}", f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
                 except (cr.Denied, OSError) as e:
                     bad_f.append(f"{f_.name}: {e}")
             st.session_state[f"_redo_{aid}"] = False
@@ -4642,7 +4674,7 @@ def practice_assign_ui(cat=None):
         st.session_state[key] = next((i for i, s_ in enumerate(stat) if not (s_ and (s_["ok"] or s_["tries"] >= MAX_TRIES))), 0)
     idx = st.selectbox(tx("Câu hỏi", "Question"), list(range(len(qs))), key=key, format_func=lambda i: _q_label(i, qs[i], stat[i]))
     spec = qs[idx]
-    if spec["n"] not in BANK_BY_NAME:
+    if spec["n"] not in bank_by_name():
         st.warning(tx("Câu này không còn trong ngân hàng đề.", "This question is no longer in the question bank."))
         return
     cur = st.session_state.get("pq")
@@ -7826,7 +7858,7 @@ def practice_progress(prof):
     """Tiến độ luyện tập: làm đúng hay sai đều tính là đã làm. Tổng = mỗi chất trong ngân hàng đề có 2 dạng (vẽ CTCT, gọi tên)."""
     prof = prof or {}
     done, solved = prof.get("done", 0), prof.get("solved", 0)
-    total = max(1, 2 * len(BANK))
+    total = max(1, 2 * len(bank_all()))
     return {"done": done, "right": solved, "wrong": max(0, done - solved), "total": total,
             "pct": min(100, round(100 * done / total))}
 
@@ -7839,7 +7871,8 @@ _KQ_LABEL = {"dung": ("✅", "Đúng", "Correct"), "dong_phan": ("❌", "Sai: v�
 def practice_review_ui():
     """Học sinh xem lại từng bài luyện tập đã làm: bài làm của mình, đúng hay sai ở mỗi lần nộp, và đáp án khi đã hoàn thành."""
     try:
-        subs = [r for r in cr.submissions(cur_auth()) if r["q"].partition(":")[2] in BANK_BY_NAME]
+        _bn = bank_by_name()
+        subs = [r for r in cr.submissions(cur_auth()) if r["q"].partition(":")[2] in _bn]
     except Exception:
         return
     if not subs:
@@ -7850,7 +7883,7 @@ def practice_review_ui():
     st.markdown("#### " + tx("Xem lại bài đã làm", "Review my exercises"))
     for qk, rows in sorted(by.items(), key=lambda kv: kv[1][-1]["ts"], reverse=True):
         k, _, n = qk.partition(":")
-        ten, smi, alias = BANK_BY_NAME[n]
+        ten, smi, alias = _bn[n]
         mt = Chem.MolFromSmiles(smi)
         ok = any(r["result"] == "dung" for r in rows)
         finished = ok or len(rows) >= MAX_TRIES
@@ -7890,14 +7923,23 @@ def my_history_ui():
     if pg:
         with st.container(key="mh_prog"):
             st.markdown(f"**{tx('Tiến độ luyện tập', 'Practice progress')}** · {pg['pct']}%")
-            st.progress(pg["pct"] / 100)
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric(tx("Đã làm", "Done"), f"{pg['done']}/{pg['total']}")
-            m2.metric(tx("Làm đúng", "Correct"), pg["right"])
-            m3.metric(tx("Làm sai", "Wrong"), pg["wrong"])
-            m4.metric(tx("Chưa làm", "Not done"), max(0, pg["total"] - pg["done"]))
-            st.caption(tx("Làm đúng hay sai đều được tính vào tiến độ; bài chưa làm là phần còn lại.",
-                          "Right or wrong, every attempt counts towards progress; the rest are not done yet."))
+            tot = max(1, pg["total"])
+            todo = max(0, pg["total"] - pg["done"])
+            seg = lambda n, c, lab: (f'<div title="{html.escape(lab)}: {n}" style="width:{100 * n / tot:.3f}%;background:{c}"></div>' if n else "")
+            st.markdown(
+                '<div style="display:flex;height:18px;border-radius:9px;overflow:hidden;background:#64748b55;margin:.3rem 0 .9rem">'
+                + seg(pg["right"], "#22c55e", tx("Làm đúng", "Correct")) + seg(pg["wrong"], "#ef4444", tx("Làm sai", "Wrong"))
+                + seg(todo, "#94a3b8", tx("Chưa làm", "Not done")) + '</div>', unsafe_allow_html=True)
+            cards = [(tx("Đã làm", "Done"), f"{pg['done']}/{pg['total']}", "#38bdf8", tx("đúng + sai", "correct + wrong")),
+                     (tx("Làm đúng", "Correct"), pg["right"], "#22c55e", tx("đã giải được", "solved")),
+                     (tx("Làm sai", "Wrong"), pg["wrong"], "#ef4444", tx("chưa đúng", "not correct yet")),
+                     (tx("Chưa làm", "Not done"), todo, "#f59e0b", tx("chưa mở bài", "not started"))]
+            st.markdown('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem">' + "".join(
+                f'<div style="border:2px solid {c};background:{c}33;border-radius:.9rem;padding:.6rem .9rem;border-left-width:8px;color:#fff">'
+                f'<div style="font-weight:800;font-size:1.05rem;color:{c};filter:brightness(1.25)">{html.escape(str(lab))}</div>'
+                f'<div style="font-size:2.2rem;font-weight:800;line-height:1.2;color:#fff">{html.escape(str(v))}</div>'
+                f'<div style="font-size:.9rem;color:#d5e9f3">{html.escape(str(sub))}</div></div>' for lab, v, c, sub in cards) + '</div>',
+                unsafe_allow_html=True)
     if who:
         practice_review_ui()
     if not items:
@@ -8086,6 +8128,58 @@ def ai_activities_block(files):
     return acts
 
 
+def bank_teacher_ui():
+    """Giáo viên thêm/xóa chất trong ngân hàng và chọn chất + dạng bài để giao. Trả về danh sách câu [{"k","n"}]."""
+    with st.expander(tx("🧪 Quản lý ngân hàng chất (thêm chất mới)", "🧪 Manage the compound bank (add compounds)")):
+        st.caption(tx("Chất thêm ở đây dùng được cho mọi lớp. Công thức viết bằng SMILES, ví dụ etanol là CCO, axit axetic là CC(=O)O.",
+                      "Compounds added here are available to every class. Write the formula as SMILES, e.g. ethanol is CCO."))
+        n1, n2, n3 = st.columns([2, 2, 2])
+        nm = n1.text_input(tx("Tên chất (theo SGK)", "Compound name"), key="bk_name", max_chars=60, placeholder="vd: axit butanoic")
+        sm = n2.text_input(tx("SMILES", "SMILES"), key="bk_smi", max_chars=120, placeholder="vd: CCCC(=O)O")
+        al = n3.text_input(tx("Tên gọi khác (cách nhau dấu ;)", "Other names (separated by ;)"), key="bk_alias", max_chars=120, placeholder="vd: axit butiric")
+        mol_ = Chem.MolFromSmiles(sm.strip()) if sm.strip() else None
+        if sm.strip() and mol_ is None:
+            st.error(tx("SMILES không hợp lệ, hãy kiểm tra lại.", "Invalid SMILES, please check it."))
+        elif mol_ is not None:
+            c1, c2 = st.columns([1, 3])
+            c1.image(Draw.MolToImage(mol_, size=(220, 150)))
+            c2.markdown(f"**{tx('Công thức phân tử', 'Molecular formula')}:** {pretty(formula_of(mol_))}")
+        if st.button(tx("➕ Thêm chất", "➕ Add compound"), key="bk_add", disabled=not (nm.strip() and mol_ is not None)):
+            nm_ = re.sub(r"\s+", " ", nm.strip())
+            if nm_ in bank_by_name():
+                st.error(tx("Tên này đã có trong ngân hàng.", "This name is already in the bank."))
+            else:
+                try:
+                    hs.tbl_append(BANK_TABLE, BANK_HEAD, [nm_, sm.strip(), al.strip(), _now().strftime("%Y-%m-%d %H:%M")])
+                    st.session_state["_toast"] = tx(f"Đã thêm chất {nm_}.", f"Added {nm_}.")
+                    for k_ in ("bk_name", "bk_smi", "bk_alias"):
+                        st.session_state.pop(k_, None)
+                    st.rerun()
+                except OSError:
+                    st.error(hs.last_error)
+        mine = bank_custom()
+        if mine:
+            st.markdown("**" + tx(f"Chất giáo viên đã thêm ({len(mine)})", f"Compounds added by teachers ({len(mine)})") + "**")
+            for i, (n_, s_, a_) in enumerate(mine):
+                r1, r2 = st.columns([5, 1], vertical_alignment="center")
+                r1.markdown(f"{n_} · `{s_}`" + (f" · {', '.join(a_)}" if a_ else ""))
+                if r2.button("🗑️", key=f"bk_del_{i}", help=tx("Xóa chất này khỏi ngân hàng", "Remove from the bank")):
+                    try:
+                        keep = [r for r in hs.tbl_read(BANK_TABLE, BANK_HEAD, force=True) if (list(r) + [""])[0].strip() != n_]
+                        hs.tbl_write(BANK_TABLE, BANK_HEAD, keep)
+                        st.rerun()
+                    except OSError:
+                        st.error(hs.last_error)
+    with st.expander(tx("📚 Chọn câu từ ngân hàng chất (vẽ công thức / gọi tên)", "📚 Pick questions from the compound bank (draw / name)")):
+        names = [b[0] for b in bank_all()]
+        picked = st.multiselect(tx("Chất", "Compounds"), names, key="bk_pick", placeholder=tx("Chọn một hoặc nhiều chất", "Choose one or more"))
+        kinds = st.multiselect(tx("Dạng bài", "Exercise type"), list(PRACTICE_KINDS), default=list(PRACTICE_KINDS), key="bk_kinds",
+                               format_func=lambda k: PRACTICE_KINDS[k])
+        qs_ = [{"k": k, "n": n} for n in picked for k in kinds]
+        st.caption(tx(f"Sẽ giao {len(qs_)} câu ({len(picked)} chất × {len(kinds)} dạng).", f"{len(qs_)} questions will be assigned ({len(picked)} compounds × {len(kinds)} types)."))
+    return qs_
+
+
 def teacher_assign_ui():
     cls = _t_class_pick("ta_cls")
     if not cls:
@@ -8106,6 +8200,7 @@ def teacher_assign_ui():
         st.caption(tx("Bài kiểm tra: không có gợi ý từng bước.", "Test: no step-by-step hints."))
     else:
         hints = st.checkbox(tx("Cho phép gợi ý từng bước", "Allow step-by-step hints"), value=True, key="ta_hints")
+    bank_qs = bank_teacher_ui()
     exts = sorted(cr.ALLOWED_EXT)
     files = st.file_uploader(tx("📎 Đính kèm tệp cho học sinh tải về (đề, phiếu bài tập, tài liệu…)", "📎 Attach files for students to download (worksheet, handout…)"),
                              type=exts, accept_multiple_files=True, key=f"ta_files_{st.session_state.get('_ta_n', 0)}",
@@ -8166,14 +8261,14 @@ def teacher_assign_ui():
     with st.expander(tx("🛡️ Tùy chọn micro-quiz, chế độ tập trung, dấu vết tự học, khóa xóa lịch sử", "🛡️ Micro-quiz, focus mode, study trace, history lock")):
         new_opts = opts_editor_ui("ta_opt")
     if st.button(tx("Giao bài", "Assign"), type="primary", key="ta_go"):
-        qs = []
+        qs = list(bank_qs)
         guessed = 0
         if not int(minutes):
             guessed = cr.guess_minutes(title)
             if guessed:
                 minutes = guessed
-        if not title.strip() or (not files and not use_sheet):
-            st.error(tx("Cần nhập tên bài và đính kèm tệp đề hoặc tạo phiếu trả lời.", "Enter a title and attach a file or add an answer sheet."))
+        if not title.strip() or (not files and not use_sheet and not qs):
+            st.error(tx("Cần nhập tên bài và chọn câu từ ngân hàng chất, đính kèm tệp đề hoặc tạo phiếu trả lời.", "Enter a title and pick bank questions, attach a file or add an answer sheet."))
         elif st.session_state.get("ta_ai_draft") and not st.session_state.get("ta_ai_ok"):
             st.error(tx("Hoạt động do AI đề xuất cần được duyệt: hãy xem lại bảng hoạt động và tick xác nhận trước khi giao."))
         elif len(files or []) > cr.MAX_ATT:
@@ -8224,7 +8319,7 @@ def teacher_assign_ui():
                         except cr.Denied as e:
                             st.error(tx("Đã giao bài nhưng chưa lưu được phiếu: ", "Assigned, but the sheet was not saved: ") + str(e))
                     st.session_state["_ta_n"] = st.session_state.get("_ta_n", 0) + 1
-                    for k_ in ("ta_ai_draft", "ta_ai_qs", "ta_ai_ok", "ta_ai_useq"):
+                    for k_ in ("ta_ai_draft", "ta_ai_qs", "ta_ai_ok", "ta_ai_useq", "bk_pick"):
                         st.session_state.pop(k_, None)
                     st.session_state["_toast"] = tx(f"Đã giao bài \"{title.strip()}\" ({up} tệp) cho lớp {cls}." + (f" Tự đặt giờ làm bài {guessed} phút theo tên bài." if guessed else ""),
                                                    f"Assigned \"{title.strip()}\" ({up} file(s)) to {cls}." + (f" Time limit set to {guessed} min from the title." if guessed else ""))
@@ -8445,9 +8540,12 @@ def teacher_weak_ui():
             hl_head(label, red=True)
             data = [{tx("Mục", "Item"): r["key"], tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                      tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
-                     tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
-            hl_table(data, hide_index=True, width="stretch")
-        top = w["topic"][:8]
+                     tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k] if r["wrong"] > 0][:12]
+            if data:
+                hl_table(data, hide_index=True, width="stretch")
+            else:
+                st.caption(tx("Chưa có mục nào bị sai.", "Nothing has been missed here yet."))
+        top = [r for r in w["topic"] if r["wrong"] > 0][:8]
         if top:
             st.bar_chart({tx("Tỉ lệ sai %", "Wrong %"): {r["key"]: r["pct"] for r in top}})
         st.caption(tx("Chủ đề có tỉ lệ sai cao là chỗ nên ôn lại cho cả lớp.", "Topics with a high wrong rate are worth reviewing with the whole class."))
@@ -8455,7 +8553,7 @@ def teacher_weak_ui():
         hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
         hl_table([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                        tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
-                       tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws],
+                       tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws if r["wrong"] > 0],
                      hide_index=True, width="stretch")
 
         hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
