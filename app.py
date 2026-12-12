@@ -7634,16 +7634,17 @@ let narrSrc = null, spokenStep = -1, pending = 0, holdFor = 0;
 function stopNarr() { if (narrSrc) { try { narrSrc.onended = null; narrSrc.stop(); } catch (e) { } narrSrc = null; } stopSpeech(); }
 function playNarr(si, offMovie = 0) {
   stopNarr(); if (!narrOn) return; const s = steps[si];
-  if (AC && bufs[si]) {
+  if (AC && bufs[si] && !useBrowserVoice()) {
     const src = AC.createBufferSource(); src.buffer = bufs[si]; src.playbackRate.value = clamp(s.k * speed, .5, 3); src.connect(narBus);
     const start = Math.max(0, offMovie - .25) * s.k;
     if (start < bufs[si].duration - .05) { src.start(0, start); narrSrc = src; }
     return;
   }
-  if (s.am && !bufs[si]) return;   // đang giải mã, sẽ tự phát khi xong
+  if (s.am && !bufs[si] && !useBrowserVoice()) return;   // đang giải mã, sẽ tự phát khi xong
   speak(s.end ? endText : s.mo_ta);
 }
 const HAS_TTS = "speechSynthesis" in window; let viVoice = null; const vsel = document.getElementById("vsel");
+const useBrowserVoice = () => !!(D.gtts && viVoice && /natural|neural|online/i.test(viVoice.name));   // giọng tự nhiên của trình duyệt (vd. Edge) tốt hơn giọng Google dự phòng
 function pickVoice() {
   if (!HAS_TTS) return; const vi = speechSynthesis.getVoices().filter(v => /^vi([-_]|$)/i.test(v.lang));
   const score = v => (/natural|neural|online/i.test(v.name) ? 3 : 0) + (/google/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
@@ -7692,7 +7693,6 @@ bVoice.onclick = () => { narrOn = !narrOn; bVoice.textContent = "🗣️ Giọng
 const bTeach = document.getElementById("bTeach");
 bTeach.onclick = () => { TEACH_ON = !TEACH_ON; bTeach.textContent = "👩‍🏫 Cô giáo: " + (TEACH_ON ? "Bật" : "Tắt"); bTeach.classList.toggle("off", !TEACH_ON); setT(curT); };
 bSfx.onclick = () => { sfxOn = !sfxOn; bSfx.textContent = "🔊 Âm thanh: " + (sfxOn ? "Bật" : "Tắt"); bSfx.classList.toggle("off", !sfxOn); initAudio(); };
-setTimeout(() => { if (!steps.some(s => s.am) && HAS_TTS && !viVoice && !stl.textContent) stl.textContent = "Máy này chưa có giọng đọc tiếng Việt nên chưa nghe được lời đọc (hiệu ứng âm thanh vẫn có). Hãy cài giọng Tiếng Việt trong phần Giọng nói của hệ điều hành."; }, 2500);
 document.getElementById("bHtml").onclick = () => { const b = new Blob(["<!DOCTYPE html>" + document.documentElement.outerHTML], { type: "text/html" }); const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "mo_phong_thi_nghiem.html"; a.click(); };
 function finishRec() { try { recording.rec.stop(); } catch (e) { } }
 document.getElementById("bRec").onclick = () => {
@@ -8076,7 +8076,7 @@ def sim_balance(sc):
 def sim_html(sc, custom=None):
     if custom and custom.get("on"):
         sc = {**sc, "buoc": [{**s, "thoi_gian_cung": custom["d"][i]} for i, s in enumerate(sc["buoc"]) if i < len(custom["d"])] + sc["buoc"][len(custom["d"]):], "thoi_gian_ket": custom.get("end")}
-    data = {k: v for k, v in sc.items() if k in ("ten", "dung_cu", "thu_khi", "buoc", "hien_tuong", "phuong_trinh", "giai_thich", "am_ket", "am_ket_dur", "thoi_gian_ket")}
+    data = {k: v for k, v in sc.items() if k in ("ten", "dung_cu", "thu_khi", "buoc", "hien_tuong", "phuong_trinh", "giai_thich", "am_ket", "am_ket_dur", "thoi_gian_ket", "gtts")}
     return SIM_TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
 
 
@@ -8109,8 +8109,8 @@ def _sim_finish(sc):
         with st.spinner("Đang thu giọng đọc tiếng Việt…"):
             sc3, ok3 = sim_attach_gtts(sc)
         if ok3 >= sum(1 for x in sc["buoc"] if x.get("mo_ta")) + 1:
-            sc = sc3
-            st.session_state.voice_note = "giọng Google tiếng Việt (dự phòng)"
+            sc = {**sc3, "gtts": True}
+            st.session_state.voice_note = "giọng Google tiếng Việt (dự phòng; Edge có giọng tự nhiên thì dùng giọng Edge)"
     st.session_state.sim = sc
     log_result(sc["ten"][:60], "Mô phỏng")
 
