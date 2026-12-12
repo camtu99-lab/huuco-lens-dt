@@ -7013,16 +7013,17 @@ def sim_match_builtin(text):
 SIM_TEMPLATE = r'''<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Mô phỏng thí nghiệm</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:Arial,"DejaVu Sans",sans-serif;background:#f2f8fb;color:#163240}
-#wrap{max-width:960px;margin:0 auto}
-#cv{width:100%;height:auto;display:block;border-radius:14px;background:#0c2532;box-shadow:0 8px 26px rgba(30,114,118,.25)}
-#bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+*{box-sizing:border-box}html,body{height:100%;overflow:hidden}body{margin:0;font-family:Arial,"DejaVu Sans",sans-serif;background:#f2f8fb;color:#163240}
+#wrap{max-width:960px;margin:0 auto;height:100%;display:flex;flex-direction:column;gap:6px;padding:4px 4px 6px}
+#cv{flex:1 1 0;min-height:0;width:100%;height:100%;object-fit:contain;display:block;border-radius:14px;background:#0c2532;box-shadow:0 8px 26px rgba(30,114,118,.25)}
+#bar{flex:none;display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;padding:8px 10px;background:#fff;border:1px solid #cae3f0;border-radius:14px;box-shadow:0 2px 10px rgba(30,114,118,.10)}
+#bar button,#bar select{padding:6px 10px;font-size:13px}
 button,select{font:inherit;border:1px solid #cae3f0;background:#fff;color:#163240;border-radius:10px;padding:7px 12px;cursor:pointer;font-weight:600}
 button.pri{background:linear-gradient(135deg,#08aaaa,#0f9db3);color:#fff;border:0}
 button:hover{filter:brightness(.97)}button.off{background:#e7f2f8;color:#8bb7b9}
 #sl{flex:1 1 200px;accent-color:#0ea1a9}
 #tm{font-size:13px;color:#749e9f;min-width:84px;text-align:right}
-#st{font-size:12.5px;color:#749e9f;margin-top:6px;min-height:16px}
+#st{flex:none;font-size:12.5px;color:#749e9f;min-height:16px;line-height:16px}
 </style></head><body><div id="wrap">
 <canvas id="cv" width="960" height="540"></canvas>
 <div id="bar">
@@ -7863,6 +7864,54 @@ def sim_attach_audio(sc):
     return out, ok
 
 
+def _mp3_dur(data):
+    """Thời lượng (giây) của tệp MP3, tính bằng cách đọc tiêu đề từng khung."""
+    br_t = {3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], 2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]}
+    sr_t = {3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000]}
+    i, n, dur = 0, len(data), 0.0
+    if data[:3] == b"ID3" and n > 10:
+        i = 10 + ((data[6] & 127) << 21 | (data[7] & 127) << 14 | (data[8] & 127) << 7 | (data[9] & 127))
+    while i + 4 <= n:
+        if data[i] == 0xFF and (data[i + 1] & 0xE0) == 0xE0:
+            ver, layer, bi, si = (data[i + 1] >> 3) & 3, (data[i + 1] >> 1) & 3, data[i + 2] >> 4, (data[i + 2] >> 2) & 3
+            if ver != 1 and layer == 1 and 0 < bi < 15 and si < 3:
+                v = 3 if ver == 3 else 2
+                sr, br = sr_t[ver if ver != 1 else 3][si], br_t[v][bi] * 1000
+                size = (144 * br // sr if v == 3 else 72 * br // sr) + ((data[i + 2] >> 1) & 1)
+                dur += (1152 if v == 3 else 576) / sr
+                i += max(size, 4); continue
+        i += 1
+    return dur
+
+
+@st.cache_data(show_spinner=False, max_entries=120)
+def _tts_gmp3(text):
+    """Giọng đọc tiếng Việt của Google (gTTS, miễn phí): trả về (MP3 dạng data URI, thời lượng giây)."""
+    from gtts import gTTS
+    buf = io.BytesIO()
+    gTTS(text, lang="vi", timeout=15).write_to_fp(buf)
+    data = buf.getvalue()
+    dur = _mp3_dur(data) or len(data) / 4000.0
+    return "data:audio/mpeg;base64," + base64.b64encode(data).decode(), dur
+
+
+def sim_attach_gtts(sc):
+    """Dự phòng khi Gemini lỗi hoặc hết hạn mức: thu toàn bộ lời dẫn bằng giọng Google để máy nào cũng nghe được tiếng Việt."""
+    out = {**sc, "buoc": [dict(s) for s in sc["buoc"]]}
+    ok = 0
+    for s in out["buoc"]:
+        s.pop("am", None); s.pop("am_dur", None)
+    out.pop("am_ket", None); out.pop("am_ket_dur", None)
+    items = [(s, "am", sim_spoken(s["mo_ta"])) for s in out["buoc"] if s.get("mo_ta")]
+    items.append((out, "am_ket", sim_spoken("Kết luận. " + ". ".join(sc.get("hien_tuong", [])[:5]) + ". " + sc.get("giai_thich", ""))))
+    for tgt, key, text in items:
+        try:
+            tgt[key], tgt[key + "_dur"] = _tts_gmp3(text); ok += 1
+        except Exception:
+            pass
+    return out, ok
+
+
 def sim_auto_dur(s):
     """Thời lượng tự động của một bước, giống cách bộ dựng tính (hành động, lời đọc)."""
     tt, last = .35, .35
@@ -8056,6 +8105,12 @@ def _sim_finish(sc):
             st.session_state.n += 1
     if over_quota() and "voice_note" not in st.session_state:
         st.session_state.voice_note = "trình duyệt (hết số lượt của phiên này)"
+    if not sc.get("am_ket"):   # chưa có giọng AI: thu giọng Google tiếng Việt để máy không có giọng Việt vẫn nghe được
+        with st.spinner("Đang thu giọng đọc tiếng Việt…"):
+            sc3, ok3 = sim_attach_gtts(sc)
+        if ok3 >= sum(1 for x in sc["buoc"] if x.get("mo_ta")) + 1:
+            sc = sc3
+            st.session_state.voice_note = "giọng Google tiếng Việt (dự phòng)"
     st.session_state.sim = sc
     log_result(sc["ten"][:60], "Mô phỏng")
 
@@ -8097,9 +8152,9 @@ def _sim_ui(top):
     custom = st.session_state.get("sim_custom")
     page = sim_html(sc, custom)
     if hasattr(st, "iframe"):
-        st.iframe(page, height=600)
+        st.iframe(page, height=720)
     else:
-        components.html(page, height=600)
+        components.html(page, height=720)
     with st.expander("⏱️ Chỉnh thời gian từng bước tùy ý"):
         with st.form("sim_time"):
             cur = custom or {}
