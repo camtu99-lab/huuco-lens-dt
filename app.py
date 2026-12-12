@@ -2037,20 +2037,37 @@ EN_COMMON = {"isobutyl ancol": "isobutyl alcohol", "tert-butyl ancol": "tert-but
              "etilen": "ethylene", "propilen": "propylene", "axetilen": "acetylene"}
 
 
+@st.cache_data(show_spinner=False, max_entries=600)
+def tts_mp3(text, lang):
+    """Âm thanh giọng Google (base64). Lỗi mạng thì ném lỗi nên không bị nhớ vào bộ đệm."""
+    from gtts import gTTS
+    buf = io.BytesIO()
+    gTTS(text, lang=lang[:2], timeout=6).write_to_fp(buf)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
 def speak_buttons(rows):
     """Nút đọc tên bằng giọng máy của trình duyệt. rows: [(nhãn nút, chữ đọc, mã giọng)]."""
-    btns = []
+    btns, online = [], True
     for label, text, lang in rows:
         say = re.sub(r"but(?=an-|-|a-)", "bute ", text)   # tránh đọc "but" như từ tiếng Anh thường
         say = say.replace("-", " ")
-        data = html.escape(json.dumps([say, lang]), quote=True)
+        mp3 = ""
+        if online:
+            try:
+                mp3 = tts_mp3(say, lang)
+            except Exception:
+                online = False   # không gọi được Google: dùng giọng của trình duyệt
+        data = html.escape(json.dumps([say, lang, mp3]), quote=True)
         btns.append(f'<button data-s="{data}" onclick="doc(this)">🔊 {html.escape(label)}</button>')
     page = (
         "<style>body{margin:0;font-family:sans-serif}button{margin:0 6px 6px 0;padding:6px 12px;border-radius:8px;cursor:pointer;"
         "border:1px solid #0e7490;background:#ecfeff;color:#083344;font-size:14px;font-weight:600}</style>" + "".join(btns)
-        + "<script>function doc(b){const d=JSON.parse(b.dataset.s),s=window.speechSynthesis;"
+        + "<script>let au=null;function doc(b){const d=JSON.parse(b.dataset.s),s=window.speechSynthesis;"
+          "if(au)au.pause();if(d[2]){au=new Audio('data:audio/mpeg;base64,'+d[2]);au.play();return}"
           "if(!s){alert('Trình duyệt này không hỗ trợ đọc.');return}s.cancel();const u=new SpeechSynthesisUtterance(d[0]);"
-          "u.lang=d[1];u.rate=0.8;const v=s.getVoices().find(x=>x.lang.replace('_','-')===d[1]);if(v)u.voice=v;s.speak(u)}</script>")
+          "u.lang=d[1];u.rate=0.95;u.pitch=1.1;const all=s.getVoices().filter(x=>x.lang.replace('_','-')===d[1]);"
+          "const v=all.find(x=>/Google|Natural|Aria|Jenny|Zira|Samantha/.test(x.name))||all[0];if(v)u.voice=v;s.speak(u)}</script>")
     height = min(46 * len(rows) + 8, 330)
     if hasattr(st, "iframe"):   # bản Streamlit mới; st.components.v1.html sẽ bị gỡ
         st.iframe(page, height=height)
@@ -6619,7 +6636,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-j"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-k"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
