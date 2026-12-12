@@ -6281,7 +6281,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-a"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-b"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -6387,6 +6387,9 @@ def structure_ui():
                     fm = Chem.MolFromSmiles(sai["fix"])
                     if fm.GetNumHeavyAtoms() <= 3:
                         fm = Chem.AddHs(fm)
+                        for at in fm.GetAtoms():
+                            if at.GetSymbol() == "C":
+                                at.SetProp("atomLabel", "C")   # hiện chữ C như SGK
                     st.image(Draw.MolToImage(fm, size=(320, 220)))
                     if sai.get("goi_y"):
                         structure_result(sai["goi_y"], False)
