@@ -1723,6 +1723,98 @@ def answer_of(r):
             "tat_ca": sum(x["stereo"] for x in k)}.get(lt, len(k))
 
 
+CHAIN = ["", "met", "et", "prop", "but", "pent", "hex", "hept", "oct", "non", "đec"]
+ALCOHOL_COMMON = {"2-metylpropan-1-ol": "isobutyl ancol", "2-metylpropan-2-ol": "tert-butyl ancol"}
+
+
+def alcohol_info(smi):
+    """(tên, bậc, số nhánh, CTCT thu gọn) của ancol no, đơn chức, mạch hở. None nếu không thuộc loại này."""
+    m = Chem.MolFromSmiles(smi)
+    if m is None or m.GetRingInfo().NumRings() or any(b.GetBondTypeAsDouble() != 1 for b in m.GetBonds()):
+        return None
+    oxy = [a for a in m.GetAtoms() if a.GetSymbol() == "O"]
+    if len(oxy) != 1 or oxy[0].GetDegree() != 1 or any(a.GetSymbol() not in "CO" for a in m.GetAtoms()):
+        return None
+    adj = {a.GetIdx(): [n.GetIdx() for n in a.GetNeighbors() if n.GetSymbol() == "C"]
+           for a in m.GetAtoms() if a.GetSymbol() == "C"}
+    c_oh = oxy[0].GetNeighbors()[0].GetIdx()
+
+    def walk(path):
+        yield path
+        for n in adj[path[-1]]:
+            if n not in path:
+                yield from walk(path + [n])
+
+    def branch(i, parent):
+        kids = [n for n in adj[i] if n != parent]
+        size, linear = 1, len(kids) <= 1
+        for n in kids:
+            s_, l_ = branch(n, i)
+            size, linear = size + s_, linear and l_
+        return size, linear
+
+    def sub_name(i, parent):
+        size, linear = branch(i, parent)
+        if linear:
+            return CHAIN[size] + "yl"
+        kids = [n for n in adj[i] if n != parent]
+        return "isopropyl" if size == 3 and len(kids) == 2 else None
+
+    best = None
+    for start in adj:
+        for path in walk([start]):
+            if c_oh not in path:
+                continue
+            subs = [(pos, sub_name(n, i)) for pos, i in enumerate(path, 1) for n in adj[i] if n not in path]
+            if any(nm is None for _, nm in subs):
+                continue
+            key = (-len(path), -len(subs), path.index(c_oh) + 1, sorted(p for p, _ in subs),
+                   [p for p, nm in sorted(subs, key=lambda x: x[1])])
+            if best is None or key < best[0]:
+                best = (key, path, subs)
+    if best is None or len(best[1]) >= len(CHAIN):
+        return None
+    _, path, subs = best
+    group = {}
+    for pos, nm in subs:
+        group.setdefault(nm, []).append(pos)
+    prefix = "-".join(f"{','.join(map(str, sorted(v)))}-{['', '', 'đi', 'tri', 'tetra', 'penta'][len(v)]}{nm}"
+                      for nm, v in sorted(group.items()))
+    n = len(path)
+    name = prefix + CHAIN[n] + ("anol" if n <= 2 else f"an-{path.index(c_oh) + 1}-ol")
+
+    def cond(i, came):
+        h = m.GetAtomWithIdx(i).GetTotalNumHs()
+        return "C" + ("" if h == 0 else "H" if h == 1 else f"H{h}")
+
+    def side(i, parent):   # nhóm nhánh viết trong ngoặc
+        return cond(i, parent) + "".join(side(x, i) if len(adj[i]) == 2 else f"({side(x, i)})" for x in adj[i] if x != parent)
+
+    parts = []
+    for k in range(n - 1, -1, -1):   # viết mạch sao cho -OH nằm về phía bên phải như SGK
+        i = path[k]
+        txt = cond(i, None)
+        if i == c_oh and k != 0:
+            txt += "(OH)"
+        txt += "".join(f"({side(x, i)})" for x in adj[i] if x not in path)
+        if i == c_oh and k == 0:
+            txt += "-OH"
+        parts.append(txt)
+    degree = max(1, len(adj[c_oh]))
+    formula = "-".join(parts).translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉"))
+    return name, degree, len(subs), formula
+
+
+def render_alcohols(kept):
+    found = sorted(filter(None, (alcohol_info(k["smiles"]) for k in kept)), key=lambda x: (x[1], x[2] > 0 and x[1] == 1, x[0]))
+    if not found or len(found) > 40:
+        return
+    st.markdown(f"### {len(found)} đồng phân ancol (có nhóm -OH)")
+    for name, degree, _, formula in found:
+        common = ALCOHOL_COMMON.get(name)
+        st.markdown(f"- **{name[0].upper() + name[1:]}**{' / ' + common if common else ''} (ancol bậc {['', 'I', 'II', 'III'][degree]}): {formula}")
+
+
 def render_iso(r, names):
     kept, p = r["kept"], r["params"]
     nh = " hoặc ".join(p["nhom_ten"])
@@ -1733,6 +1825,7 @@ def render_iso(r, names):
         cond.append("không tác dụng với " + ", ".join(p["khong_phan_ung"]))
     nh = " · ".join(x for x in [nh] + cond if x)
     st.success(f"**{answer_of(r)} đồng phân** của {pretty(r['fkey'])}" + (f" ({nh})" if nh else ""))
+    render_alcohols(kept)
     hid = r["hidden"] + (sum(r["excluded"].values()) if p["ben"] else 0)
     st.caption(f"Cấu tạo {len(kept)} · kể cả hình học {sum(k['geo'] for k in kept)} · quang học {sum(k['opt'] for k in kept)} · "
                f"lập thể {sum(k['stereo'] for k in kept)} · đã ẩn hoặc loại {hid}")
@@ -1799,7 +1892,7 @@ def isomer_ui():
     PL, PR = tool_panels(("Nhập đề hoặc công thức.", "Enter the question or formula."))
     with PL:
         q = voice_text_input("iso_q", "Câu hỏi hoặc công thức",
-                             "Ví dụ: số đồng phân este của C4H8O2   ·   C4H10O").strip()
+                             "Ví dụ: C4H10O có bao nhiêu đồng phân ancol?").strip()
         with st.expander("Tùy chọn"):
             scope = st.radio("Phạm vi khi chỉ nhập công thức", ["Đơn chức, mạch hở (đề SGK)", "Phổ thông (cả đa chức và 1 vòng)",
                                                                "Toán học (mọi cấu trúc)"], key="iso_scope")
@@ -6250,7 +6343,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-f"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-g"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
