@@ -7890,14 +7890,25 @@ def my_history_ui():
     if pg:
         with st.container(key="mh_prog"):
             st.markdown(f"**{tx('Tiến độ luyện tập', 'Practice progress')}** · {pg['pct']}%")
-            st.progress(pg["pct"] / 100)
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric(tx("Đã làm", "Done"), f"{pg['done']}/{pg['total']}")
-            m2.metric(tx("Làm đúng", "Correct"), pg["right"])
-            m3.metric(tx("Làm sai", "Wrong"), pg["wrong"])
-            m4.metric(tx("Chưa làm", "Not done"), max(0, pg["total"] - pg["done"]))
-            st.caption(tx("Làm đúng hay sai đều được tính vào tiến độ; bài chưa làm là phần còn lại.",
-                          "Right or wrong, every attempt counts towards progress; the rest are not done yet."))
+            tot = max(1, pg["total"])
+            todo = max(0, pg["total"] - pg["done"])
+            seg = lambda n, c, lab: (f'<div title="{html.escape(lab)}: {n}" style="width:{100 * n / tot:.3f}%;background:{c}"></div>' if n else "")
+            st.markdown(
+                '<div style="display:flex;height:18px;border-radius:9px;overflow:hidden;background:#64748b55;margin:.3rem 0 .9rem">'
+                + seg(pg["right"], "#22c55e", tx("Làm đúng", "Correct")) + seg(pg["wrong"], "#ef4444", tx("Làm sai", "Wrong"))
+                + seg(todo, "#94a3b8", tx("Chưa làm", "Not done")) + '</div>', unsafe_allow_html=True)
+            cards = [(tx("Đã làm", "Done"), f"{pg['done']}/{pg['total']}", "#38bdf8", tx("đúng + sai", "correct + wrong")),
+                     (tx("Làm đúng", "Correct"), pg["right"], "#22c55e", tx("đã giải được", "solved")),
+                     (tx("Làm sai", "Wrong"), pg["wrong"], "#ef4444", tx("chưa đúng", "not correct yet")),
+                     (tx("Chưa làm", "Not done"), todo, "#f59e0b", tx("chưa mở bài", "not started"))]
+            st.markdown('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem">' + "".join(
+                f'<div style="border:2px solid {c};background:{c}26;border-radius:.9rem;padding:.6rem .9rem;border-left-width:8px">'
+                f'<div style="font-weight:800;color:{c}">{html.escape(str(lab))}</div>'
+                f'<div style="font-size:2rem;font-weight:800;line-height:1.2">{html.escape(str(v))}</div>'
+                f'<div style="font-size:.8rem;opacity:.75">{html.escape(str(sub))}</div></div>' for lab, v, c, sub in cards) + '</div>',
+                unsafe_allow_html=True)
+            st.caption(tx("Mỗi câu thuộc đúng một nhóm: đúng (xanh lá) hoặc sai (đỏ) hoặc chưa làm (xám/cam). Đã làm (xanh dương) = đúng + sai.",
+                          "Each question is in exactly one group: correct (green), wrong (red) or not done. Done (blue) = correct + wrong."))
     if who:
         practice_review_ui()
     if not items:
@@ -8445,9 +8456,12 @@ def teacher_weak_ui():
             hl_head(label, red=True)
             data = [{tx("Mục", "Item"): r["key"], tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                      tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
-                     tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k][:12]]
-            hl_table(data, hide_index=True, width="stretch")
-        top = w["topic"][:8]
+                     tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k] if r["wrong"] > 0][:12]
+            if data:
+                hl_table(data, hide_index=True, width="stretch")
+            else:
+                st.caption(tx("Chưa có mục nào bị sai.", "Nothing has been missed here yet."))
+        top = [r for r in w["topic"] if r["wrong"] > 0][:8]
         if top:
             st.bar_chart({tx("Tỉ lệ sai %", "Wrong %"): {r["key"]: r["pct"] for r in top}})
         st.caption(tx("Chủ đề có tỉ lệ sai cao là chỗ nên ôn lại cho cả lớp.", "Topics with a high wrong rate are worth reviewing with the whole class."))
@@ -8455,7 +8469,7 @@ def teacher_weak_ui():
         hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
         hl_table([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                        tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
-                       tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws],
+                       tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws if r["wrong"] > 0],
                      hide_index=True, width="stretch")
 
         hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
