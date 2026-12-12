@@ -2159,13 +2159,94 @@ GRAPH_PROMPT = RULES + """
 Đây là ảnh BÀI LÀM của học sinh và sẽ được chấm điểm. Hãy CHÉP LẠI TRUNG THỰC cấu trúc học sinh đã vẽ dưới dạng ĐỒ THỊ nguyên tử - liên kết. TUYỆT ĐỐI không sửa bài, không đoán học sinh định vẽ chất nào và không tự cân lại hóa trị. Nếu hình vẽ sai (ví dụ nguyên tử C nối với 5 nét) thì vẫn chép đúng 5 nét đó.
 
 Quy tắc:
-- Mỗi nguyên tử trong hình là một đối tượng {"id":số thứ tự bắt đầu từ 1,"el":"C" hoặc "O", "N", "Cl", "Br"...,"h":số H}.
-- Công thức khung (đường gấp khúc): mỗi đầu mút và mỗi chỗ gấp khúc là một nguyên tử C với "h":null (H ngầm định, không vẽ).
-- Công thức thu gọn hoặc khai triển: "h" là SỐ H được ghi kèm hoặc vẽ nối trực tiếp vào nguyên tử đó. Ví dụ CH3 thì h=3; nếu có 4 nét nối từ C tới 4 chữ H thì h=4. Đếm đúng từng nét, không làm tròn theo hóa trị. Nguyên tử không ghi và không vẽ H nào thì "h":null.
-- KHÔNG tạo đối tượng riêng cho các H đã tính vào "h".
-- Mỗi liên kết giữa hai nguyên tử (không kể H) là [id1,id2,bậc], bậc 1, 2 hoặc 3 tính theo số nét song song.
+- Mỗi nguyên tử trong hình là một đối tượng {"id":số thứ tự bắt đầu từ 1,"el":"C" hoặc "H", "O", "N", "Cl"...,"h":số H,"x":0-1000,"y":0-1000}; x, y là vị trí tâm ký hiệu trong ảnh (x theo chiều ngang, y theo chiều dọc, chuẩn hóa 0-1000).
+- Công thức khung (đường gấp khúc): mỗi đầu mút và mỗi chỗ gấp khúc là một nguyên tử C với "h":null.
+- H được nối bằng NÉT RIÊNG (công thức khai triển): PHẢI tạo một đối tượng "H" riêng và một liên kết với bậc đúng bằng số nét đã vẽ (hai nét song song là bậc 2, kể cả khi nối với H). Không cộng các H này vào "h".
+- H viết liền trong công thức thu gọn (CH3, OH): ghi vào "h" (CH3 thì h=3), không tạo đối tượng H. Không làm tròn theo hóa trị. Không ghi H nào thì "h":null.
+- Mỗi liên kết giữa hai nguyên tử là [id1,id2,bậc], bậc 1, 2 hoặc 3 tính theo số nét song song.
 - Vòng benzen vẽ có vòng tròn bên trong: ghi 6 nguyên tử C và các liên kết xen kẽ bậc 1 và 2.
 Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
+
+
+MAX_VAL = {"H": 1, "F": 1, "Cl": 1, "Br": 1, "I": 1, "O": 2, "N": 3, "C": 4, "S": 6, "P": 5}
+VN_EL = {"H": "hiđro", "C": "cacbon", "O": "oxi", "N": "nitơ", "Cl": "clo", "Br": "brom", "F": "flo", "I": "iot", "S": "lưu huỳnh", "P": "photpho"}
+
+
+def _graph(g):
+    A = {a["id"]: dict(a, el=str(a.get("el", "C")).strip().capitalize()) for a in g.get("atoms") or []}
+    B = [[b[0], b[1], int(b[2])] for b in g.get("bonds") or [] if b[0] != b[1]]
+    return A, B
+
+
+def _over(A, B, i):
+    """(hóa trị đang vẽ, hóa trị tối đa) nếu nguyên tử i vượt hóa trị, ngược lại None."""
+    a = A[i]
+    h = a.get("h") if isinstance(a.get("h"), (int, float)) else 0
+    v = h + sum(o for x, y, o in B if i in (x, y))
+    mx = MAX_VAL.get(a["el"])
+    if a["el"] == "N" and sum(A[y if x == i else x]["el"] == "O" for x, y, o in B if i in (x, y)) >= 2:
+        mx = 5   # nhóm nitro viết -NO2
+    return (int(v), mx) if mx and v > mx else None
+
+
+def graph_errors(g):
+    A, B = _graph(g)
+    msgs, atoms, bonds = [], [], []
+    for x, y, o in B:
+        els = (A[x]["el"], A[y]["el"])
+        if o > 1 and "H" in els:
+            other = els[1] if els[0] == "H" else els[0]
+            msgs.append(f"Liên kết {other}{'=' if o == 2 else '≡'}H sai: H chỉ có hóa trị I, chỉ tạo được liên kết đơn.")
+            bonds.append((x, y))
+    for i, a in A.items():
+        ov = _over(A, B, i)
+        if ov and a["el"] != "H":
+            msgs.append(f"Nguyên tử {a['el']} ({VN_EL.get(a['el'], a['el'])}) đang có {ov[0]} liên kết, tối đa chỉ {ov[1]}.")
+            atoms.append(i)
+    return msgs, atoms, bonds
+
+
+def fix_graph(g):
+    """Sửa tối thiểu: H về liên kết đơn, hạ bậc liên kết thừa, bớt H thừa. Trả về None nếu không tự sửa được."""
+    A, B = _graph(g)
+    for b in B:
+        if "H" in (A[b[0]]["el"], A[b[1]]["el"]):
+            b[2] = 1
+    for i in list(A):
+        while i in A and _over(A, B, i):
+            multi = [b for b in B if i in b[:2] and b[2] > 1]
+            leaf = [b for b in B if i in b[:2] and A[b[1] if b[0] == i else b[0]]["el"] == "H"]
+            if multi:
+                max(multi, key=lambda b: bool(_over(A, B, b[1] if b[0] == i else b[0])))[2] -= 1
+            elif (A[i].get("h") or 0) > 0:
+                A[i]["h"] -= 1
+            elif leaf:
+                j = leaf[-1][1] if leaf[-1][0] == i else leaf[-1][0]
+                B.remove(leaf[-1])
+                del A[j]
+            else:
+                return None
+    return {"atoms": list(A.values()), "bonds": B}
+
+
+def circle_errors(img, g, atoms, bonds):
+    """Khoanh đỏ chỗ sai ngay trên ảnh gốc theo tọa độ AI đọc được."""
+    from PIL import ImageDraw
+    A, _ = _graph(g)
+    im = Image.open(io.BytesIO(to_jpeg(img))).convert("RGB")
+    W, H = im.size
+    d = ImageDraw.Draw(im)
+    r, w = max(W, H) * 0.08, max(3, max(W, H) // 150)
+    n = 0
+    for group in [(i,) for i in atoms] + list(bonds):
+        try:
+            xs = [float(A[i]["x"]) * W / 1000 for i in group]
+            ys = [float(A[i]["y"]) * H / 1000 for i in group]
+        except (KeyError, TypeError, ValueError):
+            continue
+        d.ellipse([min(xs) - r, min(ys) - r, max(xs) + r, max(ys) + r], outline=(230, 20, 20), width=w)
+        n += 1
+    return im if n else None
 
 
 def graph_to_smiles(g):
@@ -2173,6 +2254,15 @@ def graph_to_smiles(g):
     atoms, bonds = g.get("atoms") or [], g.get("bonds") or []
     if not atoms:
         return ""
+    A, B = _graph(g)
+    for b in list(B):
+        for h_, x in ((b[0], b[1]), (b[1], b[0])):
+            if b in B and h_ in A and x in A and A[h_]["el"] == "H" and A[x]["el"] != "H" and b[2] == 1 \
+                    and sum(h_ in c[:2] for c in B) == 1:
+                A[x]["h"] = (A[x].get("h") or 0) + 1
+                B.remove(b)
+                del A[h_]
+    atoms, bonds = list(A.values()), B
     rw, idx = Chem.RWMol(), {}
     for a in atoms:
         el = str(a.get("el", "C")).strip()
@@ -2193,18 +2283,18 @@ def graph_to_smiles(g):
     return Chem.MolToSmiles(m)
 
 
-def transcribe_student(img):
+def transcribe_student(img, full=False):
     r = ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"), GRAPH_PROMPT], temperature=0, lang_note=False)
     try:
         smi = graph_to_smiles(r)
     except Exception:
         raise ValueError("Không dựng được cấu trúc từ ảnh, hãy chụp rõ hơn.")
-    return smi, r.get("ghi_chu", "")
+    return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
 
 
 def analyze_image_strict(img):
     """Đọc ảnh trung thực (đồ thị nguyên tử) rồi mới gọi tên và tính chất nếu công thức hợp lệ."""
-    smi, note = transcribe_student(img)
+    smi, note, g = transcribe_student(img, full=True)
     res = {"smiles": smi}
     if smi and parse_student(smi)[0] is not None:
         res = analyze_smiles(smi)
@@ -2213,6 +2303,18 @@ def analyze_image_strict(img):
     if note:
         old = res.get("luu_y") or []
         res["luu_y"] = ([old] if isinstance(old, str) else list(old)) + [note]
+    msgs, atoms, bonds = graph_errors(g)
+    if smi and msgs:
+        res["sai"] = {"msgs": msgs, "anh": circle_errors(img, g, atoms, bonds)}
+        fixed = fix_graph(g)
+        fsmi = graph_to_smiles(fixed) if fixed else ""
+        if fsmi and parse_student(fsmi)[0] is not None:
+            res["sai"]["fix"] = fsmi
+            try:
+                res["sai"]["goi_y"] = analyze_smiles(fsmi)
+                res["sai"]["goi_y"]["smiles"] = fsmi
+            except Exception:
+                pass   # AI bận: vẫn hiện hình đã sửa
     return res
 
 
@@ -6179,7 +6281,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-11-29-e"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-a"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -6270,16 +6372,26 @@ def structure_ui():
                 st.info(_nt)
             smiles_r = (r.get("smiles") or "").strip()
             _, err_r = parse_student(smiles_r) if smiles_r else (None, None)
-            if err_r:
+            sai = r.get("sai") or {}
+            if err_r or sai:
                 with top:
-                    st.markdown(errbanner("CÔNG THỨC VẼ SAI: " + err_r), unsafe_allow_html=True)
-                    im = draw_student(smiles_r)
-                    if im is not None:
-                        st.markdown("**Hình máy đọc lại đúng như hình vẽ (nguyên tử sai khoanh đỏ):**")
-                        st.image(im)
-                    if r.get("luu_y"):
-                        st.caption("Ghi chú khi đọc ảnh: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
-                st.info("Vì công thức sai hóa trị nên chưa thể gọi tên hay tính khối lượng mol. Hãy sửa lại hình vẽ hoặc nhập lại công thức ở ô bên dưới.")
+                    st.markdown(errbanner("CÔNG THỨC VẼ SAI:", *(sai.get("msgs") or [err_r])), unsafe_allow_html=True)
+                    if sai.get("anh") is not None:
+                        st.image(sai["anh"], caption="Ảnh của em, chỗ sai được khoanh đỏ", width=420)
+                    else:
+                        im = draw_student(smiles_r)
+                        if im is not None:
+                            st.image(im, caption="Hình máy đọc lại (nguyên tử sai khoanh đỏ)")
+                if sai.get("fix"):
+                    st.success("Công thức đã sửa (gợi ý theo đúng hóa trị, em đối chiếu lại với đề bài):")
+                    fm = Chem.MolFromSmiles(sai["fix"])
+                    if fm.GetNumHeavyAtoms() <= 3:
+                        fm = Chem.AddHs(fm)
+                    st.image(Draw.MolToImage(fm, size=(320, 220)))
+                    if sai.get("goi_y"):
+                        structure_result(sai["goi_y"], False)
+                else:
+                    st.info("Máy chưa tự sửa được lỗi này. Hãy sửa hình vẽ hoặc nhập lại công thức ở ô bên dưới.")
             else:
                 structure_result(r, from_img)
             st.divider()
@@ -8629,24 +8741,45 @@ def teacher_weak_ui():
                      hide_index=True, width="stretch")
         if len(bad) > 300:
             st.caption(tx(f"Hiện 300 lượt sai gần nhất trong {len(bad)} lượt.", f"Showing the latest 300 of {len(bad)} wrong attempts."))
-        shots = [x for x in bad if x["kind"] == "draw" and (x.get("given") or "").strip()][:30]
+        shots = [x for x in bad if (x.get("given") or "").strip() or x["kind"] == "draw"]
         if shots:
-            hl_head(tx("🖼️ Hình học sinh đã vẽ sai", "🖼️ Wrong drawings"))
-            st.caption(tx("Hình em đã vẽ ở từng lượt sai (30 lượt gần nhất), đối chiếu với đáp án đúng bên phải. Nguyên tử sai hóa trị được khoanh đỏ.",
-                          "What the student drew in each wrong attempt (latest 30), next to the correct structure. Atoms with a valence error are circled red."))
+            hl_head(tx(f"🖼️ Bài học sinh làm sai ({len(shots)} lượt)", f"🖼️ Wrong answers ({len(shots)} attempts)"))
+            st.caption(tx("Mọi lượt sai của lớp, mới nhất trước. Bài vẽ hiện hình em vẽ cạnh đáp án đúng (nguyên tử sai hóa trị khoanh đỏ); bài gọi tên hiện tên em gõ.",
+                          "Every wrong attempt of the class, newest first. Drawings show the student's picture next to the answer; naming shows what was typed."))
+            f1, f2 = st.columns(2)
+            all_st = sorted({cr.split_student(x["student"])[0] for x in shots}, key=str.lower)
+            all_q = sorted({x["q"] for x in shots}, key=lambda q: q_label(q).lower())
+            pick_st = f1.multiselect(tx("Lọc theo học sinh", "Filter by student"), all_st, key=f"wg_st_{cls}")
+            pick_q = f2.multiselect(tx("Lọc theo câu", "Filter by question"), all_q, key=f"wg_q_{cls}", format_func=q_label)
+            shots = [x for x in shots if (not pick_st or cr.split_student(x["student"])[0] in pick_st) and (not pick_q or x["q"] in pick_q)]
+            PAGE = 20
+            lim_key = f"wg_n_{cls}"
+            lim = max(PAGE, int(st.session_state.get(lim_key, PAGE)))
             _bn = bank_by_name()
-            for x in shots:
+            for x in shots[:lim]:
                 nm_ = x["q"].partition(":")[2]
-                im, cap_ = draw_given(x["given"])
                 c1, c2, c3 = st.columns([2.2, 1.4, 1.4], vertical_alignment="center")
                 c1.markdown(f"**{cr.split_student(x['student'])[0]}** · {q_label(x['q'])}  \n"
                             f"{tx('Lần thử', 'Attempt')} {x['attempt']} · {x['ts']}  \n"
                             f"{_KQ_LABEL.get(x['result'], ('❌', 'Sai', 'Wrong'))[0]} {tx(*_KQ_LABEL.get(x['result'], ('', 'Sai', 'Wrong'))[1:])}")
-                c2.image(im, caption=cap_ or tx("Em vẽ", "Drawn"))
-                if nm_ in _bn:
-                    mt_ = Chem.MolFromSmiles(_bn[nm_][1])
-                    if mt_ is not None:
-                        c3.image(Draw.MolToImage(mt_, size=(320, 220)), caption=tx("Đáp án", "Answer"))
+                if x["kind"] == "draw":
+                    im, cap_ = draw_given(x["given"])
+                    c2.image(im, caption=cap_ or tx("Em vẽ", "Drawn"))
+                    if nm_ in _bn:
+                        mt_ = Chem.MolFromSmiles(_bn[nm_][1])
+                        if mt_ is not None:
+                            c3.image(Draw.MolToImage(mt_, size=(320, 220)), caption=tx("Đáp án", "Answer"))
+                else:
+                    c2.markdown(f"{tx('Em gõ', 'Typed')}: **{html.escape(x['given'] or '—')}**")
+                    if nm_ in _bn:
+                        c3.markdown(f"{tx('Đáp án', 'Answer')}: **{html.escape(nm_)}**")
+            if len(shots) > lim:
+                st.caption(tx(f"Đang hiện {lim}/{len(shots)} lượt.", f"Showing {lim} of {len(shots)}."))
+                if st.button(tx(f"Xem thêm {min(PAGE, len(shots) - lim)} lượt", "Show more"), key=f"wg_more_{cls}"):
+                    st.session_state[lim_key] = lim + PAGE
+                    st.rerun()
+            elif not shots:
+                st.caption(tx("Không có lượt nào khớp bộ lọc.", "No attempts match the filter."))
     hl_head(tx("🔍 Cả lớp tra cứu nhiều ở đâu", "🔍 What the class looks up most"))
     by = {}
     for r in summ:
