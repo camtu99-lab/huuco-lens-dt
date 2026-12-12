@@ -2046,12 +2046,28 @@ def tts_mp3(text, lang):
     return base64.b64encode(buf.getvalue()).decode()
 
 
+VI_SOUND = [(r"anđehit", "an đê hít"), (r"ancol", "an côn"), (r"axit", "a xít"), (r"axetat", "a xê tát"), (r"fomat", "pho mát"),
+            (r"propionat", "prô pi ô nát"), (r"oat\b", " ô át"), (r"oic\b", " ô íc"), (r"metyl", " mê tin "), (r"etyl", " ê tin "),
+            (r"propyl", " prô pin "), (r"butyl", " bu tin "), (r"met(?=an)", " mê t"), (r"(?<![axm])et(?=an|en|in)", " ê t"),
+            (r"prop", " prô p"), (r"but", " bu t"), (r"pent", " pen t"), (r"hex", " héc x"), (r"ete\b", " ê te"),
+            (r"amin\b", " a min"), (r"ol\b", " ôn"), (r"al\b", " an")]
+
+
+def vi_say(name):
+    """Phiên âm tên chất để giọng tiếng Việt đọc từng âm cho rõ."""
+    t = name
+    for pat, new in VI_SOUND:
+        t = re.sub(pat, new, t)
+    t = re.sub(r"\b([pt]|bu t|prô p|pen t) (?=[aei])", r"\1", t)   # ghép phụ âm với vần: "bu t an" thành "bu tan"
+    t = re.sub(r"(mê|ê|bu|prô|pen) t(?=[aei])", r"\1 t", t)
+    return " ".join(t.replace("-", " , ").split())
+
+
 def speak_buttons(rows):
     """Nút đọc tên bằng giọng máy của trình duyệt. rows: [(nhãn nút, chữ đọc, mã giọng)]."""
     btns, online = [], True
     for label, text, lang in rows:
-        say = re.sub(r"but(?=an-|-|a-)", "bute ", text)   # tránh đọc "but" như từ tiếng Anh thường
-        say = say.replace("-", " ")
+        say = text.replace("-", ", ") if lang.startswith("en") else text   # ngắt nhẹ giữa các phần của tên
         mp3 = ""
         if online:
             try:
@@ -2101,6 +2117,7 @@ def render_named(kept, ai=None):
                 title += f" ({english_name(name)})"
             st.markdown(f"- {title}{' / ' + common if common else ''}{f' ({note})' if note else ''}: {formula}")
             if name and "(tên do AI" not in name:
+                sounds.append((f"Đọc kiểu Việt: {name}", vi_say(name), "vi-VN"))
                 sounds.append((english_name(name), english_name(name), "en-US"))
                 if common:
                     sounds.append((f"Tên thường: {EN_COMMON.get(common, common)}", EN_COMMON.get(common, common), "en-US"))
@@ -2119,6 +2136,8 @@ def render_iso(r, names):
     nh = " · ".join(x for x in [nh] + cond if x)
     st.success(f"**{answer_of(r)} đồng phân** của {pretty(r['fkey'])}" + (f" ({nh})" if nh else ""))
     render_named(kept, names)
+    if len(kept) <= 60:
+        return   # đã liệt kê đủ tên và công thức ở trên, không cần bảng và hình khung
     hid = r["hidden"] + (sum(r["excluded"].values()) if p["ben"] else 0)
     st.caption(f"Cấu tạo {len(kept)} · kể cả hình học {sum(k['geo'] for k in kept)} · quang học {sum(k['opt'] for k in kept)} · "
                f"lập thể {sum(k['stereo'] for k in kept)} · đã ẩn hoặc loại {hid}")
@@ -6636,7 +6655,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-k"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-m"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -9951,7 +9970,7 @@ def structure_result(r, from_img):
     kind = r.get("loai_hop_chat") or ""
     std = iso_info(Chem.MolToSmiles(mol, isomericSmiles=False))[1]   # tên do thuật toán đặt, chắc hơn tên AI
     if std:
-        sounds = [(f"IUPAC: {english_name(std)}", english_name(std), "en-US")]
+        sounds = [(f"Đọc kiểu Việt: {std}", vi_say(std), "vi-VN"), (f"IUPAC: {english_name(std)}", english_name(std), "en-US")]
         cm = EN_COMMON.get(COMMON_NAME.get(std))
         if cm:
             sounds.append((f"Tên thường: {cm}", cm, "en-US"))
