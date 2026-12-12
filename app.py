@@ -1724,10 +1724,214 @@ def answer_of(r):
 
 
 CHAIN = ["", "met", "et", "prop", "but", "pent", "hex", "hept", "oct", "non", "đec"]
-ALCOHOL_COMMON = {"2-metylpropan-1-ol": "isobutyl ancol", "2-metylpropan-2-ol": "tert-butyl ancol"}
+HALO = {"F": "flo", "Cl": "clo", "Br": "brom", "I": "iot"}
+MULTI = ["", "", "đi", "tri", "tetra", "penta", "hexa"]
+COMMON_NAME = {
+    "2-metylpropan-1-ol": "isobutyl ancol", "2-metylpropan-2-ol": "tert-butyl ancol", "metanal": "anđehit fomic",
+    "etanal": "anđehit axetic", "propanal": "anđehit propionic", "propanon": "axeton", "axit metanoic": "axit fomic",
+    "axit etanoic": "axit axetic", "axit propanoic": "axit propionic", "axit butanoic": "axit butiric",
+    "axit 2-metylpropanoic": "axit isobutiric", "2-metylpropan": "isobutan", "2-metylbutan": "isopentan",
+    "2,2-đimetylpropan": "neopentan", "eten": "etilen", "propen": "propilen", "etin": "axetilen",
+}
+AROMATIC = {"Cc1ccccc1": "toluen", "CCc1ccccc1": "etylbenzen", "Cc1ccccc1C": "o-xilen", "Cc1cccc(C)c1": "m-xilen",
+            "Cc1ccc(C)cc1": "p-xilen", "OCc1ccccc1": "ancol benzylic", "COc1ccccc1": "metyl phenyl ete",
+            "Cc1ccccc1O": "o-crezol", "Cc1cccc(O)c1": "m-crezol", "Cc1ccc(O)cc1": "p-crezol"}
+AROMATIC_FORMULA = {"toluen": "C6H5-CH3", "etylbenzen": "C6H5-CH2-CH3", "o-xilen": "o-CH3-C6H4-CH3", "m-xilen": "m-CH3-C6H4-CH3",
+                    "p-xilen": "p-CH3-C6H4-CH3", "ancol benzylic": "C6H5-CH2-OH", "metyl phenyl ete": "C6H5-O-CH3",
+                    "o-crezol": "o-CH3-C6H4-OH", "m-crezol": "m-CH3-C6H4-OH", "p-crezol": "p-CH3-C6H4-OH"}
+TITLE = {"ankan": "ankan", "anken": "anken (có liên kết C=C)", "ankin": "ankin/ankađien", "ancol": "ancol (có nhóm -OH)",
+         "ete": "ete (có liên kết C-O-C)", "anđehit": "anđehit (có nhóm -CHO)", "xeton": "xeton (có nhóm >C=O)",
+         "axit": "axit cacboxylic (có nhóm -COOH)", "este": "este (có nhóm -COO-)", "amin": "amin",
+         "halogen": "dẫn xuất halogen", "thơm": "hợp chất thơm"}
 
 
-def alcohol_info(smi):
+def _carbons(m, start, blocked=()):
+    seen, todo = {start}, [start]
+    while todo:
+        for n in m.GetAtomWithIdx(todo.pop()).GetNeighbors():
+            i = n.GetIdx()
+            if n.GetSymbol() == "C" and i not in seen and i not in blocked:
+                seen.add(i)
+                todo.append(i)
+    return seen
+
+
+def _order(m, i, j):
+    return int(m.GetBondBetweenAtoms(i, j).GetBondTypeAsDouble())
+
+
+def _alkyl(m, i, parent):
+    """Tên gốc hiđrocacbon gắn vào parent qua nguyên tử i; None nếu gốc quá phức tạp."""
+    def nbs(a, p):
+        return [n for n in m.GetAtomWithIdx(a).GetNeighbors() if n.GetIdx() != p]
+    size, stack, multi, branch = 0, [(i, parent)], [], []
+    while stack:
+        a, p = stack.pop()
+        size += 1
+        kids = nbs(a, p)
+        if any(k.GetSymbol() != "C" for k in kids):
+            return None
+        if len(kids) > 1:
+            branch.append((a, len(kids)))
+        for k in kids:
+            if _order(m, a, k.GetIdx()) > 1:
+                multi.append((a, _order(m, a, k.GetIdx())))
+            stack.append((k.GetIdx(), a))
+    if multi:
+        if size in (2, 3) and multi == [(i if size == 2 else multi[0][0], 2)] and not branch:
+            return "vinyl" if size == 2 else ("anlyl" if multi[0][0] != i else None)
+        return None
+    if not branch:
+        return CHAIN[size] + "yl" if size < len(CHAIN) else None
+    first = len(nbs(i, parent))
+    if size == 3:
+        return "isopropyl"
+    if size == 4:
+        return "tert-butyl" if first == 3 else "sec-butyl" if first == 2 else "isobutyl"
+    return None
+
+
+def _chain(m, carbons, main=None, fixed=False):
+    """Chọn mạch chính và đánh số. main: C mang nhóm chức; fixed: C đó phải là số 1."""
+    adj = {i: [n.GetIdx() for n in m.GetAtomWithIdx(i).GetNeighbors() if n.GetIdx() in carbons] for i in carbons}
+    best = None
+
+    def walk(path):
+        yield path
+        for n in adj[path[-1]]:
+            if n not in path:
+                yield from walk(path + [n])
+
+    for start in ([main] if fixed else carbons):
+        for path in walk([start]):
+            if main is not None and main not in path:
+                continue
+            subs, bad = [], False
+            for pos, i in enumerate(path, 1):
+                for n in m.GetAtomWithIdx(i).GetNeighbors():
+                    s_ = n.GetSymbol()
+                    if n.GetIdx() in path or (s_ not in HALO and n.GetIdx() not in carbons):
+                        continue
+                    nm = HALO.get(s_) or _alkyl(m, n.GetIdx(), i)
+                    bad = bad or nm is None or _order(m, i, n.GetIdx()) > 1
+                    subs.append((pos, nm or ""))
+            if bad:
+                continue
+            db = [p for p in range(1, len(path)) if _order(m, path[p - 1], path[p]) == 2]
+            tb = [p for p in range(1, len(path)) if _order(m, path[p - 1], path[p]) == 3]
+            key = (-len(db + tb), -len(path), -len(subs), path.index(main) if main is not None else 0,
+                   sorted(db + tb), sorted(p for p, _ in subs), [p for p, _ in sorted(subs, key=lambda x: x[1])])
+            if best is None or key < best[0]:
+                best = (key, path, subs, db, tb)
+    if best is None or len(best[1]) >= len(CHAIN):
+        return None
+    _, path, subs, db, tb = best
+    n, group = len(path), {}
+    for pos, nm in subs:
+        group.setdefault(nm, []).append(pos)
+    prefix = "-".join((f"{','.join(map(str, sorted(v)))}-" if n > 1 and not (n == 2 and len(subs) == 1) else "") + MULTI[len(v)] + nm
+                      for nm, v in sorted(group.items()))
+    stem = CHAIN[n]
+    if db or tb:
+        if len(db) > 1:
+            stem += "a"
+        for locs, end in ((db, "en"), (tb, "in")):
+            if locs:
+                word = MULTI[len(locs)] + end
+                stem += f"-{','.join(map(str, locs))}-{word}" if n > 3 else word
+    else:
+        stem += "an"
+    return prefix, stem, (path.index(main) + 1 if main is not None else 0), n
+
+
+def _join(prefix, stem, suffix, loc, n):
+    return prefix + stem + (f"-{loc}-{suffix}" if n > 2 else suffix)
+
+
+def iso_info(smi):
+    """(loại, tên, ghi chú bậc) của một đồng phân; tên None nếu máy chưa đặt tên được."""
+    m = Chem.MolFromSmiles(smi)
+    can = Chem.MolToSmiles(m, isomericSmiles=False)
+    for k, v in AROMATIC.items():
+        if Chem.CanonSmiles(k) == can:
+            return "thơm", v, ""
+    syms = [a.GetSymbol() for a in m.GetAtoms()]
+    if m.GetRingInfo().NumRings() or set(syms) - {"C", "O", "N", *HALO}:
+        return None, None, ""
+    hetero = [a for a in m.GetAtoms() if a.GetSymbol() in "ON"]
+    cs = {a.GetIdx() for a in m.GetAtoms() if a.GetSymbol() == "C"}
+
+    def match(p):
+        return m.GetSubstructMatches(Chem.MolFromSmarts(p))
+    if not hetero:
+        r = _chain(m, cs)
+        if not r:
+            return None, None, ""
+        prefix, stem, _, _ = r
+        if any(s_ in HALO for s_ in syms):
+            return "halogen", prefix + stem, ""
+        kind = "ankan" if stem.endswith("an") else "anken" if stem.endswith("en") and "đi" not in stem else "ankin"
+        return kind, prefix + stem, ""
+    if any(s_ in HALO for s_ in syms):
+        return None, None, ""
+    for kind, patt, size in (("axit", "[CX3](=O)[OX2H1]", 2), ("este", "[CX3](=O)[OX2][#6]", 2),
+                             ("anđehit", "[CX3;H1,H2]=O", 1), ("xeton", "[#6][CX3](=O)[#6]", 1)):
+        hit = match(patt)
+        if not hit or len(hetero) != size:
+            continue
+        c = hit[0][1] if kind == "xeton" else hit[0][0]
+        if kind == "este":
+            o, rc = hit[0][2], hit[0][3]
+            alkyl, r = _alkyl(m, rc, o), _chain(m, _carbons(m, c, (rc,)), c, True)
+            if not alkyl or not r:
+                return "este", None, ""
+            acyl = r[0] + r[1] + "oat"
+            acyl = {"metanoat": "fomat", "etanoat": "axetat", "propanoat": "propionat"}.get(acyl, acyl)
+            return kind, f"{alkyl} {acyl}", ""
+        r = _chain(m, cs, c, kind != "xeton")
+        if not r:
+            return kind, None, ""
+        prefix, stem, loc, n = r
+        if kind == "axit":
+            return kind, "axit " + prefix + stem + "oic", ""
+        if kind == "anđehit":
+            return kind, prefix + stem + "al", ""
+        return kind, prefix + stem + (f"-{loc}-on" if n > 3 else "on"), ""
+    if len(hetero) != 1:
+        return None, None, ""
+    x = hetero[0]
+    nbs = [n.GetIdx() for n in x.GetNeighbors()]
+    if any(b.GetBondTypeAsDouble() != 1 for b in x.GetBonds()):
+        return None, None, ""
+    if x.GetSymbol() == "O" and len(nbs) == 2:
+        names = [_alkyl(m, i, x.GetIdx()) for i in nbs]
+        if not all(names):
+            return "ete", None, ""
+        a, b = sorted(names)
+        return "ete", (f"đi{a} ete" if a == b else f"{a} {b} ete"), ""
+    degree = ["", "I", "II", "III"]
+    if x.GetSymbol() == "O":
+        c = nbs[0]
+        r = _chain(m, cs, c)
+        deg = max(1, sum(n.GetSymbol() == "C" for n in m.GetAtomWithIdx(c).GetNeighbors()))
+        if not r:
+            return "ancol", None, ""
+        return "ancol", _join(r[0], r[1], "ol", r[2], r[3]), "ancol bậc " + degree[deg]
+    parts = sorted((( len(_carbons(m, i)), i) for i in nbs), reverse=True)
+    c = parts[0][1]
+    r = _chain(m, _carbons(m, c), c)
+    others = [_alkyl(m, i, x.GetIdx()) for _, i in parts[1:]]
+    if not r or not all(others):
+        return "amin", None, ""
+    n_part = ""
+    if others:
+        a = sorted(others)
+        n_part = (f"N,N-đi{a[0]}" if len(a) == 2 and a[0] == a[1] else "-".join("N-" + i for i in a))
+    name = _join(r[0], r[1], "amin", r[2], r[3])
+    return "amin", n_part + name, "amin bậc " + degree[len(nbs)]
+
+
+def _alcohol_old(smi):
     """(tên, bậc, số nhánh, CTCT thu gọn) của ancol no, đơn chức, mạch hở. None nếu không thuộc loại này."""
     m = Chem.MolFromSmiles(smi)
     if m is None or m.GetRingInfo().NumRings() or any(b.GetBondTypeAsDouble() != 1 for b in m.GetBonds()):
@@ -1805,14 +2009,33 @@ def alcohol_info(smi):
     return name, degree, len(subs), formula
 
 
-def render_alcohols(kept):
-    found = sorted(filter(None, (alcohol_info(k["smiles"]) for k in kept)), key=lambda x: (x[1], x[2] > 0 and x[1] == 1, x[0]))
-    if not found or len(found) > 40:
+def alcohol_formula(smi):
+    r = _alcohol_old(smi)
+    return r[3] if r else None
+
+
+def render_named(kept, ai=None):
+    """Liệt kê từng đồng phân: tên, tên thường gọi, bậc, công thức thu gọn; gom theo loại chất."""
+    if not kept or len(kept) > 60:
         return
-    st.markdown(f"### {len(found)} đồng phân ancol (có nhóm -OH)")
-    for name, degree, _, formula in found:
-        common = ALCOHOL_COMMON.get(name)
-        st.markdown(f"- **{name[0].upper() + name[1:]}**{' / ' + common if common else ''} (ancol bậc {['', 'I', 'II', 'III'][degree]}): {formula}")
+    groups = {}
+    for k in kept:
+        kind, name, note = iso_info(k["smiles"])
+        smi = k["smiles"]
+        formula = smiles_to_condensed(smi) or smi
+        if kind == "ancol" and name:
+            formula = alcohol_formula(smi) or formula
+        formula = AROMATIC_FORMULA.get(name, formula)
+        if not name and ai and ai.get(smi):
+            name = ai[smi] + " (tên do AI, cần đối chiếu)"
+        groups.setdefault(kind, []).append((note, name, formula))
+    for kind, items in groups.items():
+        st.markdown(f"### {len(items)} đồng phân {TITLE.get(kind, 'khác')}")
+        for note, name, formula in sorted(items, key=lambda x: (len(x[0]), x[1] or "~")):
+            formula = re.sub(r"(?<=[A-Za-z\)])\d+", lambda d: d.group().translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")), formula)
+            common = COMMON_NAME.get(name)
+            title = f"**{name if name[1:2] == '-' and name[0] in 'omp' else name[0].upper() + name[1:]}**" if name else "*Chưa đặt tên được*"
+            st.markdown(f"- {title}{' / ' + common if common else ''}{f' ({note})' if note else ''}: {formula}")
 
 
 def render_iso(r, names):
@@ -1825,7 +2048,7 @@ def render_iso(r, names):
         cond.append("không tác dụng với " + ", ".join(p["khong_phan_ung"]))
     nh = " · ".join(x for x in [nh] + cond if x)
     st.success(f"**{answer_of(r)} đồng phân** của {pretty(r['fkey'])}" + (f" ({nh})" if nh else ""))
-    render_alcohols(kept)
+    render_named(kept, names)
     hid = r["hidden"] + (sum(r["excluded"].values()) if p["ben"] else 0)
     st.caption(f"Cấu tạo {len(kept)} · kể cả hình học {sum(k['geo'] for k in kept)} · quang học {sum(k['opt'] for k in kept)} · "
                f"lập thể {sum(k['stereo'] for k in kept)} · đã ẩn hoặc loại {hid}")
@@ -6343,7 +6566,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-g"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-h"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
