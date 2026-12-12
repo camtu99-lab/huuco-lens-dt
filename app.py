@@ -3617,6 +3617,22 @@ def _key_image_bytes(fid):
     return st.session_state[ck]
 
 
+def _ai_fill_key_cached(name, data, struct, new):
+    """Như _ai_fill_key nhưng nhớ kết quả theo nội dung file, để mỗi lần trang tự chạy lại không gọi AI thêm."""
+    import hashlib
+    ck = "_aikey_" + hashlib.md5(data).hexdigest() + str(sorted(struct.items()))
+    if ck in st.session_state:
+        got = st.session_state[ck]
+        for k in ("mc", "tf", "sa"):
+            new[k][:] = got[k]
+        return got["n"], None
+    n, err = _ai_fill_key(name, data, struct, new)
+    if not err:
+        st.session_state[ck] = {"mc": list(new["mc"]), "tf": list(new["tf"]), "sa": list(new["sa"]), "n": n}
+    return n, err
+
+
+
 def _ai_fill_key(name, data, struct, new):
     """Bộ đọc vạn năng: AI đọc TOÀN BỘ file đáp án (Word, PDF chữ, PDF ảnh quét, ảnh chụp, txt) bất kể trình bày thế nào.
     - Câu bộ đọc theo mẫu chưa đọc được: AI điền vào chỗ trống.
@@ -3651,6 +3667,8 @@ def _ai_fill_key(name, data, struct, new):
               "- Phần I: mỗi câu một chữ A, B, C hoặc D.\n"
               "- Phần II: mỗi câu có ý a, b, c, d; viết chuỗi Đ/S đúng thứ tự a,b,c,d (vd ĐSĐS). Bảng có thể xoay (cột là câu, hàng là ý hoặc ngược lại): đọc đúng ý nào thuộc câu nào.\n"
               "- Phần III: số hoặc chữ ngắn, giữ nguyên như trong file (dùng dấu phẩy thập phân nếu file dùng).\n"
+              "Nếu file là PHIẾU BÀI TẬP / BẢNG ĐÁP ÁN dạng bảng (cột STT hoặc số thứ tự, đề bài, cột kết quả như 'Đáp án', 'Đáp số', 'Số đồng phân', 'Kết quả'…) "
+              "thì mỗi dòng là một câu phần III: lấy giá trị ở cột kết quả (chỉ số hoặc chữ ngắn), KHÔNG lấy cột đề bài, cột giải thích hay cột liệt kê.\n"
               f"Đề có khoảng {struct.get('mc', 0)} câu phần I, {struct.get('tf', 0)} câu phần II, {struct.get('sa', 0)} câu phần III. Số thứ tự câu tính lại từ 1 trong từng phần.\n"
               'Chỉ trả về JSON: {"mc": {"1": "A"}, "tf": {"1": "ĐSĐS"}, "sa": {"1": "668"}}; phần nào không có thì {}.')
     try:
@@ -3772,7 +3790,7 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
                 st.success(tx(f"✅ Đã điền đáp án từ file: phần I {got['mc']}/{tot['mc']}, phần II {got['tf']}/{tot['tf']}, phần III {got['sa']}/{tot['sa']} câu. Kiểm tra lại rồi lưu.",
                               f"✅ Key filled from the file: {got['mc']}/{tot['mc']}, {got['tf']}/{tot['tf']}, {got['sa']}/{tot['sa']}. Check, then save."))
             else:
-                st.warning(tx("Không tìm thấy đáp án trong file này (PDF ảnh quét không đọc được). Thử file khác hoặc nhập tay bên dưới.", "No answer key found in this file (scanned PDFs can't be read)."))
+                st.warning(tx("Không tìm thấy đáp án trong file này, cả bộ đọc theo mẫu lẫn AI. " + (f"AI báo lỗi: {ai_err}. Kiểm tra khóa GEMINI_API_KEY hoặc hạn mức. " if ai_err else "") + "Hãy nhập tay bên dưới (hoặc thử file khác).", "No answer key found in this file, by pattern or by AI. " + (f"AI error: {ai_err}. " if ai_err else "") + "Enter it below."))
         if cr.ext_of(kf.name) not in ("png", "jpg", "jpeg"):
             with st.expander(tx("🔎 Xem app đọc phần đáp án của file này thế nào", "🔎 See how the app read this file's key section")):
                 st.code(cr.key_debug(kf.name, kf.getvalue()), language=None)
@@ -8825,13 +8843,13 @@ def teacher_assign_ui():
         struct, key = merge_analyses(infos.values())
         prefill = cr.cfg_from_key(key, struct) if any(key.values()) or any(struct.values()) else None
         if not (prefill and any(prefill["mc"] + prefill["tf"] + prefill["sa"])):      # PDF ảnh có đáp án viết tay trên đề: nhờ AI đọc trước khi xóa nét
-            for f in files or []:
-                if cr.ext_of(f.name) == "pdf" and infos.get(f.name, {}).get("scanned"):
+            for f in sorted(files or [], key=lambda x: not (infos.get(x.name, {}).get("key_only") or infos.get(x.name, {}).get("has_marker"))):   # file đáp án thử trước
+                if cr.ext_of(f.name) in ("pdf", "docx", "txt"):
                     _nw = {"mc": [], "tf": [], "sa": []}
-                    _n_ai, _err = _ai_fill_key(f.name, f.getvalue(), struct, _nw)
+                    _n_ai, _err = _ai_fill_key_cached(f.name, f.getvalue(), struct, _nw)
                     if _n_ai:
-                        prefill = {"mc": _nw["mc"], "tf": _nw["tf"], "sa": _nw["sa"], "tl": []}
-                        infos[f.name]["src"] = list(infos[f.name].get("src") or []) + ["AI đọc dấu viết tay trên đề"]
+                        infos.setdefault(f.name, {"src": [], "key_only": False, "has_marker": False, "stripped": None})["src"] = list(infos.get(f.name, {}).get("src") or []) + ["AI đọc file"]
+                        st.warning(tx("🤖 Bộ đọc theo mẫu chưa hiểu cách trình bày file này nên AI đã đọc đáp án. Hãy kiểm tra từng câu ở bảng bên dưới trước khi giao bài.", "🤖 The pattern reader did not understand this layout, so AI read the key. Check every answer below before assigning."))
                         st.warning(tx("🤖 AI đã đọc đáp án từ dấu viết tay trên đề. Chữ viết tay dễ nhầm, hãy kiểm tra từng câu ở bảng bên dưới trước khi giao bài.", "🤖 AI read the key from the handwriting on the exam. Handwriting is easy to misread: check each answer below."))
                         break
         if infos:
