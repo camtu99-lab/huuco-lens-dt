@@ -1796,104 +1796,72 @@ def render_understood(u, r):
 
 def isomer_ui():
     top = st.container()  # lỗi và lý do sai hiện ở đầu tab
-    PL, PR = tool_panels(("Chọn chức năng rồi nhập đề hoặc công thức.", "Pick a function, then enter the question or formula."))
+    PL, PR = tool_panels(("Nhập đề hoặc công thức.", "Enter the question or formula."))
     with PL:
-        _im = st.radio("Chức năng", ["Liệt kê đồng phân", "So sánh hai chất"], horizontal=True, key="iso_mode", label_visibility="collapsed")
-        if _im == "Liệt kê đồng phân":
-            q = voice_text_input("iso_q", "Câu hỏi hoặc công thức",
-                                 "Ví dụ: số đồng phân este của C4H8O2   ·   C4H10O").strip()
-            with st.expander("Tùy chọn"):
-                scope = st.radio("Phạm vi khi chỉ nhập công thức", ["Đơn chức, mạch hở (đề SGK)", "Phổ thông (cả đa chức và 1 vòng)",
-                                                                   "Toán học (mọi cấu trúc)"], key="iso_scope")
-                want_names = st.checkbox("Gọi tên bằng AI (có thể sai)", key="iso_names")
-                f = st.file_uploader("Hoặc dùng ảnh công thức", type=["jpg", "jpeg", "png", "webp"], key="iso_up")
-            img = f.getvalue() if f else None
-            if st.button("Đếm đồng phân", type="primary", disabled=not (q or img), key="iso_go"):
-                direct = bool(img) or is_simple_formula(q) or smiles_like(q)
-                ai_used = bool(img or want_names or not direct)
-                if ai_used and over_quota():
-                    show_top_error(top, "Bạn đã dùng hết số lượt của phiên này. Hãy tải lại trang để tiếp tục.")
-                else:
-                    with st.spinner("Đang tính…"):
-                        try:
-                            st.session_state.iso = None
-                            counts = nH = orig = err = und = None
-                            if direct:
-                                counts, nH, orig, err = resolve_formula(img, q)
-                                p = dict(PRESETS["mono" if scope.startswith("Đơn") else ("pho" if scope.startswith("Phổ") else "math")])
+        q = voice_text_input("iso_q", "Câu hỏi hoặc công thức",
+                             "Ví dụ: số đồng phân este của C4H8O2   ·   C4H10O").strip()
+        with st.expander("Tùy chọn"):
+            scope = st.radio("Phạm vi khi chỉ nhập công thức", ["Đơn chức, mạch hở (đề SGK)", "Phổ thông (cả đa chức và 1 vòng)",
+                                                               "Toán học (mọi cấu trúc)"], key="iso_scope")
+            want_names = st.checkbox("Gọi tên bằng AI (có thể sai)", key="iso_names")
+            f = st.file_uploader("Hoặc dùng ảnh công thức", type=["jpg", "jpeg", "png", "webp"], key="iso_up")
+        img = f.getvalue() if f else None
+        if st.button("Đếm đồng phân", type="primary", disabled=not (q or img), key="iso_go"):
+            direct = bool(img) or is_simple_formula(q) or smiles_like(q)
+            ai_used = bool(img or want_names or not direct)
+            if ai_used and over_quota():
+                show_top_error(top, "Bạn đã dùng hết số lượt của phiên này. Hãy tải lại trang để tiếp tục.")
+            else:
+                with st.spinner("Đang tính…"):
+                    try:
+                        st.session_state.iso = None
+                        counts = nH = orig = err = und = None
+                        if direct:
+                            counts, nH, orig, err = resolve_formula(img, q)
+                            p = dict(PRESETS["mono" if scope.startswith("Đơn") else ("pho" if scope.startswith("Phổ") else "math")])
+                        else:
+                            p, warn, raw = parse_question(q)
+                            ftxt, gc = raw.get("cong_thuc"), raw.get("chat_goc")
+                            und = {"warn": warn, "chat_goc": gc}
+                            if ftxt and is_simple_formula(str(ftxt)):
+                                counts, nH = parse_formula(str(ftxt))
+                            elif gc:
+                                counts, nH, orig, err = resolve_formula(None, str(gc))
                             else:
-                                p, warn, raw = parse_question(q)
-                                ftxt, gc = raw.get("cong_thuc"), raw.get("chat_goc")
-                                und = {"warn": warn, "chat_goc": gc}
-                                if ftxt and is_simple_formula(str(ftxt)):
-                                    counts, nH = parse_formula(str(ftxt))
-                                elif gc:
-                                    counts, nH, orig, err = resolve_formula(None, str(gc))
-                                else:
-                                    err = raw.get("can_hoi_lai") or "Câu hỏi chưa có công thức hoặc tên chất."
-                            if err:
-                                show_top_error(top, err)
+                                err = raw.get("can_hoi_lai") or "Câu hỏi chưa có công thức hoặc tên chất."
+                        if err:
+                            show_top_error(top, err)
+                        else:
+                            n_heavy = sum(counts.values())
+                            fkey = hill_key(counts, nH)
+                            if n_heavy > 12:
+                                show_top_error(top, f"{pretty(fkey)} có {n_heavy} nguyên tử khác H, quá lớn để liệt kê chính xác (tối đa 12).")
                             else:
-                                n_heavy = sum(counts.values())
-                                fkey = hill_key(counts, nH)
-                                if n_heavy > 12:
-                                    show_top_error(top, f"{pretty(fkey)} có {n_heavy} nguyên tử khác H, quá lớn để liệt kê chính xác (tối đa 12).")
+                                res = build_iso_result(fkey, orig, p)
+                                if not res["ok"]:
+                                    show_top_error(top, f"{pretty(fkey)} có quá nhiều đồng phân để sinh trong {ISO_TIME:.0f} giây. Hãy nêu rõ nhóm chức.")
                                 else:
-                                    res = build_iso_result(fkey, orig, p)
-                                    if not res["ok"]:
-                                        show_top_error(top, f"{pretty(fkey)} có quá nhiều đồng phân để sinh trong {ISO_TIME:.0f} giây. Hãy nêu rõ nhóm chức.")
-                                    else:
-                                        nm = {}
-                                        if want_names and 0 < len(res["kept"]) <= 60:
-                                            nm = ai_names([k["smiles"] for k in res["kept"]])
-                                        st.session_state.iso, st.session_state.iso_nm, st.session_state.iso_und = res, nm, und
-                                        log_result(pretty(res['fkey']), 'Đồng phân')
-                                        if ai_used:
-                                            st.session_state.n += 1
-                        except Exception as e:
-                            st.session_state.iso = None
-                            show_top_error(top, "Có lỗi, hãy thử lại.", e)
-        else:
-            st.caption("Mỗi chất nhập bằng ảnh, SMILES hoặc tên.")
-            ca, cb = st.columns(2)
-            inp = []
-            for col, tag in ((ca, "A"), (cb, "B")):
-                with col:
-                    st.markdown(f"**Chất {tag}**")
-                    f = st.file_uploader(f"Ảnh chất {tag}", type=["jpg", "jpeg", "png", "webp"], key=f"cmp_up{tag}")
-                    t = st.text_input(f"Hoặc SMILES/tên chất {tag}", key=f"cmp_t{tag}").strip()
-                    inp.append((f.getvalue() if f else None, t))
-            ok = all(i or t for i, t in inp)
-            if st.button("So sánh", type="primary", disabled=not ok, key="cmp_go"):
-                if over_quota():
-                    show_top_error(top, "Bạn đã dùng hết số lượt của phiên này. Hãy tải lại trang để tiếp tục.")
-                else:
-                    with st.spinner("Đang phân tích…"):
-                        try:
-                            smi = [to_smiles(i, t) for i, t in inp]
-                            st.session_state.n += 1
-                            st.session_state.cmp = smi
-                        except Exception as e:
-                            st.session_state.cmp = None
-                            show_top_error(top, "Có lỗi khi đọc chất, hãy thử lại.", e)
+                                    nm = {}
+                                    if want_names and 0 < len(res["kept"]) <= 60:
+                                        nm = ai_names([k["smiles"] for k in res["kept"]])
+                                    st.session_state.iso, st.session_state.iso_nm, st.session_state.iso_und = res, nm, und
+                                    log_result(pretty(res['fkey']), 'Đồng phân')
+                                    if ai_used:
+                                        st.session_state.n += 1
+                    except Exception as e:
+                        st.session_state.iso = None
+                        show_top_error(top, "Có lỗi, hãy thử lại.", e)
     with PR:
-        if _im == "Liệt kê đồng phân":
-            res = st.session_state.get("iso")
-            if res:
-                render_understood(st.session_state.get("iso_und"), res)
-                if res["kept"]:
-                    render_iso(res, st.session_state.get("iso_nm") or {})
-                else:
-                    st.warning(f"Không có đồng phân nào của {pretty(res['fkey'])} thỏa điều kiện (đã ẩn {res['hidden']}).")
-            if not st.session_state.get("iso"):
-                empty_state("isomer", ("Chưa có dữ liệu để phân tích", "No data to analyse yet"),
-                            ("Nhập câu hỏi hoặc công thức ở khung bên trái rồi bấm đếm đồng phân.", "Enter a question or formula on the left and press count isomers."))
-        else:
-            if st.session_state.get("cmp"):
-                compare_ui_result(*st.session_state.cmp)
-            if not st.session_state.get("cmp"):
-                empty_state("isomer", ("Chưa có dữ liệu để so sánh", "Nothing to compare yet"),
-                            ("Nhập hai chất ở khung bên trái rồi bấm so sánh.", "Enter two substances on the left and press compare."))
+        res = st.session_state.get("iso")
+        if res:
+            render_understood(st.session_state.get("iso_und"), res)
+            if res["kept"]:
+                render_iso(res, st.session_state.get("iso_nm") or {})
+            else:
+                st.warning(f"Không có đồng phân nào của {pretty(res['fkey'])} thỏa điều kiện (đã ẩn {res['hidden']}).")
+        if not st.session_state.get("iso"):
+            empty_state("isomer", ("Chưa có dữ liệu để phân tích", "No data to analyse yet"),
+                        ("Nhập câu hỏi hoặc công thức ở khung bên trái rồi bấm đếm đồng phân.", "Enter a question or formula on the left and press count isomers."))
 
 
 # ---------------- Dụng cụ thí nghiệm ----------------
@@ -6282,7 +6250,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-e"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-f"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -7900,7 +7868,6 @@ def open_saved(h):
         qa = d.get("qa") or [h.get("q", ""), ""]
         st.session_state.chat = [{"role": "user", "text": qa[0]}, {"role": "assistant", "text": qa[1]}]
     elif k == "Đồng phân":
-        st.session_state.iso_mode = "Liệt kê đồng phân"
         for key in ("iso", "iso_nm", "iso_und"):
             st.session_state[key] = d.get(key)
         st.session_state.iso_nm = st.session_state.iso_nm or {}
@@ -9390,8 +9357,8 @@ def _tools_meta():
         REACT: ("flask", ("Nhận dạng phương trình phản ứng", "Reaction equation recognition"),
                 ("Đọc phương trình từ ảnh hoặc chữ, phân loại phản ứng và kiểm tra cân bằng.", "Read equations from images or text, classify the reaction and check the balance."),
                 [("Nhập phương trình", "Input"), ("Nhận dạng", "Recognise"), ("Phân loại", "Classify"), ("Kết quả", "Result")], ("rx",)),
-        ISO: ("isomer", ("Đếm và so sánh đồng phân", "Count and compare isomers"),
-              ("Đếm, liệt kê đồng phân cấu tạo và so sánh hai chất bất kì.", "Count and list structural isomers, or compare any two substances."),
+        ISO: ("isomer", ("Đếm và liệt kê đồng phân", "Count and list isomers"),
+              ("Đếm và liệt kê đồng phân cấu tạo.", "Count and list structural isomers."),
               [("Nhập đề", "Input"), ("Phân tích", "Analyse"), ("Liệt kê", "List"), ("Kết quả", "Result")], ("iso", "cmp")),
         EQUIP: ("equipment", ("Dụng cụ thí nghiệm hóa học", "Chemistry lab equipment"),
                 ("Nhận biết, gọi tên dụng cụ và xem hướng dẫn sử dụng an toàn.", "Identify and name lab equipment and see safe-use guidance."),
@@ -9984,7 +9951,7 @@ def _stat_card(ic, label, value, cls="", extra=""):
 HOME_CARDS = [
     (STRUCT, "structure", "tc1", ("Phân tích công thức cấu tạo", "Structure analysis"), ("Nhận dạng, phân tích và kiểm chứng cấu trúc phân tử.", "Recognise, analyse and verify molecular structures.")),
     (REACT, "flask", "tc2", ("Phương trình phản ứng", "Reaction equations"), ("Cân bằng, dự đoán và kiểm tra tính khả thi của phản ứng.", "Balance, predict and check the feasibility of reactions.")),
-    (ISO, "isomer", "tc3", ("Khám phá đồng phân", "Explore isomers"), ("Phân tích, liệt kê và so sánh các đồng phân.", "Analyse, list and compare isomers.")),
+    (ISO, "isomer", "tc3", ("Khám phá đồng phân", "Explore isomers"), ("Phân tích và liệt kê các đồng phân.", "Analyse and list isomers.")),
     (EQUIP, "equipment", "tc4", ("Nhận diện dụng cụ hóa học", "Lab equipment recognition"), ("Nhận dạng dụng cụ, nêu tên, công dụng và cách sử dụng.", "Identify equipment, its name, purpose and use.")),
     (MIND, "mind", "tc5", ("Sơ đồ tư duy", "Mind map"), ("Tổng hợp, hệ thống hóa kiến thức Hóa học theo chủ đề.", "Summarise and organise chemistry knowledge by topic.")),
     (ASSIST, "chat", "tc6", ("Trợ lý AI Hóa học", "Chemistry AI assistant"), ("Giải đáp, giải thích và hỗ trợ học tập Hóa học THPT.", "Answer, explain and support high-school chemistry study.")),
