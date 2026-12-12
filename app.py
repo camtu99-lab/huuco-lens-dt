@@ -8849,13 +8849,13 @@ def teacher_assign_ui():
                     _n_ai, _err = _ai_fill_key_cached(f.name, f.getvalue(), struct, _nw)
                     if _n_ai:
                         prefill = {"mc": _nw["mc"], "tf": _nw["tf"], "sa": _nw["sa"], "tl": []}
-                        infos.setdefault(f.name, {"src": [], "key_only": False, "has_marker": False, "stripped": None})["src"] = list(infos.get(f.name, {}).get("src") or []) + ["AI đọc file"]
+                        infos.setdefault(f.name, {"src": [], "key_only": False, "has_marker": False, "stripped": None})
                         break
         if infos:
             if prefill and any(prefill["mc"] + prefill["tf"] + prefill["sa"]):
                 got, tot = key_summary(prefill)
                 srcs = sorted({x for it in infos.values() for x in it["src"]})
-                st.success(tx(f"✅ Đã đọc đáp án từ file ({', '.join(srcs)}): phần I {got['mc']}/{tot['mc']}, phần II {got['tf']}/{tot['tf']}, phần III {got['sa']}/{tot['sa']} câu. Kiểm tra lại bên dưới rồi giao bài.",
+                st.success(tx(f"✅ Đã đọc đáp án từ file{(' (' + ', '.join(srcs) + ')') if srcs else ''}: phần I {got['mc']}/{tot['mc']}, phần II {got['tf']}/{tot['tf']}, phần III {got['sa']}/{tot['sa']} câu. Kiểm tra lại bên dưới rồi giao bài.",
                               f"✅ Answer key read from the file: {got['mc']}/{tot['mc']}, {got['tf']}/{tot['tf']}, {got['sa']}/{tot['sa']}. Check it below, then assign."))
                 if any(it["key_only"] for it in infos.values()):
                     st.caption(tx("File chỉ có đáp án sẽ không gửi cho học sinh.", "Answer-only files are not shared with students."))
