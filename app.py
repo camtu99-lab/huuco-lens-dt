@@ -8572,6 +8572,27 @@ def teacher_weak_ui():
                      hide_index=True, width="stretch")
         if len(bad) > 300:
             st.caption(tx(f"Hiện 300 lượt sai gần nhất trong {len(bad)} lượt.", f"Showing the latest 300 of {len(bad)} wrong attempts."))
+        shots = [x for x in bad if x["kind"] == "draw" and (x.get("given") or "").strip()][:30]
+        if shots:
+            hl_head(tx("🖼️ Hình học sinh đã vẽ sai", "🖼️ Wrong drawings"))
+            st.caption(tx("Hình em đã vẽ ở từng lượt sai (30 lượt gần nhất), đối chiếu với đáp án đúng bên phải. Nguyên tử sai hóa trị được khoanh đỏ.",
+                          "What the student drew in each wrong attempt (latest 30), next to the correct structure. Atoms with a valence error are circled red."))
+            _bn = bank_by_name()
+            for x in shots:
+                nm_ = x["q"].partition(":")[2]
+                im = draw_student(x["given"])
+                c1, c2, c3 = st.columns([2.2, 1.4, 1.4], vertical_alignment="center")
+                c1.markdown(f"**{cr.split_student(x['student'])[0]}** · {q_label(x['q'])}  \n"
+                            f"{tx('Lần thử', 'Attempt')} {x['attempt']} · {x['ts']}  \n"
+                            f"{_KQ_LABEL.get(x['result'], ('❌', 'Sai', 'Wrong'))[0]} {tx(*_KQ_LABEL.get(x['result'], ('', 'Sai', 'Wrong'))[1:])}")
+                if im is not None:
+                    c2.image(im, caption=tx("Em vẽ", "Drawn"))
+                else:
+                    c2.caption(tx("Không dựng lại được hình", "Could not redraw") + f": `{x['given']}`")
+                if nm_ in _bn:
+                    mt_ = Chem.MolFromSmiles(_bn[nm_][1])
+                    if mt_ is not None:
+                        c3.image(Draw.MolToImage(mt_, size=(320, 220)), caption=tx("Đáp án", "Answer"))
     hl_head(tx("🔍 Cả lớp tra cứu nhiều ở đâu", "🔍 What the class looks up most"))
     by = {}
     for r in summ:
