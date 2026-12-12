@@ -2014,6 +2014,22 @@ def alcohol_formula(smi):
     return r[3] if r else None
 
 
+def english_name(name):
+    """Đổi tên tiếng Việt do máy đặt sang tên tiếng Anh (IUPAC)."""
+    special = {"o-xilen": "o-xylene", "m-xilen": "m-xylene", "p-xilen": "p-xylene", "toluen": "toluene", "etylbenzen": "ethylbenzene",
+               "ancol benzylic": "benzyl alcohol", "metyl phenyl ete": "methyl phenyl ether",
+               "o-crezol": "o-cresol", "m-crezol": "m-cresol", "p-crezol": "p-cresol"}
+    if name in special:
+        return special[name]
+    n = name
+    for pat, new in ((r"met(?=yl|an)", "meth"), (r"(?<![axmh])et(?=yl|an|en|in)", "eth"), (r"đ", "d"), (r"anlyl", "allyl"),
+                     (r"clo", "chloro"), (r"brom", "bromo"), (r"flo", "fluoro"), (r"iot(?!h)", "iodo"), (r"\bete$", "ether"),
+                     (r"fomat$", "formate"), (r"axetat$", "acetate"), (r"propionat$", "propionate"), (r"oat$", "oate"),
+                     (r"amin$", "amine"), (r"(?<!am)in$", "yne"), (r"an$", "ane"), (r"en$", "ene"), (r"on$", "one")):
+        n = re.sub(pat, new, n)
+    return n[5:] + " acid" if n.startswith("axit ") else n
+
+
 def render_named(kept, ai=None):
     """Liệt kê từng đồng phân: tên, tên thường gọi, bậc, công thức thu gọn; gom theo loại chất."""
     if not kept or len(kept) > 60:
@@ -2035,6 +2051,8 @@ def render_named(kept, ai=None):
             formula = re.sub(r"(?<=[A-Za-z\)])\d+", lambda d: d.group().translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")), formula)
             common = COMMON_NAME.get(name)
             title = f"**{name if name[1:2] == '-' and name[0] in 'omp' else name[0].upper() + name[1:]}**" if name else "*Chưa đặt tên được*"
+            if name and "(tên do AI" not in name:
+                title += f" ({english_name(name)})"
             st.markdown(f"- {title}{' / ' + common if common else ''}{f' ({note})' if note else ''}: {formula}")
 
 
@@ -6566,7 +6584,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-h"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-i"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
