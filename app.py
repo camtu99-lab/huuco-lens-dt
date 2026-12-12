@@ -7902,10 +7902,10 @@ def my_history_ui():
                      (tx("Làm sai", "Wrong"), pg["wrong"], "#ef4444", tx("chưa đúng", "not correct yet")),
                      (tx("Chưa làm", "Not done"), todo, "#f59e0b", tx("chưa mở bài", "not started"))]
             st.markdown('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem">' + "".join(
-                f'<div style="border:2px solid {c};background:{c}26;border-radius:.9rem;padding:.6rem .9rem;border-left-width:8px">'
-                f'<div style="font-weight:800;color:{c}">{html.escape(str(lab))}</div>'
-                f'<div style="font-size:2rem;font-weight:800;line-height:1.2">{html.escape(str(v))}</div>'
-                f'<div style="font-size:.8rem;opacity:.75">{html.escape(str(sub))}</div></div>' for lab, v, c, sub in cards) + '</div>',
+                f'<div style="border:2px solid {c};background:{c}33;border-radius:.9rem;padding:.6rem .9rem;border-left-width:8px;color:#fff">'
+                f'<div style="font-weight:800;font-size:1.05rem;color:{c};filter:brightness(1.25)">{html.escape(str(lab))}</div>'
+                f'<div style="font-size:2.2rem;font-weight:800;line-height:1.2;color:#fff">{html.escape(str(v))}</div>'
+                f'<div style="font-size:.9rem;color:#d5e9f3">{html.escape(str(sub))}</div></div>' for lab, v, c, sub in cards) + '</div>',
                 unsafe_allow_html=True)
             st.caption(tx("Mỗi câu thuộc đúng một nhóm: đúng (xanh lá) hoặc sai (đỏ) hoặc chưa làm (xám/cam). Đã làm (xanh dương) = đúng + sai.",
                           "Each question is in exactly one group: correct (green), wrong (red) or not done. Done (blue) = correct + wrong."))
