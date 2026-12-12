@@ -165,10 +165,10 @@ EN = {
     "Chụp phương trình": "Photograph the equation",
     "Mã SMILES": "SMILES code",
     "Ví dụ: CC(=O)O": "e.g. CC(=O)O",
-    "Chọn ảnh công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)":
-        "Choose a formula image (clear writing, light background, one compound per image)",
-    "Chụp công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)":
-        "Photograph the formula (clear writing, light background, one compound per image)",
+    "Chọn ảnh công thức":
+        "Choose a formula image",
+    "Chụp công thức":
+        "Photograph the formula",
     "Chọn ảnh sơ đồ tư duy vẽ tay (đủ sáng, chụp thẳng góc, chữ rõ nét)":
         "Choose a hand-drawn mind-map image (good light, straight-on, clear text)",
     "Chụp sơ đồ vẽ tay (đủ sáng, chụp thẳng góc, chữ rõ nét)":

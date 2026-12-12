@@ -5865,7 +5865,8 @@ button:hover{transform:translateY(-1px);box-shadow:0 0.429rem 1.143rem rgba(14,1
 .st-key-jbtn button{border-radius:71.357rem;background:var(--grad);color:#fff;border:0;padding:.6rem 1.4rem;font-weight:700;white-space:nowrap}
 .st-key-jbtn button p{color:#fff}
 div[data-baseweb="input"],div[data-baseweb="textarea"]{border-radius:0.857rem}
-.errtop{color:#d00000;font-weight:800;font-size:1.08rem;line-height:1.5;background:rgba(220,0,0,.08);border:2px solid rgba(220,0,0,.45);border-radius:0.857rem;padding:0.857rem 1.143rem;margin:0.429rem 0 0.857rem}
+[data-testid="stImageCaption"],[data-testid="stCaptionContainer"] p{font-size:1rem;font-weight:600;opacity:1}
+.errtop{color:#b00000;font-weight:800;font-size:1.15rem;line-height:1.6;background:#fff;border:3px solid #e00000;border-radius:0.857rem;padding:0.857rem 1.143rem;margin:0.429rem 0 0.857rem}
 button:disabled,[data-testid="stBaseButton-primary"]:disabled{background:#d2e7f2!important;color:#8bb7b9!important;box-shadow:none!important;transform:none!important}
 button:disabled p{color:#8bb7b9!important}
 .usage{display:flex;align-items:center;gap:0.714rem;background:#fff;border:1px solid var(--line);border-radius:1rem;padding:0.429rem 1rem;color:var(--mut);margin-top:0.429rem;font-size:.85rem}
@@ -6281,7 +6282,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-d"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-e"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -6341,10 +6342,10 @@ def structure_ui():
         mode = st.radio("Cách nhập", ["🖼️ Tải ảnh lên", "📷 Chụp ảnh", "⌨️ Nhập công thức"], horizontal=True, key="st_mode", label_visibility="collapsed")
         img_bytes, smi_in = None, None
         if mode.startswith("📷"):
-            f = st.camera_input("Chụp công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)", key="st_cam")
+            f = st.camera_input("Chụp công thức", key="st_cam")
             img_bytes = f.getvalue() if f else None
         elif mode.startswith("🖼️"):
-            f = st.file_uploader("Chọn ảnh công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)", type=["jpg", "jpeg", "png", "webp"], key="st_up")
+            f = st.file_uploader("Chọn ảnh công thức", type=["jpg", "jpeg", "png", "webp"], key="st_up")
             img_bytes = f.getvalue() if f else None
         else:
             smi_in = st.text_input("Công thức", placeholder="Ví dụ: C2H5OH, CH3COOH, CH3CH(OH)CH3", key="st_smi").strip()
