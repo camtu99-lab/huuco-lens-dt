@@ -2030,6 +2030,34 @@ def english_name(name):
     return n[5:] + " acid" if n.startswith("axit ") else n
 
 
+EN_COMMON = {"isobutyl ancol": "isobutyl alcohol", "tert-butyl ancol": "tert-butyl alcohol", "anđehit fomic": "formaldehyde",
+             "anđehit axetic": "acetaldehyde", "anđehit propionic": "propionaldehyde", "axeton": "acetone", "axit fomic": "formic acid",
+             "axit axetic": "acetic acid", "axit propionic": "propionic acid", "axit butiric": "butyric acid",
+             "axit isobutiric": "isobutyric acid", "isobutan": "isobutane", "isopentan": "isopentane", "neopentan": "neopentane",
+             "etilen": "ethylene", "propilen": "propylene", "axetilen": "acetylene"}
+
+
+def speak_buttons(rows):
+    """Nút đọc tên bằng giọng máy của trình duyệt. rows: [(nhãn nút, chữ đọc, mã giọng)]."""
+    btns = []
+    for label, text, lang in rows:
+        say = re.sub(r"but(?=an-|-|a-)", "bute ", text)   # tránh đọc "but" như từ tiếng Anh thường
+        say = say.replace("-", " ")
+        data = html.escape(json.dumps([say, lang]), quote=True)
+        btns.append(f'<button data-s="{data}" onclick="doc(this)">🔊 {html.escape(label)}</button>')
+    page = (
+        "<style>body{margin:0;font-family:sans-serif}button{margin:0 6px 6px 0;padding:6px 12px;border-radius:8px;cursor:pointer;"
+        "border:1px solid #0e7490;background:#ecfeff;color:#083344;font-size:14px;font-weight:600}</style>" + "".join(btns)
+        + "<script>function doc(b){const d=JSON.parse(b.dataset.s),s=window.speechSynthesis;"
+          "if(!s){alert('Trình duyệt này không hỗ trợ đọc.');return}s.cancel();const u=new SpeechSynthesisUtterance(d[0]);"
+          "u.lang=d[1];u.rate=0.8;const v=s.getVoices().find(x=>x.lang.replace('_','-')===d[1]);if(v)u.voice=v;s.speak(u)}</script>")
+    height = min(46 * len(rows) + 8, 330)
+    if hasattr(st, "iframe"):   # bản Streamlit mới; st.components.v1.html sẽ bị gỡ
+        st.iframe(page, height=height)
+    else:
+        components.html(page, height=height, scrolling=True)
+
+
 def render_named(kept, ai=None):
     """Liệt kê từng đồng phân: tên, tên thường gọi, bậc, công thức thu gọn; gom theo loại chất."""
     if not kept or len(kept) > 60:
@@ -2047,6 +2075,7 @@ def render_named(kept, ai=None):
         groups.setdefault(kind, []).append((note, name, formula))
     for kind, items in groups.items():
         st.markdown(f"### {len(items)} đồng phân {TITLE.get(kind, 'khác')}")
+        sounds = []
         for note, name, formula in sorted(items, key=lambda x: (len(x[0]), x[1] or "~")):
             formula = re.sub(r"(?<=[A-Za-z\)])\d+", lambda d: d.group().translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")), formula)
             common = COMMON_NAME.get(name)
@@ -2054,6 +2083,12 @@ def render_named(kept, ai=None):
             if name and "(tên do AI" not in name:
                 title += f" ({english_name(name)})"
             st.markdown(f"- {title}{' / ' + common if common else ''}{f' ({note})' if note else ''}: {formula}")
+            if name and "(tên do AI" not in name:
+                sounds.append((english_name(name), english_name(name), "en-US"))
+                if common:
+                    sounds.append((f"Tên thường: {EN_COMMON.get(common, common)}", EN_COMMON.get(common, common), "en-US"))
+        if sounds:
+            speak_buttons(sounds)
 
 
 def render_iso(r, names):
@@ -6584,7 +6619,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-i"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-j"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -9897,6 +9932,17 @@ def structure_result(r, from_img):
     common = r.get("ten_thuong_goi") if r.get("ten_thuong_goi") and r.get("ten_thuong_goi") != name else ""
     groups = " · ".join(r.get("nhom_chuc") or []) or "—"
     kind = r.get("loai_hop_chat") or ""
+    std = iso_info(Chem.MolToSmiles(mol, isomericSmiles=False))[1]   # tên do thuật toán đặt, chắc hơn tên AI
+    if std:
+        sounds = [(f"IUPAC: {english_name(std)}", english_name(std), "en-US")]
+        cm = EN_COMMON.get(COMMON_NAME.get(std))
+        if cm:
+            sounds.append((f"Tên thường: {cm}", cm, "en-US"))
+    else:
+        sounds = [(f"Tên: {name}", name, "vi-VN")]
+        if common:
+            sounds.append((f"Tên thường: {common}", common, "vi-VN"))
+    speak_buttons(sounds)
     a, b = st.columns([1, 1.5], gap="medium")
     with a:
         st.markdown('<div class="molbox">', unsafe_allow_html=True)
