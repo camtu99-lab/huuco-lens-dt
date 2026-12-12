@@ -8848,9 +8848,8 @@ def teacher_assign_ui():
                     _nw = {"mc": [], "tf": [], "sa": []}
                     _n_ai, _err = _ai_fill_key_cached(f.name, f.getvalue(), struct, _nw)
                     if _n_ai:
+                        prefill = {"mc": _nw["mc"], "tf": _nw["tf"], "sa": _nw["sa"], "tl": []}
                         infos.setdefault(f.name, {"src": [], "key_only": False, "has_marker": False, "stripped": None})["src"] = list(infos.get(f.name, {}).get("src") or []) + ["AI đọc file"]
-                        st.warning(tx("🤖 Bộ đọc theo mẫu chưa hiểu cách trình bày file này nên AI đã đọc đáp án. Hãy kiểm tra từng câu ở bảng bên dưới trước khi giao bài.", "🤖 The pattern reader did not understand this layout, so AI read the key. Check every answer below before assigning."))
-                        st.warning(tx("🤖 AI đã đọc đáp án từ dấu viết tay trên đề. Chữ viết tay dễ nhầm, hãy kiểm tra từng câu ở bảng bên dưới trước khi giao bài.", "🤖 AI read the key from the handwriting on the exam. Handwriting is easy to misread: check each answer below."))
                         break
         if infos:
             if prefill and any(prefill["mc"] + prefill["tf"] + prefill["sa"]):
