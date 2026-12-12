@@ -3606,6 +3606,12 @@ def answer_sheet_ui(a, atts=(), side=None):
         elif k == "tl":
             tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
                                     height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây.", "Type your answer here."))
+            _exts = sorted(cr.ALLOWED_EXT)
+            for _f in st.file_uploader(tx(f"📎 Đính kèm tệp bài làm câu {w[1] + 1} (ảnh chụp bài viết tay, PDF, Word…)", f"📎 Attach your work for Q{w[1] + 1} (photo of handwriting, PDF, Word…)"),
+                                       type=_exts, accept_multiple_files=True, key=f"slf_{aid}_{n}_{w[1]}",
+                                       help=tx(f"Tối đa {cr.MAX_FILE // 1000} KB mỗi tệp (ảnh png/jpg sẽ tự nén). Tệp được gửi khi em bấm Nộp bài.",
+                                               f"Up to {cr.MAX_FILE // 1000} KB per file (png/jpg photos are auto-compressed). Files are sent when you press Submit.")) or []:
+                ess_files.append((w[1], _f))
         else:
             sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60,
                                    placeholder=tx("Nhập đáp án của em", "Type your answer") if plan else None, label_visibility="collapsed" if plan else "visible")
@@ -3758,9 +3764,9 @@ def answer_sheet_ui(a, atts=(), side=None):
         try:
             g = cr.submit_sheet(au, aid, ans, _now().strftime("%Y-%m-%d %H:%M"), left=bool(go_left))
             bad_f = []
-            for f_ in (ess_files or [])[:cr.MAX_ATT] if sh.get("tl") else []:
+            for qi_, f_ in (ess_files or [])[:cr.MAX_ATT] if sh.get("tl") else []:
                 try:
-                    cr.add_file(au, aid, cr.SUBF, f_.name, f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
+                    cr.add_file(au, aid, cr.SUBF, f"Câu {qi_ + 1} - {f_.name}", f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
                 except (cr.Denied, OSError) as e:
                     bad_f.append(f"{f_.name}: {e}")
             st.session_state[f"_redo_{aid}"] = False
@@ -7907,8 +7913,6 @@ def my_history_ui():
                 f'<div style="font-size:2.2rem;font-weight:800;line-height:1.2;color:#fff">{html.escape(str(v))}</div>'
                 f'<div style="font-size:.9rem;color:#d5e9f3">{html.escape(str(sub))}</div></div>' for lab, v, c, sub in cards) + '</div>',
                 unsafe_allow_html=True)
-            st.caption(tx("Mỗi câu thuộc đúng một nhóm: đúng (xanh lá) hoặc sai (đỏ) hoặc chưa làm (xám/cam). Đã làm (xanh dương) = đúng + sai.",
-                          "Each question is in exactly one group: correct (green), wrong (red) or not done. Done (blue) = correct + wrong."))
     if who:
         practice_review_ui()
     if not items:
