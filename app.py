@@ -3595,16 +3595,11 @@ def _analyze_key_file(name, data):
 def merge_analyses(infos):
     """Gộp kết quả phân tích nhiều file Word (đề + file đáp án nếu có): số câu từng phần và đáp án đọc được."""
     struct, key = {"mc": 0, "tf": 0, "sa": 0, "tl": 0}, {"mc": {}, "tf": {}, "sa": {}, "tl": {}}
-    qtxt = {}
     for it in infos:
         for k in struct:
             struct[k] = max(struct[k], it["struct"].get(k, 0))
             for n, v in it["key"].get(k, {}).items():
                 key[k].setdefault(n, v)
-        for n, v in (it["key"].get("q") or {}).items():
-            qtxt.setdefault(n, v)
-    if qtxt:
-        key["q"] = qtxt                                   # đề bài từng câu (phiếu bài tập dạng bảng STT), dùng để vẽ cấu tạo đồng phân
     return struct, key
 
 
@@ -3787,7 +3782,6 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
                 merged = {k: [(new[k][i] if i < len(new[k]) and new[k][i] else (ex.get(k, [])[i] if i < len(ex.get(k, [])) else ""))
                               for i in range(max(len(new[k]), len(ex.get(k, []))))] for k in ("mc", "tf", "sa")}
                 merged["show_key"] = ex.get("show_key", True)
-                merged["saq"] = new.get("saq") or ex.get("saq", [])
                 old_tl = ex.get("tl", [])
                 merged["tl"] = [(new["tl"][i] if i < len(new["tl"]) and new["tl"][i] else (old_tl[i] if i < len(old_tl) else ""))
                                 for i in range(max(len(new["tl"]), len(old_tl)))]
@@ -3831,13 +3825,6 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
         for i in range(n_sa):
             sa.append(cols[i % 3].text_input(tx(f"Câu {i + 1}", f"Q{i + 1}"), value=ex["sa"][i] if i < len(ex.get("sa", [])) else "",
                                              key=f"{prefix}_sa{i}", max_chars=60))
-    saq = list((ex.get("saq") or [])[:n_sa])
-    if any(saq):
-        with st.expander(tx("🧪 Xem công thức cấu tạo các đồng phân (app tự vẽ từ đề bài)", "🧪 Structures of the isomers (drawn by the app from the question)")):
-            for i, qt in enumerate(saq):
-                if qt and iso_for_text(qt):
-                    st.markdown(f"**{tx('Câu', 'Q')} {i + 1}.** {qt}")
-                    iso_gallery(qt, sa[i] if i < len(sa) else "", teacher=True)
     tl, tl_imgs = [], {}
     if n_tl:
         with st.expander(tx(f"Phần IV: đáp án mẫu / gợi ý chấm cho {n_tl} câu tự luận (không bắt buộc, học sinh không thấy trước khi nộp)", f"Part IV: model answer / grading notes for {n_tl} essay question(s) (optional)")):
@@ -3848,7 +3835,7 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
                       on_click=_format_chem_keys, args=([f"{prefix}_tl{j}" for j in range(n_tl)],),
                       help=tx("Đổi H2O thành H₂O, Fe3+ thành Fe³⁺, SO42- thành SO₄²⁻… Hệ số đứng trước (2HCl) và đơn vị (cm3) được giữ nguyên. Khi lưu, phiếu cũng tự đổi như vậy.",
                               "Turns H2O into H₂O, Fe3+ into Fe³⁺, SO42- into SO₄²⁻… Leading coefficients and units are kept. The sheet is formatted the same way when saved."))
-    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key, "_tl_imgs": tl_imgs, "saq": saq}
+    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key, "_tl_imgs": tl_imgs}
 
 
 _EXAM_CSS = """<style>
@@ -4034,71 +4021,6 @@ def _exam_blocks(au, atts):
     return None
 
 
-# ---------- Vẽ cấu tạo các đồng phân từ đề bài dạng "Alkane C4H10", "Ester C4H8O2"… (bộ máy sinh đồng phân của app, không dùng AI) ----------
-_ISO_KIND = [(r"(?i)xicloankan|cycloalkane", ["xicloankan"], "vong"), (r"(?i)ankan|alkane", ["ankan"], "ho"),
-             (r"(?i)anken|alkene", ["anken"], "ho"), (r"(?i)ankin|alkyne", ["ankin"], "ho"),
-             (r"(?i)ancol|alcohol|rượu", ["ancol"], "ho"), (r"(?i)an[đd]ehit|aldehyde", ["anđehit"], "ho"),
-             (r"(?i)xeton|ketone", ["xeton"], "ho"), (r"(?i)axit|acid", ["axit cacboxylic"], "ho"),
-             (r"(?i)este|ester", ["este"], "ho"), (r"(?i)amin|amine", ["amin"], "ho"),
-             (r"(?i)\bete\b|ether", ["ete"], "ho"), (r"(?i)thơm|aromatic|benzen", ["thơm"], "ho_hoac_thom")]
-
-
-@st.cache_data(show_spinner=False, max_entries=300)
-def iso_for_text(txt):
-    """'Alkane C4H10' -> [SMILES các đồng phân cấu tạo] (không tính hình học/quang học), hoặc None nếu không nhận ra loại chất/công thức."""
-    txt = str(txt or "")
-    kind = next((k for k in _ISO_KIND if re.search(k[0], txt)), None)
-    if not kind:
-        return None
-    fk = None
-    for cand in re.findall(r"(?<![A-Za-z])(?:[A-Z][a-z]?[0-9₀-₉]*){2,}(?![A-Za-z])", txt):
-        try:
-            c, nH = parse_formula(cand)
-        except ValueError:
-            continue
-        if "C" in c:
-            fk, n_heavy = hill_key(c, nH), sum(c.values())
-    if not fk or n_heavy > 10:
-        return None
-    p = dict(PRESETS["mono"])
-    p.update({"mach": kind[2], "nhom_ten": kind[1], "nhom": [GROUP_VOCAB[g] for g in kind[1]], "kieu": "bat_ky"})
-    try:
-        r = build_iso_result(fk, None, p)
-    except Exception:
-        return None
-    if not r.get("ok") or not r["kept"]:
-        return None
-    return [k["smiles"] for k in r["kept"]]
-
-
-def iso_gallery(txt, expect="", teacher=False):
-    """Vẽ lưới cấu tạo các đồng phân của đề bài. Học sinh chỉ thấy khi số đồng phân khớp đáp án giáo viên; giáo viên được báo nếu lệch."""
-    smis = iso_for_text(txt)
-    if not smis:
-        return False
-    m_ = re.match(r"\s*(\d+)", str(expect or ""))
-    want = int(m_.group(1)) if m_ else None
-    if want is not None and want != len(smis):
-        if teacher:
-            st.warning(tx(f"{txt}: app tự liệt kê được {len(smis)} đồng phân, khác đáp án {want}. Hãy kiểm tra lại đáp án hoặc điều kiện của đề.",
-                          f"{txt}: the app found {len(smis)} isomers but the key says {want}. Check the key."))
-        else:
-            return False
-    ms = [Chem.MolFromSmiles(x) for x in smis]
-    legends = []
-    for i, x in enumerate(smis, 1):
-        try:
-            nm = iso_info(x)[1]
-        except Exception:
-            nm = ""
-        legends.append(f"{i}. {nm}" if nm else str(i))
-    try:
-        st.image(Draw.MolsToGridImage(ms, molsPerRow=min(4, len(ms)), subImgSize=(230, 190), legends=legends))
-    except Exception:
-        return False
-    return True
-
-
 def _review_ui(a, sh, plan, last, key):
     """Xem lại bài đã nộp: đề kèm lựa chọn của học sinh, ✅/❌ từng câu và đáp án đúng (nếu giáo viên cho xem)."""
     ans, det = last["answers"], last["detail"]
@@ -4133,9 +4055,6 @@ def _review_ui(a, sh, plan, last, key):
             ok = det.get("sa", [])[i] if i < len(det.get("sa", [])) else None
             extra = f" · {tx('đáp án đúng', 'correct')}: **{key['sa'][i]}**" if key and ok is False and i < len(key["sa"]) and key["sa"][i] else ""
             st.markdown(f"{'✅' if ok else '❌' if ok is False else '▫️'} " + tx(f"Câu {i + 1}: bạn trả lời **{g or '—'}**", f"Q{i + 1}: you answered **{g or '—'}**") + extra)
-            if key and i < len(key.get("saq") or []) and key["saq"][i] and iso_for_text(key["saq"][i]):
-                with st.expander(tx(f"🧪 Xem công thức cấu tạo các đồng phân: {key['saq'][i]}", f"🧪 Show the structures: {key['saq'][i]}")):
-                    iso_gallery(key["saq"][i], key["sa"][i] if i < len(key["sa"]) else "")
 
     if plan:
         st.markdown(_EXAM_CSS, unsafe_allow_html=True)
@@ -8929,7 +8848,7 @@ def teacher_assign_ui():
                     _nw = {"mc": [], "tf": [], "sa": []}
                     _n_ai, _err = _ai_fill_key_cached(f.name, f.getvalue(), struct, _nw)
                     if _n_ai:
-                        prefill = {"mc": _nw["mc"], "tf": _nw["tf"], "sa": _nw["sa"], "tl": [], "saq": cr.cfg_from_key(key, struct).get("saq", [])}
+                        prefill = {"mc": _nw["mc"], "tf": _nw["tf"], "sa": _nw["sa"], "tl": []}
                         infos.setdefault(f.name, {"src": [], "key_only": False, "has_marker": False, "stripped": None})
                         break
         if infos:
