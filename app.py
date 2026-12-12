@@ -407,7 +407,7 @@ def render(r: dict, from_image: bool):
         st.warning("Chưa nhận dạng được công thức trong ảnh.")
     mol, num = chem_numbers(smiles) if smiles else (None, None)
     if smiles and mol is None:
-        st.error("Mã SMILES không hợp lệ. Hãy sửa ở ô bên dưới rồi bấm Phân tích lại.")
+        st.error("Mã SMILES không hợp lệ. Hãy nhập lại công thức ở mục Nhập công thức.")
     c1, c2 = st.columns(2)
     with c1:
         if mol is not None:
@@ -6281,7 +6281,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-c"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-d"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -6394,26 +6394,9 @@ def structure_ui():
                     if sai.get("goi_y"):
                         structure_result(sai["goi_y"], False)
                 else:
-                    st.info("Máy chưa tự sửa được lỗi này. Hãy sửa hình vẽ hoặc nhập lại công thức ở ô bên dưới.")
+                    st.info("Máy chưa tự sửa được lỗi này. Hãy sửa hình vẽ rồi tải lại, hoặc dùng mục Nhập công thức.")
             else:
                 structure_result(r, from_img)
-            st.divider()
-            fix = st.text_input("Nhận dạng sai? Nhập lại công thức rồi phân tích lại", placeholder="Ví dụ: CH3CH2OH", key="st_fix").strip()
-            if st.button("Phân tích lại từ công thức đã nhập", key="st_fix_go") and fix:
-                _fsmi, _fnote = formula_to_smiles(fix)
-                if _fsmi is None:
-                    show_top_error(top, _fnote)
-                elif over_quota():
-                    show_top_error(top, "Đã hết số lượt của phiên này.")
-                else:
-                    with st.spinner("Đang phân tích…"):
-                        try:
-                            st.session_state.res = (analyze_smiles(_fsmi), False)
-                            st.session_state.n += 1
-                            _log_result()
-                            st.rerun()
-                        except Exception as e:
-                            show_top_error(top, "Có lỗi khi phân tích lại.")
 
 
 # ---------------- Trợ lý AI ----------------
