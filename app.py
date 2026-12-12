@@ -2283,8 +2283,10 @@ Nếu ảnh có nhiều dụng cụ thì liệt kê từng dụng cụ nhận ra
 def analyze_equipment(img, text):
     head = RULES_EQ + "\n\n"
     if img:
-        return ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"),
-                       head + "Đây là ảnh dụng cụ thí nghiệm hóa học. Hãy nhận biết.\n" + EFMT])
+        check = ("Đây là ảnh dụng cụ thí nghiệm hóa học. Hãy nhận biết. Trước khi gọi tên, soi kĩ hình dạng miệng, cổ, đáy, nhánh, "
+                 "khóa, vạch chia để phân biệt các cặp dễ nhầm (cốc thủy tinh và ống đong; bình tam giác và bình cầu; pipet, buret "
+                 "và ống nhỏ giọt; phễu lọc và phễu chiết; kẹp ống nghiệm và kẹp gắp). Không chắc thì do_tin_cay dưới 0.6 và nói rõ, không đoán.\n")
+        return ask_ai([types.Part.from_bytes(data=to_jpeg(img, 2400), mime_type="image/jpeg"), head + check + EFMT], temperature=0)
     return ask_ai([head + "Hãy giải thích dụng cụ có tên: " + text + ".\n" + EFMT])
 
 
@@ -2325,8 +2327,6 @@ def render_equipment(r):
         bullets("Nhận xét về cách lắp", tn.get("nhan_xet_lap_rap"))
     if r.get("luu_y"):
         st.info("Lưu ý: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
-    st.caption("Kết quả do AI nhận biết qua ảnh nên có thể nhầm, nhất là khi ảnh mờ hoặc dụng cụ bị che. "
-               "Khi làm thí nghiệm thật, hãy làm theo hướng dẫn của giáo viên và quy định an toàn của phòng thực hành.")
 
 
 def equipment_ui():
@@ -6655,7 +6655,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-m"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-n"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
