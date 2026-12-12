@@ -2244,6 +2244,38 @@ def bank_all():
 
 def bank_by_name():
     return {b[0]: b for b in bank_all()}
+
+
+def _regrade_one(r, bn):
+    """Bài vẽ cũ lưu nguyên chữ em gõ (vd. 'CH4') và bị chấm 'có lỗi' vì chưa đổi sang SMILES. Chấm lại: đúng thì đổi kết quả thành 'dung'."""
+    if r.get("kind") != "draw" or r.get("result") == "dung":
+        return r
+    g = (r.get("given") or "").strip()
+    nm = str(r.get("q", "")).partition(":")[2]
+    if not g or nm not in bn or parse_student(g)[0] is not None:
+        return r                                      # đã là SMILES đọc được: kết quả đã lưu là đúng, không chấm lại
+    try:
+        sm = formula_to_smiles(g)[0]
+        if sm and grade_structure(sm, bn[nm][1])["kq"] == "dung":
+            return dict(r, result="dung")
+    except Exception:
+        pass
+    return r
+
+
+if not hasattr(cr, "_orig_submissions"):              # chỉ bọc một lần dù Streamlit chạy lại tệp
+    cr._orig_submissions = cr.submissions
+
+
+def _submissions_regraded(*a, **k):
+    out = cr._orig_submissions(*a, **k)
+    if not any(r.get("kind") == "draw" and r.get("result") != "dung" for r in out):
+        return out
+    bn = bank_by_name()
+    return [_regrade_one(r, bn) for r in out]
+
+
+cr.submissions = _submissions_regraded
 MAX_TRIES = 3          # số lần nộp tối đa cho một câu, hết lượt thì hiện đáp án
 PRACTICE_KINDS = {"draw": "✍️ Vẽ công thức cấu tạo", "name": "🏷️ Gọi tên chất"}
 
