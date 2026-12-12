@@ -2074,6 +2074,32 @@ def draw_student(smi, size=(320, 220)):
         return None
 
 
+def draw_given(given, size=(320, 220)):
+    """Hình bài làm đã nộp. Đọc được SMILES thì vẽ; học sinh gõ công thức thu gọn (CH4, CH3-CH3) thì đổi sang SMILES rồi vẽ;
+    vẫn không đọc được thì tạo ô trắng ghi nguyên chữ em đã nộp. Trả về (ảnh, chú thích)."""
+    g = (given or "").strip()
+    im = draw_student(g, size)
+    if im is not None:
+        return im, ""
+    try:
+        sm = formula_to_smiles(g)[0]
+    except Exception:
+        sm = None
+    if sm:
+        im = draw_student(sm, size)
+        if im is not None:
+            return im, tx("Em gõ: ", "Typed: ") + g
+    from PIL import ImageDraw
+    box = Image.new("RGB", size, "white")
+    d = ImageDraw.Draw(box)
+    f = _mm_font(26, False)
+    try:
+        d.multiline_text((size[0] // 2, size[1] // 2), g[:60] or "—", fill=(160, 30, 30), font=f, anchor="mm", align="center")
+    except Exception:
+        d.text((12, size[1] // 2 - 8), g[:40] or "—", fill=(160, 30, 30), font=f)
+    return box, tx("Không vẽ lại được, đây là chữ em nộp", "Could not redraw; this is the text submitted")
+
+
 def grade_structure(smi, target_smi):
     mt = Chem.MolFromSmiles(target_smi)
     ms, err = parse_student(smi)
@@ -7894,10 +7920,9 @@ def practice_review_ui():
                 ic, vi, en = _KQ_LABEL.get(r["result"], ("❌", "Sai", "Wrong"))
                 st.markdown(f"{tx('Lần', 'Attempt')} {r['attempt']}: `{r['given'] or '—'}` → {ic} **{tx(vi, en)}**")
             if k == "draw" and rows[-1]["given"]:
-                im = draw_student(rows[-1]["given"])
-                if im is not None:
-                    st.caption(tx("Hình em vẽ ở lần nộp cuối:", "Your drawing from the last attempt:"))
-                    st.image(im)
+                im, cap_ = draw_given(rows[-1]["given"])
+                st.caption(tx("Hình em vẽ ở lần nộp cuối:", "Your drawing from the last attempt:") + (f" ({cap_})" if cap_ else ""))
+                st.image(im)
             if finished:
                 st.markdown("**" + tx("Đáp án", "Answer") + "**")
                 st.image(Draw.MolToImage(mt, size=(300, 200)))
@@ -8580,15 +8605,12 @@ def teacher_weak_ui():
             _bn = bank_by_name()
             for x in shots:
                 nm_ = x["q"].partition(":")[2]
-                im = draw_student(x["given"])
+                im, cap_ = draw_given(x["given"])
                 c1, c2, c3 = st.columns([2.2, 1.4, 1.4], vertical_alignment="center")
                 c1.markdown(f"**{cr.split_student(x['student'])[0]}** · {q_label(x['q'])}  \n"
                             f"{tx('Lần thử', 'Attempt')} {x['attempt']} · {x['ts']}  \n"
                             f"{_KQ_LABEL.get(x['result'], ('❌', 'Sai', 'Wrong'))[0]} {tx(*_KQ_LABEL.get(x['result'], ('', 'Sai', 'Wrong'))[1:])}")
-                if im is not None:
-                    c2.image(im, caption=tx("Em vẽ", "Drawn"))
-                else:
-                    c2.caption(tx("Không dựng lại được hình", "Could not redraw") + f": `{x['given']}`")
+                c2.image(im, caption=cap_ or tx("Em vẽ", "Drawn"))
                 if nm_ in _bn:
                     mt_ = Chem.MolFromSmiles(_bn[nm_][1])
                     if mt_ is not None:
