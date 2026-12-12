@@ -8629,24 +8629,45 @@ def teacher_weak_ui():
                      hide_index=True, width="stretch")
         if len(bad) > 300:
             st.caption(tx(f"Hiện 300 lượt sai gần nhất trong {len(bad)} lượt.", f"Showing the latest 300 of {len(bad)} wrong attempts."))
-        shots = [x for x in bad if x["kind"] == "draw" and (x.get("given") or "").strip()][:30]
+        shots = [x for x in bad if (x.get("given") or "").strip() or x["kind"] == "draw"]
         if shots:
-            hl_head(tx("🖼️ Hình học sinh đã vẽ sai", "🖼️ Wrong drawings"))
-            st.caption(tx("Hình em đã vẽ ở từng lượt sai (30 lượt gần nhất), đối chiếu với đáp án đúng bên phải. Nguyên tử sai hóa trị được khoanh đỏ.",
-                          "What the student drew in each wrong attempt (latest 30), next to the correct structure. Atoms with a valence error are circled red."))
+            hl_head(tx(f"🖼️ Bài học sinh làm sai ({len(shots)} lượt)", f"🖼️ Wrong answers ({len(shots)} attempts)"))
+            st.caption(tx("Mọi lượt sai của lớp, mới nhất trước. Bài vẽ hiện hình em vẽ cạnh đáp án đúng (nguyên tử sai hóa trị khoanh đỏ); bài gọi tên hiện tên em gõ.",
+                          "Every wrong attempt of the class, newest first. Drawings show the student's picture next to the answer; naming shows what was typed."))
+            f1, f2 = st.columns(2)
+            all_st = sorted({cr.split_student(x["student"])[0] for x in shots}, key=str.lower)
+            all_q = sorted({x["q"] for x in shots}, key=lambda q: q_label(q).lower())
+            pick_st = f1.multiselect(tx("Lọc theo học sinh", "Filter by student"), all_st, key=f"wg_st_{cls}")
+            pick_q = f2.multiselect(tx("Lọc theo câu", "Filter by question"), all_q, key=f"wg_q_{cls}", format_func=q_label)
+            shots = [x for x in shots if (not pick_st or cr.split_student(x["student"])[0] in pick_st) and (not pick_q or x["q"] in pick_q)]
+            PAGE = 20
+            lim_key = f"wg_n_{cls}"
+            lim = max(PAGE, int(st.session_state.get(lim_key, PAGE)))
             _bn = bank_by_name()
-            for x in shots:
+            for x in shots[:lim]:
                 nm_ = x["q"].partition(":")[2]
-                im, cap_ = draw_given(x["given"])
                 c1, c2, c3 = st.columns([2.2, 1.4, 1.4], vertical_alignment="center")
                 c1.markdown(f"**{cr.split_student(x['student'])[0]}** · {q_label(x['q'])}  \n"
                             f"{tx('Lần thử', 'Attempt')} {x['attempt']} · {x['ts']}  \n"
                             f"{_KQ_LABEL.get(x['result'], ('❌', 'Sai', 'Wrong'))[0]} {tx(*_KQ_LABEL.get(x['result'], ('', 'Sai', 'Wrong'))[1:])}")
-                c2.image(im, caption=cap_ or tx("Em vẽ", "Drawn"))
-                if nm_ in _bn:
-                    mt_ = Chem.MolFromSmiles(_bn[nm_][1])
-                    if mt_ is not None:
-                        c3.image(Draw.MolToImage(mt_, size=(320, 220)), caption=tx("Đáp án", "Answer"))
+                if x["kind"] == "draw":
+                    im, cap_ = draw_given(x["given"])
+                    c2.image(im, caption=cap_ or tx("Em vẽ", "Drawn"))
+                    if nm_ in _bn:
+                        mt_ = Chem.MolFromSmiles(_bn[nm_][1])
+                        if mt_ is not None:
+                            c3.image(Draw.MolToImage(mt_, size=(320, 220)), caption=tx("Đáp án", "Answer"))
+                else:
+                    c2.markdown(f"{tx('Em gõ', 'Typed')}: **{html.escape(x['given'] or '—')}**")
+                    if nm_ in _bn:
+                        c3.markdown(f"{tx('Đáp án', 'Answer')}: **{html.escape(nm_)}**")
+            if len(shots) > lim:
+                st.caption(tx(f"Đang hiện {lim}/{len(shots)} lượt.", f"Showing {lim} of {len(shots)}."))
+                if st.button(tx(f"Xem thêm {min(PAGE, len(shots) - lim)} lượt", "Show more"), key=f"wg_more_{cls}"):
+                    st.session_state[lim_key] = lim + PAGE
+                    st.rerun()
+            elif not shots:
+                st.caption(tx("Không có lượt nào khớp bộ lọc.", "No attempts match the filter."))
     hl_head(tx("🔍 Cả lớp tra cứu nhiều ở đâu", "🔍 What the class looks up most"))
     by = {}
     for r in summ:
