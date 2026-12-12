@@ -44,7 +44,7 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
-PARSER_VER = 9          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
+PARSER_VER = 10          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
 TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
 TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
@@ -1006,7 +1006,11 @@ def clean_sheet(cfg):
         raise Denied("Phiếu cần có ít nhất một câu.")
     if any(len(x) > 8 for x in tf):
         raise Denied("Mỗi câu đúng/sai tối đa 8 ý.")
-    return {"mc": mc, "tf": tf, "sa": sa, "tl": tl, "n_tf_items": [len(x) or 4 for x in tf], "show_key": bool(cfg.get("show_key", True))}
+    saq = [str(x or "")[:120] for x in (cfg.get("saq") or [])][:len(sa)]
+    out = {"mc": mc, "tf": tf, "sa": sa, "tl": tl, "n_tf_items": [len(x) or 4 for x in tf], "show_key": bool(cfg.get("show_key", True))}
+    if any(saq):
+        out["saq"] = saq
+    return out
 
 
 def _num(x):
@@ -1126,7 +1130,7 @@ def sheet_review(auth, aid):
         return None
     if not sheet_results(auth, aid, force=True):
         return None
-    return {"mc": cfg["mc"], "tf": cfg["tf"], "sa": cfg["sa"], "tl": cfg.get("tl", [])}
+    return {"mc": cfg["mc"], "tf": cfg["tf"], "sa": cfg["sa"], "tl": cfg.get("tl", []), "saq": cfg.get("saq", [])}
 
 
 def asg_minutes(aid):
@@ -2038,6 +2042,9 @@ def cfg_from_key(key, struct):
     tlk = key.get("tl", {}) or {}
     ntl = int(struct.get("tl", 0) or 0) or max(tlk, default=0)
     out["tl"] = [tlk.get(i, "") for i in range(1, ntl + 1)]         # tự luận không tự chấm: chỉ là đáp án mẫu/gợi ý chấm để giáo viên xem
+    qd = shift(dict(key.get("q") or {}))
+    if out["sa"] and any(qd.get(i) for i in range(1, len(out["sa"]) + 1)):
+        out["saq"] = [qd.get(i, "") for i in range(1, len(out["sa"]) + 1)]   # đề bài từng câu trả lời ngắn (để vẽ hình minh họa)
     return out
 
 
@@ -2084,6 +2091,25 @@ def _stt_rows(els):
     return best
 
 
+def _stt_questions(els):
+    """Phiếu/bảng đáp án có cột STT: {số thứ tự: chữ ở cột đề bài} (vd. 1: 'Alkane C₄H₁₀'), để app vẽ cấu tạo các đồng phân."""
+    out = {}
+    for e in els:
+        if e[0] != "t":
+            continue
+        rows = [[c.strip() for c in r] for r in e[1] if any(c.strip() for c in r)]
+        if len(rows) < 2:
+            continue
+        j = next((k for k, c in enumerate(rows[0]) if re.fullmatch(r"(?i)stt|tt|số\s+thứ\s+tự", c)), None)
+        if j is None:
+            continue
+        qc = next((k for k, c in enumerate(rows[0]) if re.fullmatch(r"(?i)đề\s*bài|đề|nội\s*dung|câu\s*hỏi|chất|bài", c)), j + 1)
+        for r in rows[1:]:
+            if j < len(r) and qc < len(r) and re.fullmatch(r"\d{1,2}", r[j]) and r[qc]:
+                out.setdefault(int(r[j]), r[qc][:120])
+    return out
+
+
 def analyze_docx(data):
     """Phân tích một file Word đề: số câu từng phần, đáp án có sẵn, file chỉ-đáp-án, bản học sinh đã cắt đáp án."""
     key = extract_key(data)
@@ -2091,7 +2117,7 @@ def analyze_docx(data):
     st_["tl"] = max(st_["tl"], essay_count(docx_elements(data)[0]))
     if not any(st_.values()):                                  # phiếu bài tập bảng STT: mỗi dòng là một câu trả lời ngắn
         st_["sa"] = _stt_rows(docx_elements(data)[0])
-    return {"struct": st_, "key": {k: key[k] for k in ("mc", "tf", "sa", "tl")}, "src": key["src"],
+    return {"struct": st_, "key": {**{k: key[k] for k in ("mc", "tf", "sa", "tl")}, "q": _stt_questions(docx_elements(data)[0])}, "src": key["src"],
             "key_only": key_only(data), "has_marker": key["marker"] is not None,
             "stripped": strip_key_docx(data) if key["marker"] is not None else None}
 
