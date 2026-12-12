@@ -3845,7 +3845,9 @@ _EXAM2_CSS = """<style>
 .eh .eh-bar i{display:block;height:100%;width:0;border-radius:3px;background:#34d399;transition:width .35s}
 .eh .eh-pal{margin:.6rem -1.1rem -.6rem;padding:.5rem 1.1rem .45rem;background:#123a6b}
 .eh .eh-pal b{display:block;font-size:.82rem;font-weight:700;color:#d6e4f5!important;margin-bottom:.25rem}
-.eh .eh-nav{display:flex;flex-wrap:wrap;gap:4px}
+.eh .eh-nav{display:flex;flex-direction:column;gap:6px}
+.eh .eh-grp{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.eh .eh-pn{flex:0 0 auto;min-width:4.6rem;margin-right:.35rem;padding:.2rem .55rem;border-radius:6px;background:#fbbf24;color:#1f2d3d!important;font-size:.78rem;font-weight:800;text-align:center;white-space:nowrap}
 .eh .eh-nav span{display:inline-flex;align-items:center;justify-content:center;min-width:2.1rem;height:2.1rem;padding:0 .3rem;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#1f2d3d!important;font-size:.9rem;font-weight:700;cursor:pointer;user-select:none}
 .eh .eh-nav span.done{background:#0b5394;border-color:#7fb0e6;color:#fff!important}
 .eh .eh-nav span:hover{border-color:#fbbf24;box-shadow:0 0 0 2px rgba(251,191,36,.55)}
@@ -3930,10 +3932,13 @@ function upd(){var f=[].slice.call(P.querySelectorAll('[data-testid="stForm"]'))
  var nav=f.querySelector('.eh-nav');if(!nav)return;
  var qs=[].slice.call(f.querySelectorAll('div[class*="st-key-qc_"]'));
  if(!qs.length){qs=[].slice.call(f.querySelectorAll('[data-testid="stRadio"],[data-testid="stTextInput"]'));}
- if(nav.children.length!==qs.length){nav.innerHTML='';qs.forEach(function(q,i){var s=P.createElement('span');s.setAttribute('role','button');
+ var pt=function(q){var m=String(q.className||'').match(/st-key-qc_[^ ]*_p([A-Z0-9]*)(?: |$)/);return m&&m[1]&&m[1]!=='0'?m[1]:'';};
+ if(!nav._s||nav._s.length!==qs.length){nav.innerHTML='';nav._s=[];var gr={};qs.forEach(function(q,i){var k=pt(q),g=gr[k];
+   if(!g){g=P.createElement('div');g.className='eh-grp';if(k){var l=P.createElement('div');l.className='eh-pn';l.textContent='Phần '+k;g.appendChild(l);}gr[k]=g;nav.appendChild(g);}
+   var s=P.createElement('span');s.setAttribute('role','button');
    var m=(q.querySelector('.qb')||{}).textContent||'';m=(m.match(/\\d+/)||[i+1])[0];s.textContent=m;
-   s.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var t=qs[i];if(t&&t.scrollIntoView)t.scrollIntoView({behavior:'smooth',block:'start'});});nav.appendChild(s);});}
- qs.forEach(function(q,i){var s=nav.children[i];if(!s)return;var g=[].slice.call(q.querySelectorAll('[data-testid="stRadio"]')),t=[].slice.call(q.querySelectorAll('[data-testid="stTextInput"] input'));
+   s.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var t=qs[i];if(t&&t.scrollIntoView)t.scrollIntoView({behavior:'smooth',block:'start'});});g.appendChild(s);nav._s.push(s);});}
+ qs.forEach(function(q,i){var s=nav._s[i];if(!s)return;var g=[].slice.call(q.querySelectorAll('[data-testid="stRadio"]')),t=[].slice.call(q.querySelectorAll('[data-testid="stTextInput"] input'));
    var ok=(g.length+t.length)>0&&g.every(chk)&&t.every(function(x){return (x.value||'').trim()});
    if(q.matches&&q.matches('[data-testid="stRadio"]'))ok=chk(q);else if(q.matches&&q.matches('[data-testid="stTextInput"]')){var x=q.querySelector('input');ok=!!(x&&(x.value||'').trim());}
    s.classList.toggle('done',ok);});}
@@ -4253,20 +4258,23 @@ def answer_sheet_ui(a, atts=(), side=None):
             st.markdown(_EXAM2_CSS + _exam_head(is_test, _total, a.get("title", ""), au.get("name", "") if isinstance(au, dict) else ""), unsafe_allow_html=True)
             if plan:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
-                groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
+                groups, cur_pt = [], "0"                      # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
                 qs_ = getattr(plan, "qs", frozenset())
                 for pi_, (h, ws) in enumerate(plan):
                     t_ = "" if h == _LEFT else _plain(h)
+                    ph_ = cr.part_head(t_) if h != _LEFT else None
+                    if ph_:
+                        cur_pt = {"1": "I", "2": "II", "3": "III", "4": "IV"}.get(ph_, ph_) if re.fullmatch(r"[IVX1-4]+", ph_) else "0"
                     if h != _LEFT and not cr.part_head(t_) and (pi_ in qs_ or _Q_START.match(t_) or re.match(r"\s*<(?:ol|li)\b", h)):
-                        groups.append([True, [(h, ws)]])
+                        groups.append([True, [(h, ws)], cur_pt])
                     elif h == _LEFT or cr.part_head(t_) or re.match(r"^[-–—\s]*HẾT\b", t_, re.I):
-                        groups.append([False, [(h, ws)]])
+                        groups.append([False, [(h, ws)], cur_pt])
                     elif groups and groups[-1][0]:
                         groups[-1][1].append((h, ws))
                     else:
-                        groups.append([False, [(h, ws)]])
-                for gi, (is_q, items_) in enumerate(groups):
-                    with (st.container(key=f"qc_{aid}_{n}_{gi}") if is_q else st.container()):
+                        groups.append([False, [(h, ws)], cur_pt])
+                for gi, (is_q, items_, pt_) in enumerate(groups):
+                    with (st.container(key=f"qc_{aid}_{n}_{gi}_p{pt_}") if is_q else st.container()):
                         for h, ws in items_:
                             if h == _LEFT:
                                 st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
