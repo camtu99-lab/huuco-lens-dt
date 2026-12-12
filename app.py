@@ -6281,7 +6281,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-b"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-c"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -6374,7 +6374,7 @@ def structure_ui():
             _, err_r = parse_student(smiles_r) if smiles_r else (None, None)
             sai = r.get("sai") or {}
             if err_r or sai:
-                with top:
+                with PL:   # phần báo sai nằm ở chỗ trống dưới nút Phân tích cấu trúc
                     st.markdown(errbanner("CÔNG THỨC VẼ SAI:", *(sai.get("msgs") or [err_r])), unsafe_allow_html=True)
                     if sai.get("anh") is not None:
                         st.image(sai["anh"], caption="Ảnh của em, chỗ sai được khoanh đỏ", width=420)
