@@ -8515,6 +8515,13 @@ def teacher_results_ui(cat=cr.TEST):
                            file_name=f"diem_{cls}_{a['id']}.csv", mime="text/csv", key=f"tr_{cat}_dl")
 
 
+def q_label(q):
+    """'draw:metan' -> 'Vẽ công thức: metan' để giáo viên đọc được câu hỏi."""
+    k, _, n = str(q).partition(":")
+    kind = {"draw": tx("Vẽ công thức", "Draw formula"), "name": tx("Gọi tên", "Name it")}.get(k)
+    return f"{kind}: {n}" if kind and n else str(q)
+
+
 def teacher_weak_ui():
     cls = _t_class_pick("tw_cls")
     if not cls:
@@ -8538,7 +8545,7 @@ def teacher_weak_ui():
         cols = [(tx("Chủ đề", "Topic"), "topic"), (tx("Dạng bài", "Type"), "kind"), (tx("Từng câu", "Question"), "question")]
         for label, k in cols:
             hl_head(label, red=True)
-            data = [{tx("Mục", "Item"): r["key"], tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
+            data = [{tx("Mục", "Item"): (q_label(r["key"]) if k == "question" else r["key"]), tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                      tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
                      tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k] if r["wrong"] > 0][:12]
             if data:
@@ -8553,13 +8560,13 @@ def teacher_weak_ui():
         hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
         hl_table([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                        tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
-                       tx("Câu đã sai", "Questions missed"): ", ".join(r["questions"]) or "–"} for r in ws if r["wrong"] > 0],
+                       tx("Câu đã sai", "Questions missed"): ", ".join(q_label(x) for x in r["questions"]) or "–"} for r in ws if r["wrong"] > 0],
                      hide_index=True, width="stretch")
 
         hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
         bad = sorted((x for x in subs if x["result"] != "dung"), key=lambda x: x["ts"], reverse=True)
         hl_table([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0], tx("Lớp", "Class"): cr.split_student(x["student"])[1] or x["code"],
-                       tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): x["q"], tx("Chủ đề", "Topic"): x["topic"],
+                       tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): q_label(x["q"]), tx("Chủ đề", "Topic"): x["topic"],
                        tx("Dạng", "Type"): {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(x["kind"], x["kind"]),
                        tx("Lần thử", "Attempt"): x["attempt"]} for x in bad[:300]],
                      hide_index=True, width="stretch")
