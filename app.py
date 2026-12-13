@@ -3739,7 +3739,7 @@ def save_essay_key_images(aid, cfg):
     return n
 
 
-def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
+def sheet_editor_ui(prefix, detected=None, existing=None, aid=None, match_items=None):
     """Nhập cấu trúc và đáp án phiếu trả lời: phần I chọn 1 đáp án, phần II đúng/sai, phần III trả lời ngắn. Trả về cấu hình (dict)."""
     ex = existing or {}
     d = detected or {}
@@ -3779,12 +3779,14 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
                 st.code(cr.key_debug(kf.name, kf.getvalue()), language=None)
     prefix = f"{prefix}_{abs(hash(json.dumps(ex, sort_keys=True, ensure_ascii=False))) % 10**8}"
     c1, c2, c3, c4 = st.columns(4)
-    n_mc = int(c1.number_input(tx("Phần I: số câu (chọn 1 đáp án)", "Part I: questions (single choice)"), 0, 60, len(ex["mc"]) if ex else d.get("mc") or 18, key=f"{prefix}_nmc"))
-    n_tf = int(c2.number_input(tx("Phần II: số câu (đúng/sai)", "Part II: questions (true/false)"), 0, 20, len(ex["tf"]) if ex else d.get("tf") or 4, key=f"{prefix}_ntf"))
-    n_sa = int(c3.number_input(tx("Phần III: số câu (trả lời ngắn)", "Part III: questions (short answer)"), 0, 40, len(ex["sa"]) if ex else d.get("sa") or 6, key=f"{prefix}_nsa"))
+    n_mc = int(c1.number_input(tx("Phần I: số câu (chọn 1 đáp án)", "Part I: questions (single choice)"), 0, 60, len(ex["mc"]) if ex else (d.get("mc") if detected is not None else 18), key=f"{prefix}_nmc"))
+    n_tf = int(c2.number_input(tx("Phần II: số câu (đúng/sai)", "Part II: questions (true/false)"), 0, 20, len(ex["tf"]) if ex else (d.get("tf") if detected is not None else 4), key=f"{prefix}_ntf"))
+    n_sa = int(c3.number_input(tx("Phần III: số câu (trả lời ngắn)", "Part III: questions (short answer)"), 0, 40, len(ex["sa"]) if ex else (d.get("sa") if detected is not None else 6), key=f"{prefix}_nsa"))
     n_tl = int(c4.number_input(tx("Phần IV: số câu tự luận", "Part IV: essay questions"), 0, cr.TL_MAX, len(ex.get("tl", [])) if ex else d.get("tl") or 0, key=f"{prefix}_ntl",
                                help=tx("Đề có tự luận thì học sinh có ô gõ bài làm ngay dưới câu hỏi. Đề không có tự luận thì để 0, không hiện gì. Tự luận do giáo viên chấm, không tự chấm.",
                                        "If the test has essay questions, students get a text box right under each one. Leave 0 if there are none. Essays are graded by the teacher.")))
+    if not (n_mc or n_tf or n_sa or n_tl):
+        st.info(tx("Phiếu để 0 câu ở mọi phần: đề chỉ có điền khuyết / ghép cột / vẽ nên học sinh chỉ thấy các ô theo đề, không có phần trắc nghiệm hay trả lời ngắn.", "All parts are 0: students only see the boxes that come from the exam file."))
     st.caption(tx("Điền đáp án để hệ thống tự chấm (để trống nếu chưa có thì câu đó không tính điểm). Học sinh không nhìn thấy đáp án.",
                   "Enter the answer key so answers are auto-graded (blank = not graded). Students never see the key."))
     show_key = st.checkbox(tx("Cho học sinh xem đáp án đúng sau khi nộp bài", "Show the correct answers to students after they submit"),
@@ -3818,7 +3820,20 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
                       on_click=_format_chem_keys, args=([f"{prefix}_tl{j}" for j in range(n_tl)],),
                       help=tx("Đổi H2O thành H₂O, Fe3+ thành Fe³⁺, SO42- thành SO₄²⁻… Hệ số đứng trước (2HCl) và đơn vị (cm3) được giữ nguyên. Khi lưu, phiếu cũng tự đổi như vậy.",
                               "Turns H2O into H₂O, Fe3+ into Fe³⁺, SO42- into SO₄²⁻… Leading coefficients and units are kept. The sheet is formatted the same way when saved."))
-    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key, "_tl_imgs": tl_imgs}
+    match = []
+    if match_items:
+        st.markdown("**" + tx("Ghép cột: chọn đáp án đúng cho từng mục Cột A (để trống = không chấm mục đó)", "Matching: pick the correct column-B item for each column-A item (blank = not graded)") + "**")
+        exm = list(ex.get("match", []))
+        cols = st.columns(2)
+        for i, (a_, opts) in enumerate(match_items):
+            cur = exm[i] if i < len(exm) and exm[i] in opts else None
+            nm_ = re.sub(r"^\s*\d+\s*[.)]\s*", "", a_)[:50]
+            v_ = cols[i % 2].selectbox(str(i + 1) + ". " + nm_, opts, index=opts.index(cur) if cur else None,
+                                       key=f"{prefix}_match{i}", placeholder=tx("Chọn đáp án…", "Pick…"))
+            match.append(v_ or "")
+    free = st.checkbox(tx("Bài chỉ có điền khuyết / ghép cột / vẽ (không có câu tự chấm): cho phép lưu phiếu 0 câu", "Fill-in / matching / drawing only: allow a sheet with 0 questions"),
+                       value=bool(ex.get("free")) or not (n_mc or n_tf or n_sa or n_tl), key=f"{prefix}_free") if not (n_mc or n_tf or n_sa or n_tl) else False
+    return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key, "_tl_imgs": tl_imgs, "free": free, "match": match}
 
 
 _EXAM_CSS = """<style>
@@ -3835,11 +3850,11 @@ _EXAM_CSS += _FMT_RULES + "</style>"
 _EXAM2_CSS = """<style>
 /* Giao diện làm bài theo kiểu thi V-SAT trên máy tính: thanh tiêu đề xanh đậm, nền xám xanh nhạt, thẻ câu hỏi phẳng, bảng danh sách câu hỏi, nút Nộp bài xanh lá */
 :is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]){background:#eef3f9!important;border:1px solid #c5d3e3!important;border-radius:10px!important;padding:0 1rem 1.1rem!important;overflow:hidden;box-shadow:none}
-:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .eh{margin:0 -1rem 1rem;padding:.7rem 1.1rem .6rem;background:#0b5394;border-radius:0;color:#fff;font-family:Inter,Arial,sans-serif}
+:is(div[data-testid="stForm"]:has(.exam-mark),div[class*="st-key-vsatwrap_"]) .eh{margin:0 -1rem 1rem;padding:.7rem 1.1rem .6rem;background:#0b5394;border-radius:0;color:#fff;font-family:inherit!important}
 .eh .eh-top{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
 .eh .eh-l{flex:1 1 14rem;min-width:0}
-.eh .eh-t{display:block;font-size:1.05rem;font-weight:800;letter-spacing:.02em;color:#fff!important;line-height:1.25;text-transform:uppercase}
-.eh .eh-sub{display:block;font-size:.86rem;color:#d6e4f5!important;margin-top:.1rem}
+.eh .eh-t{display:block;font-family:inherit!important;font-size:1.05rem;font-weight:700;letter-spacing:0;font-synthesis:none;color:#fff!important;line-height:1.25;text-transform:uppercase}
+.eh .eh-sub{display:block;font-family:inherit!important;font-size:.86rem;color:#d6e4f5!important;margin-top:.1rem}
 .eh .eh-pill{flex:0 0 auto;border-radius:8px;padding:.3rem .9rem;font-size:.95rem;font-weight:700;color:#0b5394!important;background:#fff;white-space:nowrap}
 .eh .eh-pill b{color:#0b5394!important;font-size:1.05rem}
 .eh .eh-bar{margin:.55rem 0 0;height:5px;border-radius:3px;background:rgba(255,255,255,.28);overflow:hidden}
@@ -4261,6 +4276,21 @@ def _match_table(h):
     return (A, B) if len(A) >= 2 and len(B) >= 2 else None
 
 
+
+def _match_items(blocks):
+    """Các mục ghép cột của đề theo thứ tự: [(mục Cột A, [các mục Cột B])]."""
+    out = []
+    for h in blocks or []:
+        mt = _match_table(h)
+        if mt:
+            out += [(a_, mt[1]) for a_ in mt[0]]
+    return out
+
+
+def _docx_blocks_for_sheet(data):
+    return tidy_exam(_html_blocks(_docx_body(data)), student=True)
+
+
 def exam_submit_kinds(blocks):
     """Tóm tắt cho giáo viên: đề có bao nhiêu chỗ điền khuyết / câu vẽ / bảng trống để báo cách học sinh nộp."""
     out = {"fill": 0, "draw": 0, "table": 0}
@@ -4469,7 +4499,7 @@ def answer_sheet_ui(a, atts=(), side=None):
                             if v_.strip():
                                 ctct_texts.append((f"Dòng {stt} - {name}", v_.strip()))
 
-    fill_ans, fill_state = [], {"n": 0, "prev": ""}
+    fill_ans, fill_state, match_ans = [], {"n": 0, "prev": ""}, {}
 
     def show_blk(h):
         """Hiện một khối của đề; nếu là chỗ trống thì thay bằng ô nộp đúng dạng: dòng chấm -> ô gõ, câu vẽ -> tải ảnh, chỗ …… giữa câu -> ô gõ."""
@@ -4480,9 +4510,11 @@ def answer_sheet_ui(a, atts=(), side=None):
             fill_state["m"] = fill_state.get("m", 0) + 1
             st.markdown("**" + tx("🔗 Ghép mỗi mục Cột A với một mục Cột B", "🔗 Match each item in column A with one in column B") + "**")
             for ia_, a_ in enumerate(mt_[0]):
+                fill_state["mi"] = fill_state.get("mi", -1) + 1
                 c1_, c2_ = st.columns([3, 2], vertical_alignment="center")
                 c1_.markdown(f"{ia_ + 1}. {html.escape(re.sub(r'^\s*\d+\s*[.)]\s*', '', a_))}")
                 v_ = c2_.selectbox(f"{ia_ + 1}. {a_[:40]}", mt_[1], index=None, placeholder=tx("Chọn…", "Pick…"), key=f"mt_{aid}_{n}_{fill_state['m']}_{ia_}", label_visibility="collapsed")
+                match_ans[fill_state["mi"]] = v_ or ""
                 if v_:
                     fill_ans.append((f"ghép {ia_ + 1}", f"{a_} → {v_}"))
             return
@@ -4598,7 +4630,7 @@ def answer_sheet_ui(a, atts=(), side=None):
                 st.info(tx("⚡ Micro-quiz: đề chỉ hiện từng câu một ở khung bên phải.", "⚡ Micro-quiz: the exam shows one question at a time on the right."))
             else:
                 _exam_viewer(au, atts)
-    _total = (0 if hide_mc else len(sh["mc"])) + (0 if hide_tf else sum(len(x) for x in sh["tf"])) + (0 if hide_sa else len(sh["sa"]))
+    _total = (0 if hide_mc else len(sh["mc"])) + (0 if hide_tf else sum(len(x) for x in sh["tf"])) + (0 if hide_sa else len(sh["sa"])) + len(sh.get("match", []))
     go = go_left = forced = False
     if o_m["micro"] and not micro:
         st.caption(tx("ℹ️ Micro-quiz cần file đề .docx đính kèm và ghép được ô trả lời vào đề (hiện chưa ghép được), nên bài này hiển thị bình thường.", "ℹ️ Micro-quiz needs the attached .docx exam to be matched with the answer boxes (it is not), so this one is shown normally."))
@@ -4709,7 +4741,8 @@ def answer_sheet_ui(a, atts=(), side=None):
         ans = {"mc": [mc.get(i) or "" for i in range(len(sh["mc"]))],
                "tf": [[tf.get((i, j)) for j in range(len(items))] for i, items in enumerate(sh["tf"])],
                "sa": [sa.get(i, "") for i in range(len(sh["sa"]))],
-               "tl": [tl.get(i, "") for i in range(len(sh.get("tl", [])))]}
+               "tl": [tl.get(i, "") for i in range(len(sh.get("tl", [])))],
+               "match": [match_ans.get(i, "") for i in range(len(sh.get("match", [])))]}
         miss = cr.missing_parts(sh, ans)
         if hide_mc:
             miss["mc"] = []
@@ -9569,7 +9602,13 @@ def teacher_assign_ui():
                     st.warning(tx("Đáp án đang được đánh dấu (gạch chân/màu) trong đề nên học sinh có thể thấy khi tải file. Khi làm bài trực tuyến, app đã ẩn dấu này.", "The key is marked (underline/colour) inside the exam; students could see it in the downloaded file."))
             else:
                 st.info(tx("Chưa tìm thấy đáp án trong file, hãy nhập tay bên dưới (hoặc tải thêm file đáp án .docx).", "No answer key found in the file; enter it below or upload a separate key file (.docx)."))
-        sheet_cfg = sheet_editor_ui(f"ta_sh{st.session_state.get('_ta_n', 0)}", detected=struct, existing=prefill)
+        _mi = []
+        for _f in [f for f in files or [] if cr.ext_of(f.name) == "docx"][:1]:
+            try:
+                _mi = _match_items(_docx_blocks_for_sheet(_f.getvalue()))
+            except Exception:
+                _mi = []
+        sheet_cfg = sheet_editor_ui(f"ta_sh{st.session_state.get('_ta_n', 0)}", detected=struct, existing=prefill, match_items=_mi)
     with st.expander(tx("🛡️ Tùy chọn micro-quiz, chế độ tập trung, dấu vết tự học, khóa xóa lịch sử", "🛡️ Micro-quiz, focus mode, study trace, history lock")):
         new_opts = opts_editor_ui("ta_opt")
     if st.button(tx("Giao bài", "Assign"), type="primary", key="ta_go"):
@@ -9704,7 +9743,8 @@ def teacher_assign_ui():
         except OSError:
             ex_sheet = None
         with st.expander(tx("📝 Phiếu trả lời" + (" (đã có)" if ex_sheet else " (chưa có)"), "📝 Answer sheet" + (" (set)" if ex_sheet else " (none)"))):
-            cfg = sheet_editor_ui(f"tsh_{a['id']}", existing=ex_sheet, aid=a["id"])
+            _mi = _match_items(_exam_blocks(cur_auth(), atts) or [])
+            cfg = sheet_editor_ui(f"tsh_{a['id']}", existing=ex_sheet, aid=a["id"], match_items=_mi)
             if st.button(tx("💾 Lưu phiếu", "💾 Save sheet"), key=f"tsh_save_{a['id']}", type="primary"):
                 try:
                     cr.set_sheet(cur_auth(), a["id"], cfg)

@@ -1002,11 +1002,15 @@ def clean_sheet(cfg):
     tl = [format_chem((x or "").strip())[:TL_KEY_CHARS] for x in cfg.get("tl", [])]         # tự luận: giữ đáp án mẫu/gợi ý chấm (không bắt buộc), chỉ giáo viên xem
     if len(mc) > 60 or len(tf) > 20 or len(sa) > 40 or len(tl) > TL_MAX:
         raise Denied("Phiếu có quá nhiều câu.")
-    if not (mc or tf or sa or tl):
-        raise Denied("Phiếu cần có ít nhất một câu.")
+    match = [str(x or "").strip()[:200] for x in cfg.get("match", [])]          # đáp án ghép cột: nội dung mục Cột B đúng của từng mục Cột A, theo thứ tự trong đề
+    if len(match) > 60:
+        raise Denied("Phiếu có quá nhiều mục ghép cột.")
+    free = bool(cfg.get("free")) or any(match)                  # đề chỉ có điền khuyết / ghép cột / vẽ: phiếu không có câu chấm tự động, giáo viên chấm các ô đã nộp
+    if not (mc or tf or sa or tl or free):
+        raise Denied("Phiếu cần có ít nhất một câu (hoặc chọn bài chỉ có điền khuyết / ghép cột / vẽ).")
     if any(len(x) > 8 for x in tf):
         raise Denied("Mỗi câu đúng/sai tối đa 8 ý.")
-    return {"mc": mc, "tf": tf, "sa": sa, "tl": tl, "n_tf_items": [len(x) or 4 for x in tf], "show_key": bool(cfg.get("show_key", True))}
+    return {"mc": mc, "tf": tf, "sa": sa, "tl": tl, "n_tf_items": [len(x) or 4 for x in tf], "show_key": bool(cfg.get("show_key", True)), **({"free": True} if free else {}), **({"match": match} if match else {})}
 
 
 def _num(x):
@@ -1029,6 +1033,10 @@ def _sa_match(given, key):
         elif g.lower() == alt.lower():
             return True
     return False
+
+
+def _norm_txt(x):
+    return re.sub(r"\s+", " ", str(x or "")).strip().lower()
 
 
 def grade_sheet(cfg, ans):
@@ -1071,6 +1079,20 @@ def grade_sheet(cfg, ans):
         if ok:
             score += SA_POINT
             right["sa"] += 1
+    mkey, mans = cfg.get("match") or [], (ans.get("match") or []) + [""] * len(cfg.get("match") or [])
+    if mkey:
+        res["match"] = []
+        right["match"] = 0
+        for i, key in enumerate(mkey):
+            if not key:
+                res["match"].append(None)
+                continue
+            ok = _norm_txt(mans[i]) == _norm_txt(key)
+            res["match"].append(ok)
+            mx += MC_POINT
+            if ok:
+                score += MC_POINT
+                right["match"] += 1
     return {"detail": res, "score": round(score, 2), "max": round(mx, 2), "right": right}
 
 
@@ -1111,7 +1133,7 @@ def get_sheet(auth, aid, force=False):
     if not is_student(auth) or auth["cls"] != code:
         raise Denied("Không có quyền xem phiếu này.")
     return {"mc": ["?"] * len(cfg["mc"]), "tf": ["?" * n for n in cfg.get("n_tf_items", [4] * len(cfg["tf"]))],
-            "sa": ["?"] * len(cfg["sa"]), "tl": ["?"] * len(cfg.get("tl", []))}
+            "sa": ["?"] * len(cfg["sa"]), "tl": ["?"] * len(cfg.get("tl", [])), "match": ["?"] * len(cfg.get("match", []))}
 
 
 def sheet_review(auth, aid):
@@ -1204,6 +1226,8 @@ def submit_sheet(auth, aid, ans, now, left=False):
     clean = {"mc": [str(x or "")[:1].upper() for x in (ans.get("mc") or [])][:len(cfg["mc"])],
              "tf": [[(None if b is None else bool(b)) for b in row][:8] for row in (ans.get("tf") or [])][:len(cfg["tf"])],
              "sa": [str(x or "").strip()[:60] for x in (ans.get("sa") or [])][:len(cfg["sa"])]}
+    if cfg.get("match"):
+        clean["match"] = [str(x or "").strip()[:200] for x in (ans.get("match") or [])][:len(cfg["match"])]
     if cfg.get("tl"):
         clean["tl"] = [str(x or "").strip()[:TL_CHARS] for x in (ans.get("tl") or [])][:len(cfg["tl"])]
     mins, expired = asg_minutes(aid), False
