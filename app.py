@@ -3617,22 +3617,6 @@ def _key_image_bytes(fid):
     return st.session_state[ck]
 
 
-def _ai_fill_key_cached(name, data, struct, new):
-    """Như _ai_fill_key nhưng nhớ kết quả theo nội dung file, để mỗi lần trang tự chạy lại không gọi AI thêm."""
-    import hashlib
-    ck = "_aikey_" + hashlib.md5(data).hexdigest() + str(sorted(struct.items()))
-    if ck in st.session_state:
-        got = st.session_state[ck]
-        for k in ("mc", "tf", "sa"):
-            new[k][:] = got[k]
-        return got["n"], None
-    n, err = _ai_fill_key(name, data, struct, new)
-    if not err:
-        st.session_state[ck] = {"mc": list(new["mc"]), "tf": list(new["tf"]), "sa": list(new["sa"]), "n": n}
-    return n, err
-
-
-
 def _ai_fill_key(name, data, struct, new):
     """Bộ đọc vạn năng: AI đọc TOÀN BỘ file đáp án (Word, PDF chữ, PDF ảnh quét, ảnh chụp, txt) bất kể trình bày thế nào.
     - Câu bộ đọc theo mẫu chưa đọc được: AI điền vào chỗ trống.
@@ -3667,8 +3651,6 @@ def _ai_fill_key(name, data, struct, new):
               "- Phần I: mỗi câu một chữ A, B, C hoặc D.\n"
               "- Phần II: mỗi câu có ý a, b, c, d; viết chuỗi Đ/S đúng thứ tự a,b,c,d (vd ĐSĐS). Bảng có thể xoay (cột là câu, hàng là ý hoặc ngược lại): đọc đúng ý nào thuộc câu nào.\n"
               "- Phần III: số hoặc chữ ngắn, giữ nguyên như trong file (dùng dấu phẩy thập phân nếu file dùng).\n"
-              "Nếu file là PHIẾU BÀI TẬP / BẢNG ĐÁP ÁN dạng bảng (cột STT hoặc số thứ tự, đề bài, cột kết quả như 'Đáp án', 'Đáp số', 'Số đồng phân', 'Kết quả'…) "
-              "thì mỗi dòng là một câu phần III: lấy giá trị ở cột kết quả (chỉ số hoặc chữ ngắn), KHÔNG lấy cột đề bài, cột giải thích hay cột liệt kê.\n"
               f"Đề có khoảng {struct.get('mc', 0)} câu phần I, {struct.get('tf', 0)} câu phần II, {struct.get('sa', 0)} câu phần III. Số thứ tự câu tính lại từ 1 trong từng phần.\n"
               'Chỉ trả về JSON: {"mc": {"1": "A"}, "tf": {"1": "ĐSĐS"}, "sa": {"1": "668"}}; phần nào không có thì {}.')
     try:
@@ -3790,7 +3772,7 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None):
                 st.success(tx(f"✅ Đã điền đáp án từ file: phần I {got['mc']}/{tot['mc']}, phần II {got['tf']}/{tot['tf']}, phần III {got['sa']}/{tot['sa']} câu. Kiểm tra lại rồi lưu.",
                               f"✅ Key filled from the file: {got['mc']}/{tot['mc']}, {got['tf']}/{tot['tf']}, {got['sa']}/{tot['sa']}. Check, then save."))
             else:
-                st.warning(tx("Không tìm thấy đáp án trong file này, cả bộ đọc theo mẫu lẫn AI. " + (f"AI báo lỗi: {ai_err}. Kiểm tra khóa GEMINI_API_KEY hoặc hạn mức. " if ai_err else "") + "Hãy nhập tay bên dưới (hoặc thử file khác).", "No answer key found in this file, by pattern or by AI. " + (f"AI error: {ai_err}. " if ai_err else "") + "Enter it below."))
+                st.warning(tx("Không tìm thấy đáp án trong file này (PDF ảnh quét không đọc được). Thử file khác hoặc nhập tay bên dưới.", "No answer key found in this file (scanned PDFs can't be read)."))
         if cr.ext_of(kf.name) not in ("png", "jpg", "jpeg"):
             with st.expander(tx("🔎 Xem app đọc phần đáp án của file này thế nào", "🔎 See how the app read this file's key section")):
                 st.code(cr.key_debug(kf.name, kf.getvalue()), language=None)
@@ -3863,9 +3845,7 @@ _EXAM2_CSS = """<style>
 .eh .eh-bar i{display:block;height:100%;width:0;border-radius:3px;background:#34d399;transition:width .35s}
 .eh .eh-pal{margin:.6rem -1.1rem -.6rem;padding:.5rem 1.1rem .45rem;background:#123a6b}
 .eh .eh-pal b{display:block;font-size:.82rem;font-weight:700;color:#d6e4f5!important;margin-bottom:.25rem}
-.eh .eh-nav{display:flex;flex-direction:column;gap:6px}
-.eh .eh-grp{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.eh .eh-pn{flex:0 0 auto;min-width:4.6rem;margin-right:.35rem;padding:.2rem .55rem;border-radius:6px;background:#fbbf24;color:#1f2d3d!important;font-size:.78rem;font-weight:800;text-align:center;white-space:nowrap}
+.eh .eh-nav{display:flex;flex-wrap:wrap;gap:4px}
 .eh .eh-nav span{display:inline-flex;align-items:center;justify-content:center;min-width:2.1rem;height:2.1rem;padding:0 .3rem;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#1f2d3d!important;font-size:.9rem;font-weight:700;cursor:pointer;user-select:none}
 .eh .eh-nav span.done{background:#0b5394;border-color:#7fb0e6;color:#fff!important}
 .eh .eh-nav span:hover{border-color:#fbbf24;box-shadow:0 0 0 2px rgba(251,191,36,.55)}
@@ -3950,13 +3930,10 @@ function upd(){var f=[].slice.call(P.querySelectorAll('[data-testid="stForm"]'))
  var nav=f.querySelector('.eh-nav');if(!nav)return;
  var qs=[].slice.call(f.querySelectorAll('div[class*="st-key-qc_"]'));
  if(!qs.length){qs=[].slice.call(f.querySelectorAll('[data-testid="stRadio"],[data-testid="stTextInput"]'));}
- var pt=function(q){var m=String(q.className||'').match(/st-key-qc_[^ ]*_p([A-Z0-9]*)(?: |$)/);return m&&m[1]&&m[1]!=='0'?m[1]:'';};
- if(!nav._s||nav._s.length!==qs.length){nav.innerHTML='';nav._s=[];var gr={};qs.forEach(function(q,i){var k=pt(q),g=gr[k];
-   if(!g){g=P.createElement('div');g.className='eh-grp';if(k){var l=P.createElement('div');l.className='eh-pn';l.textContent='Phần '+k;g.appendChild(l);}gr[k]=g;nav.appendChild(g);}
-   var s=P.createElement('span');s.setAttribute('role','button');
+ if(nav.children.length!==qs.length){nav.innerHTML='';qs.forEach(function(q,i){var s=P.createElement('span');s.setAttribute('role','button');
    var m=(q.querySelector('.qb')||{}).textContent||'';m=(m.match(/\\d+/)||[i+1])[0];s.textContent=m;
-   s.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var t=qs[i];if(t&&t.scrollIntoView)t.scrollIntoView({behavior:'smooth',block:'start'});});g.appendChild(s);nav._s.push(s);});}
- qs.forEach(function(q,i){var s=nav._s[i];if(!s)return;var g=[].slice.call(q.querySelectorAll('[data-testid="stRadio"]')),t=[].slice.call(q.querySelectorAll('[data-testid="stTextInput"] input'));
+   s.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var t=qs[i];if(t&&t.scrollIntoView)t.scrollIntoView({behavior:'smooth',block:'start'});});nav.appendChild(s);});}
+ qs.forEach(function(q,i){var s=nav.children[i];if(!s)return;var g=[].slice.call(q.querySelectorAll('[data-testid="stRadio"]')),t=[].slice.call(q.querySelectorAll('[data-testid="stTextInput"] input'));
    var ok=(g.length+t.length)>0&&g.every(chk)&&t.every(function(x){return (x.value||'').trim()});
    if(q.matches&&q.matches('[data-testid="stRadio"]'))ok=chk(q);else if(q.matches&&q.matches('[data-testid="stTextInput"]')){var x=q.querySelector('input');ok=!!(x&&(x.value||'').trim());}
    s.classList.toggle('done',ok);});}
@@ -4276,23 +4253,20 @@ def answer_sheet_ui(a, atts=(), side=None):
             st.markdown(_EXAM2_CSS + _exam_head(is_test, _total, a.get("title", ""), au.get("name", "") if isinstance(au, dict) else ""), unsafe_allow_html=True)
             if plan:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
-                groups, cur_pt = [], "0"                      # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
+                groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
                 qs_ = getattr(plan, "qs", frozenset())
                 for pi_, (h, ws) in enumerate(plan):
                     t_ = "" if h == _LEFT else _plain(h)
-                    ph_ = cr.part_head(t_) if h != _LEFT else None
-                    if ph_:
-                        cur_pt = {"1": "I", "2": "II", "3": "III", "4": "IV"}.get(ph_, ph_) if re.fullmatch(r"[IVX1-4]+", ph_) else "0"
                     if h != _LEFT and not cr.part_head(t_) and (pi_ in qs_ or _Q_START.match(t_) or re.match(r"\s*<(?:ol|li)\b", h)):
-                        groups.append([True, [(h, ws)], cur_pt])
+                        groups.append([True, [(h, ws)]])
                     elif h == _LEFT or cr.part_head(t_) or re.match(r"^[-–—\s]*HẾT\b", t_, re.I):
-                        groups.append([False, [(h, ws)], cur_pt])
+                        groups.append([False, [(h, ws)]])
                     elif groups and groups[-1][0]:
                         groups[-1][1].append((h, ws))
                     else:
-                        groups.append([False, [(h, ws)], cur_pt])
-                for gi, (is_q, items_, pt_) in enumerate(groups):
-                    with (st.container(key=f"qc_{aid}_{n}_{gi}_p{pt_}") if is_q else st.container()):
+                        groups.append([False, [(h, ws)]])
+                for gi, (is_q, items_) in enumerate(groups):
+                    with (st.container(key=f"qc_{aid}_{n}_{gi}") if is_q else st.container()):
                         for h, ws in items_:
                             if h == _LEFT:
                                 st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
@@ -7067,24 +7041,16 @@ def sim_match_builtin(text):
 SIM_TEMPLATE = r'''<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Mô phỏng thí nghiệm</title>
 <style>
-<<<<<<< HEAD
 *{box-sizing:border-box}body{margin:0;font-family:Arial,"DejaVu Sans",sans-serif;background:#fff;color:#1a2b6b}
 #wrap{max-width:960px;margin:0 auto}
 #cv{width:100%;height:auto;display:block;border-radius:14px;background:#fff;border:1px solid #d6e0f5;box-shadow:0 8px 26px rgba(26,43,107,.10)}
 #bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
-=======
-*{box-sizing:border-box}html,body{height:100%;overflow:hidden}body{margin:0;font-family:Arial,"DejaVu Sans",sans-serif;background:#f2f8fb;color:#163240}
-#wrap{max-width:960px;margin:0 auto;height:100%;display:flex;flex-direction:column;gap:6px;padding:4px 4px 6px}
-#cv{flex:1 1 0;min-height:0;width:100%;height:100%;object-fit:contain;display:block;border-radius:14px;background:#0c2532;box-shadow:0 8px 26px rgba(30,114,118,.25)}
-#bar{flex:none;display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;padding:8px 10px;background:#fff;border:1px solid #cae3f0;border-radius:14px;box-shadow:0 2px 10px rgba(30,114,118,.10)}
-#bar button,#bar select{padding:6px 10px;font-size:13px}
->>>>>>> 8ba219dcc53fae49551315137fe44707b4bc1229
 button,select{font:inherit;border:1px solid #cae3f0;background:#fff;color:#163240;border-radius:10px;padding:7px 12px;cursor:pointer;font-weight:600}
 button.pri{background:linear-gradient(135deg,#2a6fe0,#0f9db3);color:#fff;border:0}
 button:hover{filter:brightness(.97)}button.off{background:#e7f2f8;color:#8bb7b9}
 #sl{flex:1 1 200px;accent-color:#0ea1a9}
 #tm{font-size:13px;color:#749e9f;min-width:84px;text-align:right}
-#st{flex:none;font-size:12.5px;color:#749e9f;min-height:16px;line-height:16px}
+#st{font-size:12.5px;color:#749e9f;margin-top:6px;min-height:16px}
 </style></head><body><div id="wrap">
 <canvas id="cv" width="960" height="688"></canvas>
 <div id="bar">
@@ -7861,17 +7827,16 @@ let narrSrc = null, spokenStep = -1, pending = 0, holdFor = 0;
 function stopNarr() { if (narrSrc) { try { narrSrc.onended = null; narrSrc.stop(); } catch (e) { } narrSrc = null; } stopSpeech(); }
 function playNarr(si, offMovie = 0) {
   stopNarr(); if (!narrOn) return; const s = steps[si];
-  if (AC && bufs[si] && !useBrowserVoice()) {
+  if (AC && bufs[si]) {
     const src = AC.createBufferSource(); src.buffer = bufs[si]; src.playbackRate.value = clamp(s.k * speed, .5, 3); src.connect(narBus);
     const start = Math.max(0, offMovie - .25) * s.k;
     if (start < bufs[si].duration - .05) { src.start(0, start); narrSrc = src; }
     return;
   }
-  if (s.am && !bufs[si] && !useBrowserVoice()) return;   // đang giải mã, sẽ tự phát khi xong
+  if (s.am && !bufs[si]) return;   // đang giải mã, sẽ tự phát khi xong
   speak(s.end ? endText : s.mo_ta);
 }
 const HAS_TTS = "speechSynthesis" in window; let viVoice = null; const vsel = document.getElementById("vsel");
-const useBrowserVoice = () => !!(D.gtts && viVoice && /natural|neural|online/i.test(viVoice.name));   // giọng tự nhiên của trình duyệt (vd. Edge) tốt hơn giọng Google dự phòng
 function pickVoice() {
   if (!HAS_TTS) return; const vi = speechSynthesis.getVoices().filter(v => /^vi([-_]|$)/i.test(v.lang));
   const score = v => (/natural|neural|online/i.test(v.name) ? 3 : 0) + (/google/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
@@ -7942,6 +7907,7 @@ bVoice.onclick = () => { narrOn = !narrOn; bVoice.textContent = "🗣️ Giọng
 const bTeach = document.getElementById("bTeach");
 bTeach.onclick = () => { TEACH_ON = !TEACH_ON; bTeach.textContent = "👩‍🏫 Cô giáo: " + (TEACH_ON ? "Bật" : "Tắt"); bTeach.classList.toggle("off", !TEACH_ON); setT(curT); };
 bSfx.onclick = () => { sfxOn = !sfxOn; bSfx.textContent = "🔊 Âm thanh: " + (sfxOn ? "Bật" : "Tắt"); bSfx.classList.toggle("off", !sfxOn); initAudio(); };
+setTimeout(() => { if (!steps.some(s => s.am) && HAS_TTS && !viVoice && !stl.textContent) stl.textContent = "Máy này chưa có giọng đọc tiếng Việt nên chưa nghe được lời đọc (hiệu ứng âm thanh vẫn có). Hãy cài giọng Tiếng Việt trong phần Giọng nói của hệ điều hành."; }, 2500);
 document.getElementById("bHtml").onclick = () => { const b = new Blob(["<!DOCTYPE html>" + document.documentElement.outerHTML], { type: "text/html" }); const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "mo_phong_thi_nghiem.html"; a.click(); };
 function finishRec() { try { recording.rec.stop(); } catch (e) { } }
 document.getElementById("bRec").onclick = () => {
@@ -8177,54 +8143,6 @@ def sim_attach_audio(sc):
     return out, ok
 
 
-def _mp3_dur(data):
-    """Thời lượng (giây) của tệp MP3, tính bằng cách đọc tiêu đề từng khung."""
-    br_t = {3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], 2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]}
-    sr_t = {3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000]}
-    i, n, dur = 0, len(data), 0.0
-    if data[:3] == b"ID3" and n > 10:
-        i = 10 + ((data[6] & 127) << 21 | (data[7] & 127) << 14 | (data[8] & 127) << 7 | (data[9] & 127))
-    while i + 4 <= n:
-        if data[i] == 0xFF and (data[i + 1] & 0xE0) == 0xE0:
-            ver, layer, bi, si = (data[i + 1] >> 3) & 3, (data[i + 1] >> 1) & 3, data[i + 2] >> 4, (data[i + 2] >> 2) & 3
-            if ver != 1 and layer == 1 and 0 < bi < 15 and si < 3:
-                v = 3 if ver == 3 else 2
-                sr, br = sr_t[ver if ver != 1 else 3][si], br_t[v][bi] * 1000
-                size = (144 * br // sr if v == 3 else 72 * br // sr) + ((data[i + 2] >> 1) & 1)
-                dur += (1152 if v == 3 else 576) / sr
-                i += max(size, 4); continue
-        i += 1
-    return dur
-
-
-@st.cache_data(show_spinner=False, max_entries=120)
-def _tts_gmp3(text):
-    """Giọng đọc tiếng Việt của Google (gTTS, miễn phí): trả về (MP3 dạng data URI, thời lượng giây)."""
-    from gtts import gTTS
-    buf = io.BytesIO()
-    gTTS(text, lang="vi", timeout=15).write_to_fp(buf)
-    data = buf.getvalue()
-    dur = _mp3_dur(data) or len(data) / 4000.0
-    return "data:audio/mpeg;base64," + base64.b64encode(data).decode(), dur
-
-
-def sim_attach_gtts(sc):
-    """Dự phòng khi Gemini lỗi hoặc hết hạn mức: thu toàn bộ lời dẫn bằng giọng Google để máy nào cũng nghe được tiếng Việt."""
-    out = {**sc, "buoc": [dict(s) for s in sc["buoc"]]}
-    ok = 0
-    for s in out["buoc"]:
-        s.pop("am", None); s.pop("am_dur", None)
-    out.pop("am_ket", None); out.pop("am_ket_dur", None)
-    items = [(s, "am", sim_spoken(s["mo_ta"])) for s in out["buoc"] if s.get("mo_ta")]
-    items.append((out, "am_ket", sim_spoken("Kết luận. " + ". ".join(sc.get("hien_tuong", [])[:5]) + ". " + sc.get("giai_thich", ""))))
-    for tgt, key, text in items:
-        try:
-            tgt[key], tgt[key + "_dur"] = _tts_gmp3(text); ok += 1
-        except Exception:
-            pass
-    return out, ok
-
-
 def sim_auto_dur(s):
     """Thời lượng tự động của một bước, giống cách bộ dựng tính (hành động, lời đọc)."""
     tt, last = .35, .35
@@ -8427,11 +8345,7 @@ def sim_balance(sc):
 def sim_html(sc, custom=None):
     if custom and custom.get("on"):
         sc = {**sc, "buoc": [{**s, "thoi_gian_cung": custom["d"][i]} for i, s in enumerate(sc["buoc"]) if i < len(custom["d"])] + sc["buoc"][len(custom["d"]):], "thoi_gian_ket": custom.get("end")}
-<<<<<<< HEAD
     data = {k: v for k, v in sc.items() if k in ("ten", "dung_cu", "thu_khi", "chung_cat", "ct", "buoc", "hien_tuong", "phuong_trinh", "giai_thich", "am_ket", "am_ket_dur", "thoi_gian_ket")}
-=======
-    data = {k: v for k, v in sc.items() if k in ("ten", "dung_cu", "thu_khi", "buoc", "hien_tuong", "phuong_trinh", "giai_thich", "am_ket", "am_ket_dur", "thoi_gian_ket", "gtts")}
->>>>>>> 8ba219dcc53fae49551315137fe44707b4bc1229
     return SIM_TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
 
 
@@ -8460,12 +8374,6 @@ def _sim_finish(sc):
             st.session_state.n += 1
     if over_quota() and "voice_note" not in st.session_state:
         st.session_state.voice_note = "trình duyệt (hết số lượt của phiên này)"
-    if not sc.get("am_ket"):   # chưa có giọng AI: thu giọng Google tiếng Việt để máy không có giọng Việt vẫn nghe được
-        with st.spinner("Đang thu giọng đọc tiếng Việt…"):
-            sc3, ok3 = sim_attach_gtts(sc)
-        if ok3 >= sum(1 for x in sc["buoc"] if x.get("mo_ta")) + 1:
-            sc = {**sc3, "gtts": True}
-            st.session_state.voice_note = "giọng Google tiếng Việt (dự phòng; Edge có giọng tự nhiên thì dùng giọng Edge)"
     st.session_state.sim = sc
     log_result(sc["ten"][:60], "Mô phỏng")
 
@@ -8507,15 +8415,9 @@ def _sim_ui(top):
     custom = st.session_state.get("sim_custom")
     page = sim_html(sc, custom)
     if hasattr(st, "iframe"):
-<<<<<<< HEAD
         st.iframe(page, height=800)
     else:
         components.html(page, height=800)
-=======
-        st.iframe(page, height=720)
-    else:
-        components.html(page, height=720)
->>>>>>> 8ba219dcc53fae49551315137fe44707b4bc1229
     with st.expander("⏱️ Chỉnh thời gian từng bước tùy ý"):
         with st.form("sim_time"):
             cur = custom or {}
@@ -9178,19 +9080,20 @@ def teacher_assign_ui():
         struct, key = merge_analyses(infos.values())
         prefill = cr.cfg_from_key(key, struct) if any(key.values()) or any(struct.values()) else None
         if not (prefill and any(prefill["mc"] + prefill["tf"] + prefill["sa"])):      # PDF ảnh có đáp án viết tay trên đề: nhờ AI đọc trước khi xóa nét
-            for f in sorted(files or [], key=lambda x: not (infos.get(x.name, {}).get("key_only") or infos.get(x.name, {}).get("has_marker"))):   # file đáp án thử trước
-                if cr.ext_of(f.name) in ("pdf", "docx", "txt"):
+            for f in files or []:
+                if cr.ext_of(f.name) == "pdf" and infos.get(f.name, {}).get("scanned"):
                     _nw = {"mc": [], "tf": [], "sa": []}
-                    _n_ai, _err = _ai_fill_key_cached(f.name, f.getvalue(), struct, _nw)
+                    _n_ai, _err = _ai_fill_key(f.name, f.getvalue(), struct, _nw)
                     if _n_ai:
                         prefill = {"mc": _nw["mc"], "tf": _nw["tf"], "sa": _nw["sa"], "tl": []}
-                        infos.setdefault(f.name, {"src": [], "key_only": False, "has_marker": False, "stripped": None})
+                        infos[f.name]["src"] = list(infos[f.name].get("src") or []) + ["AI đọc dấu viết tay trên đề"]
+                        st.warning(tx("🤖 AI đã đọc đáp án từ dấu viết tay trên đề. Chữ viết tay dễ nhầm, hãy kiểm tra từng câu ở bảng bên dưới trước khi giao bài.", "🤖 AI read the key from the handwriting on the exam. Handwriting is easy to misread: check each answer below."))
                         break
         if infos:
             if prefill and any(prefill["mc"] + prefill["tf"] + prefill["sa"]):
                 got, tot = key_summary(prefill)
                 srcs = sorted({x for it in infos.values() for x in it["src"]})
-                st.success(tx(f"✅ Đã đọc đáp án từ file{(' (' + ', '.join(srcs) + ')') if srcs else ''}: phần I {got['mc']}/{tot['mc']}, phần II {got['tf']}/{tot['tf']}, phần III {got['sa']}/{tot['sa']} câu. Kiểm tra lại bên dưới rồi giao bài.",
+                st.success(tx(f"✅ Đã đọc đáp án từ file ({', '.join(srcs)}): phần I {got['mc']}/{tot['mc']}, phần II {got['tf']}/{tot['tf']}, phần III {got['sa']}/{tot['sa']} câu. Kiểm tra lại bên dưới rồi giao bài.",
                               f"✅ Answer key read from the file: {got['mc']}/{tot['mc']}, {got['tf']}/{tot['tf']}, {got['sa']}/{tot['sa']}. Check it below, then assign."))
                 if any(it["key_only"] for it in infos.values()):
                     st.caption(tx("File chỉ có đáp án sẽ không gửi cho học sinh.", "Answer-only files are not shared with students."))

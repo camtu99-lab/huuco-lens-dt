@@ -44,7 +44,7 @@ TCH_H = ["ten", "salt", "ma_hash", "tao_luc"]
 SSUB_H = ["id_bai", "ma_lop", "hoc_sinh", "thoi_diem", "tra_loi_json", "diem", "chi_tiet_json"]
 TF_POINTS = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}   # thang điểm đúng/sai THPT: số ý đúng -> điểm
 MC_POINT = SA_POINT = 0.25
-PARSER_VER = 9          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
+PARSER_VER = 8          # tăng khi đổi cách đọc đề/đáp án để app bỏ kết quả đã nhớ (cache) của bản cũ
 TL_MAX = 10              # số câu tự luận tối đa trên một phiếu
 TL_CHARS = 3000          # số chữ tối đa cho bài làm mỗi câu tự luận (tự luận không tự chấm, giáo viên chấm)
 FILE_H = ["id_tep", "id_bai", "ma_lop", "hoc_sinh", "loai", "ten_tep", "mime", "kich_thuoc", "tao_luc"]
@@ -1441,14 +1441,10 @@ _TF_COMPACT = re.compile(r"[ĐS](?:[\s,;\-–]*[ĐS]){1,7}")
 def _parse_table_groups(rows):
     """Bảng đáp án dạng cột: tiêu đề có 'Câu', mỗi nhóm cột = số câu + (lệnh hỏi) + đáp án; hỗ trợ ô gộp dọc và nhiều nhóm cạnh nhau."""
     mc, tf, sa, tfd = {}, {}, {}, {}
-    qhead = r"(?:số\s+)?câu(?:\s+hỏi)?"
-    stt_head = r"stt|tt|số\s+thứ\s+tự"                          # phiếu bài tập đánh số bằng cột STT (không có chữ "Câu")
-    ans_head = r"đáp\s*án|đáp\s*số|kết\s*quả|số\s*đp|số\s*đồng\s*phân"
-    hi = next((i for i, r in enumerate(rows) if any(re.fullmatch(qhead, c.strip(), re.I) for c in r)
-               or (any(re.fullmatch(stt_head, c.strip(), re.I) for c in r) and any(re.fullmatch(ans_head, c.strip(), re.I) for c in r))), None)
+    hi = next((i for i, r in enumerate(rows) if any(re.fullmatch(r"(?:số\s+)?câu(?:\s+hỏi)?", c.strip(), re.I) for c in r)), None)
     if hi is None:
         return mc, tf, sa
-    cols = [j for j, c in enumerate(rows[hi]) if re.fullmatch(qhead + "|" + stt_head, c.strip(), re.I)]
+    cols = [j for j, c in enumerate(rows[hi]) if re.fullmatch(r"(?:số\s+)?câu(?:\s+hỏi)?", c.strip(), re.I)]
     last = [None] * len(cols)
     for r in rows[hi + 1:]:
         for gi, c in enumerate(cols):
@@ -1483,10 +1479,8 @@ def _parse_table_groups(rows):
             elif any(re.fullmatch(r"[A-D]", f) for f in fields):
                 mc[num] = next(f for f in fields if re.fullmatch(r"[A-D]", f))
             else:
-                ans_c = next((j for j in range(c + 1, min(end, len(rows[hi]))) if re.fullmatch(ans_head, rows[hi][j].strip(), re.I)), None)
+                ans_c = next((j for j in range(c + 1, min(end, len(rows[hi]))) if re.fullmatch(r"đáp\s*án|kết\s*quả", rows[hi][j].strip(), re.I)), None)
                 cell_a = r[ans_c].strip() if ans_c is not None and ans_c < len(r) else ""
-                if ans_c is not None and not cell_a and re.fullmatch(stt_head, rows[hi][c].strip(), re.I):
-                    continue                                        # phiếu bài tập chưa điền (cột đáp án để trống): không lấy chữ đề bài làm đáp án
                 sa[num] = (cell_a or fields[-1])[:40]            # ưu tiên cột "Đáp án", không lấy nhầm cột "Cách giải/Giải thích"
     for n, d in tfd.items():
         if len(d) >= 2:
@@ -2070,27 +2064,11 @@ def key_debug(name, data, limit=70):
     return "\n".join(lines[:limit]) + ("\n…" if len(lines) > limit else "")
 
 
-def _stt_rows(els):
-    """Phiếu bài tập dạng bảng có cột STT (1, 2, 3…) và không có chữ "Câu N": số dòng đánh số = số câu trả lời ngắn."""
-    best = 0
-    for e in els:
-        if e[0] != "t":
-            continue
-        rows = [[c.strip() for c in r] for r in e[1] if any(c.strip() for c in r)]
-        if len(rows) < 2 or not any(re.fullmatch(r"(?i)stt|tt|số\s+thứ\s+tự", c) for c in rows[0]):
-            continue
-        j = next(k for k, c in enumerate(rows[0]) if re.fullmatch(r"(?i)stt|tt|số\s+thứ\s+tự", c))
-        best = max(best, sum(1 for r in rows[1:] if j < len(r) and re.fullmatch(r"\d{1,2}", r[j])))
-    return best
-
-
 def analyze_docx(data):
     """Phân tích một file Word đề: số câu từng phần, đáp án có sẵn, file chỉ-đáp-án, bản học sinh đã cắt đáp án."""
     key = extract_key(data)
     st_ = detect_structure(docx_text(data))
     st_["tl"] = max(st_["tl"], essay_count(docx_elements(data)[0]))
-    if not any(st_.values()):                                  # phiếu bài tập bảng STT: mỗi dòng là một câu trả lời ngắn
-        st_["sa"] = _stt_rows(docx_elements(data)[0])
     return {"struct": st_, "key": {k: key[k] for k in ("mc", "tf", "sa", "tl")}, "src": key["src"],
             "key_only": key_only(data), "has_marker": key["marker"] is not None,
             "stripped": strip_key_docx(data) if key["marker"] is not None else None}
