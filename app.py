@@ -36,7 +36,7 @@ from i18n import tx
 RDLogger.DisableLog("rdApp.*")
 
 MODEL = st.secrets.get("GEMINI_MODEL", "gemini-2.5-flash")
-MAX_PER_SESSION = int(st.secrets.get("MAX_PER_SESSION", 15))
+MAX_PER_SESSION = int(st.secrets.get("MAX_PER_SESSION", 0) or 0)   # 0 = không giới hạn lượt gọi AI mỗi phiên
 MAX_PER_DAY = int(st.secrets.get("MAX_PER_DAY", 0) or 0)   # 0 = không giới hạn; tính theo từng học sinh có tên
 BENCH_MAX = int(st.secrets.get("BENCH_MAX", 30))
 
@@ -7214,7 +7214,7 @@ def used_today():
 
 def over_quota():
     """Hết lượt gọi AI: quá số lượt của phiên, hoặc (nếu đặt MAX_PER_DAY) quá số lượt trong ngày của học sinh có tên."""
-    return st.session_state.n >= MAX_PER_SESSION or (MAX_PER_DAY > 0 and bool(student_name()) and used_today() >= MAX_PER_DAY)
+    return (MAX_PER_SESSION > 0 and st.session_state.n >= MAX_PER_SESSION) or (MAX_PER_DAY > 0 and bool(student_name()) and used_today() >= MAX_PER_DAY)
 
 
 # ---------------- Công thức cấu tạo viết tay ----------------
