@@ -9251,7 +9251,7 @@ def my_history_ui():
     saved = [h for h in shown if has_saved(h)]
     if saved:
         s1, s2 = st.columns([4, 1.6], vertical_alignment="bottom")
-        idx = s1.selectbox(tx("Mở lại kết quả đã lưu (không tốn lượt AI)", "Reopen a saved result (no AI quota used)"), range(len(saved[:HIST_SHOW])),
+        idx = s1.selectbox(tx("Mở lại kết quả đã lưu", "Reopen a saved result"), range(len(saved[:HIST_SHOW])),
                            format_func=lambda i: f'{saved[i].get("d", "")} {saved[i].get("t", "")} · {tx(saved[i].get("k", ""))} · {saved[i].get("q", "")[:50]}', key="mh_open")
         s2.button(tx("👁️ Xem lại", "👁️ View again"), key="mh_open_go", on_click=open_saved, args=(saved[idx],))
     a, b = st.columns(2)
