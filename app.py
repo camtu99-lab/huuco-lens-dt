@@ -3890,6 +3890,51 @@ _EXAM2_CSS = """<style>
 </style>"""
 
 
+_UNI_CSS = """<style>
+/* Khung làm bài thống nhất: thẻ nền trắng, chữ tối, mọi dạng câu */
+[data-testid="stForm"]:has(.exm-mark){background:#FFFFFF!important;border:1px solid #E2E8F0!important;border-radius:12px!important;padding:18px 20px!important;color:#1E293B!important}
+[data-testid="stForm"]:has(.exm-mark) :is(p,li,label,h1,h2,h3,h4,h5,h6,b,strong,td,th,small,
+  [data-testid="stMarkdownContainer"],[data-testid="stWidgetLabel"],[data-testid="stCaptionContainer"],[data-baseweb="radio"] div,.stRadio label span){color:#1E293B!important;opacity:1!important}
+[data-testid="stForm"]:has(.exm-mark) [data-testid="stCaptionContainer"] *{color:#475569!important}
+[data-testid="stForm"]:has(.exm-mark) :is(input,textarea),
+[data-testid="stForm"]:has(.exm-mark) :is([data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"]>div){background:#FFFFFF!important;color:#1E293B!important;-webkit-text-fill-color:#1E293B!important;border-color:#CBD5E1!important}
+[data-testid="stForm"]:has(.exm-mark) :is(input,textarea)::placeholder{color:#94A3B8!important;-webkit-text-fill-color:#94A3B8!important}
+[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderDropzone"]{background:#EFF6FF!important;border:2px dashed #3B82F6!important;border-radius:12px!important;color:#1E293B!important}
+[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderDropzone"] :is(span,small,div,p){color:#334155!important}
+[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderDropzone"] button{background:#2563EB!important;color:#FFFFFF!important;border:0!important;border-radius:10px!important;box-shadow:none!important}
+[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderDropzone"] button *{color:#FFFFFF!important}
+[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderFile"] *{color:#1E293B!important}
+[data-testid="stForm"]:has(.exm-mark) [data-testid="stBaseButton-secondaryFormSubmit"],[data-testid="stForm"]:has(.exm-mark) [data-testid="stBaseButton-primaryFormSubmit"]{color:#fff!important}
+[data-testid="stForm"]:has(.exm-mark) [data-testid="stBaseButton-primaryFormSubmit"] *{color:#fff!important}
+.exm-head{display:flex;align-items:center;gap:14px;background:#E0F2FE;border-radius:10px;padding:10px 18px;margin:0 0 12px;color:#0F172A!important;font-weight:800;font-size:1.25rem;text-transform:uppercase;letter-spacing:.01em}
+.exm-head svg{flex:none;width:44px;height:32px}
+.exm-head *{color:#0F172A!important}
+.exm-step{display:flex;align-items:center;gap:12px;color:#0F172A!important;font-weight:700;font-size:1.1rem;margin:14px 0 8px}
+.exm-step b{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.8em;height:1.8em;border-radius:50%;background:#3B82F6;color:#fff!important;font-size:.95em}
+.exm-th{display:grid;gap:12px;background:#E0F2FE;border:1px solid #BAE6FD;border-radius:10px 10px 0 0;padding:8px 12px;font-weight:700;color:#0F172A}
+.exm-cell{color:#0F172A!important;font-weight:700;font-size:1.02rem}
+[class*="st-key-tgrid"]{border:1px solid #E2E8F0;border-radius:10px;padding:4px 12px 10px;background:#FFFFFF}
+[class*="st-key-tgrid"] [data-testid="stHorizontalBlock"]{border-bottom:1px solid #EEF2F7;padding:6px 0;align-items:center}
+[class*="st-key-tgrid"] [data-testid="stFileUploaderDropzone"]{padding:6px 10px!important;min-height:0!important;flex-direction:row!important;gap:10px}
+[class*="st-key-tgrid"] [data-testid="stFileUploaderDropzoneInstructions"]{display:none!important}
+[class*="st-key-tgrid"] [data-testid="stFileUploaderDropzone"]>span,[class*="st-key-tgrid"] [data-testid="stFileUploaderDropzone"] button{min-width:0!important}
+[class*="st-key-qc_"] [data-testid="stHorizontalBlock"]{align-items:center}
+.ws-head{background:#E0F2FE!important;color:#0F172A!important}
+.ws-step b{background:#3B82F6!important}
+</style>"""
+_UP_ICON = ('<svg viewBox="0 0 56 40"><path d="M14 38a13 13 0 0 1-2-26 17 17 0 0 1 32-1 13.500 13.500 0 0 1-1 27z" fill="#3B82F6"/>'
+            '<path d="M28 31V17M22 22l6-6 6 6" stroke="#fff" stroke-width="3.500" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
+def _exm_head(title):
+    st.markdown(_UNI_CSS + '<span class="exm-mark"></span>' + f'<div class="exm-head">{_UP_ICON}<span>NỘP {html.escape(str(title or "bài tập").upper())}</span></div>',
+                unsafe_allow_html=True)
+
+
+def _exm_step(k, text):
+    st.markdown(f'<div class="exm-step"><b>{k}</b><span>{html.escape(text)}</span></div>', unsafe_allow_html=True)
+
+
 def _exam_head(is_test, total, title="", who=""):
     """Thanh tiêu đề xanh đậm kiểu thi V-SAT: tên kỳ thi, môn, thí sinh, số ô đã làm, thanh tiến độ và bảng danh sách câu hỏi.
     Số liệu và bảng câu hỏi do script _EXAM_PROGRESS_JS cập nhật theo các ô đã làm."""
@@ -4302,7 +4347,7 @@ def _ws_review(au, aid, ws, last):
 
 def _ws_form(au, aid, n, ws, widget, ctct_files):
     """Phần làm bài theo mẫu: phiếu đề, thẻ nộp bài (1. tải tệp CTCT, 2. nhập số)."""
-    st.markdown(pb.CSS + pb.sheet_html(ws, au.get("name", ""), au.get("cls", "")), unsafe_allow_html=True)
+    st.markdown(pb.CSS + _UNI_CSS + '<span class="exm-mark"></span>' + pb.sheet_html(ws, au.get("name", ""), au.get("cls", "")), unsafe_allow_html=True)
     with st.container(key=f"wscard_{aid}"):
         st.markdown(f'<div class="ws-head">{pb.CLOUD}NỘP {html.escape(ws["title"])}</div>', unsafe_allow_html=True)
         step = 1
@@ -4356,7 +4401,7 @@ def answer_sheet_ui(a, atts=(), side=None):
     ess_files = []
     ws = _worksheet_of(au, atts, sh)
 
-    def widget(w):
+    def widget(w, bare=False):
         k = w[0]
         if k == "mc":
             mc[w[1]] = st.radio(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: chọn đáp án", f"✅ Q{w[1] + 1}: choose"), list("ABCD"), index=None, horizontal=True, key=f"sm_{aid}_{n}_{w[1]}",
@@ -4366,50 +4411,49 @@ def answer_sheet_ui(a, atts=(), side=None):
                          index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}", label_visibility="collapsed" if plan else "visible")
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
         elif k == "tl":
-            t_type, t_file = st.tabs([tx("⌨️ Gõ bài làm", "⌨️ Type"), tx("📷 Tải ảnh / file bài làm", "📷 Upload photo / file")])
-            with t_type:
-                tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
-                                        height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây.", "Type your answer here."))
-            with t_file:
-                _exts = sorted(cr.ALLOWED_EXT)
-                for _f in st.file_uploader(tx(f"📎 Ảnh chụp bài viết tay, PDF, Word… cho câu {w[1] + 1}", f"📎 Photo of handwriting, PDF, Word… for Q{w[1] + 1}"),
-                                           type=_exts, accept_multiple_files=True, key=f"slf_{aid}_{n}_{w[1]}",
-                                           help=tx(f"Tối đa {cr.MAX_FILE // 1000} KB mỗi tệp (ảnh png/jpg sẽ tự nén). Tệp được gửi khi em bấm Nộp bài.",
-                                                   f"Up to {cr.MAX_FILE // 1000} KB per file (png/jpg photos are auto-compressed). Files are sent when you press Submit.")) or []:
-                    ess_files.append((w[1], _f))
+            tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
+                                    height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây.", "Type your answer here."))
+            for _f in st.file_uploader(tx(f"📎 Hoặc tải ảnh chụp bài viết tay, PDF, Word… cho câu {w[1] + 1}", f"📎 Or upload a photo / PDF / Word for Q{w[1] + 1}"),
+                                       type=sorted(cr.ALLOWED_EXT), accept_multiple_files=True, key=f"slf_{aid}_{n}_{w[1]}",
+                                       help=tx(f"Tối đa {cr.MAX_FILE // 1000} KB mỗi tệp (ảnh png/jpg sẽ tự nén). Tệp được gửi khi em bấm Nộp bài.",
+                                               f"Up to {cr.MAX_FILE // 1000} KB per file (png/jpg photos are auto-compressed). Files are sent when you press Submit.")) or []:
+                ess_files.append((w[1], _f))
         else:
             sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60,
-                                   placeholder=tx("Nhập đáp án của em", "Type your answer") if plan else None, label_visibility="collapsed" if plan else "visible")
+                                   placeholder=tx("Nhập đáp án của em", "Type your answer") if (plan or bare) else None, label_visibility="collapsed" if (plan or bare) else "visible")
 
     ctct_files = []
 
     def table_grid(info, sa_ids):
-        """Mỗi dòng bảng: mỗi cột trống thành một ô nộp đúng kiểu (tải ảnh hoặc nhập); ô nhập lấy theo thứ tự các ô trả lời ngắn của phiếu, thiếu thì lưu kèm bài (không chấm)."""
-        nc = len(info["cols"])
+        """Bảng làm bài: mỗi dòng nằm ngang hàng STT | Tên chất | ô nhập (và ô tải ảnh nếu đề có cột vẽ/CTCT); không có nhãn thừa."""
+        fill_state["tg"] = fill_state.get("tg", 0) + 1
+        fill_state["step"] = fill_state.get("step", 0) + 1
+        _exm_step(fill_state["step"], tx("Làm bài vào bảng: ", "Fill in the table: ") + ", ".join(c[1] for c in info["cols"]))
+        spec = [0.6, 3] + [3 if k == "up" else 2 for _, _, k in info["cols"]]
         k_sa = 0
-        for r, (stt, body, blank) in enumerate(info["rows"]):
-            parts = st.columns([2.2] + [3 if k == "up" else 1.8 for _, _, k in info["cols"]])
-            with parts[0]:
-                st.markdown(f"**{tx('Dòng', 'Row')} {html.escape(stt)}**" + (f"  \n<small>{html.escape(body)}</small>" if body else ""), unsafe_allow_html=True)
-            for q, (ci, name, kind) in enumerate(info["cols"]):
-                if not blank.get(ci):
-                    continue
-                with parts[q + 1]:
-                    if kind == "up":
-                        f_ = st.file_uploader(f"📷 {name} (dòng {stt})", type=["png", "jpg", "jpeg"], key=f"ctf_{aid}_{n}_{r}_{ci}", label_visibility="collapsed",
-                                              help=tx(f"Tải ảnh: {name}", f"Upload: {name}"))
-                        if f_:
-                            st.image(f_, width=170)
-                            ctct_files.append((f"Dòng {stt} - {name}", f_))
-                    elif k_sa < len(sa_ids):
-                        widget(("sa", sa_ids[k_sa]))
-                        k_sa += 1
-                    else:
-                        v_ = st.text_input(name, key=f"ctn_{aid}_{n}_{r}_{ci}", max_chars=60, placeholder=name, label_visibility="collapsed")
-                        if v_.strip():
-                            ctct_texts.append((f"Dòng {stt} - {name}", v_.strip()))
-
-    ctct_texts = []
+        with st.container(key=f"tgrid_{aid}_{n}_{fill_state['tg']}"):
+            hc = st.columns(spec, vertical_alignment="center")
+            for c_, t_ in zip(hc, ["STT", tx("Chất / nội dung", "Item")] + [c[1] for c in info["cols"]]):
+                c_.markdown(f'<div class="exm-cell" style="background:#E0F2FE;border-radius:6px;padding:4px 8px">{html.escape(t_)}</div>', unsafe_allow_html=True)
+            for r, (stt, body, blank) in enumerate(info["rows"]):
+                parts = st.columns(spec, vertical_alignment="center")
+                parts[0].markdown(f'<div class="exm-cell" style="text-align:center">{html.escape(stt)}</div>', unsafe_allow_html=True)
+                parts[1].markdown(f'<div class="exm-cell">{html.escape(body) if body else "&nbsp;"}</div>', unsafe_allow_html=True)
+                for q, (ci, name, kind) in enumerate(info["cols"]):
+                    if not blank.get(ci):
+                        continue
+                    with parts[q + 2]:
+                        if kind == "up":
+                            f_ = st.file_uploader(f"{name} (dòng {stt})", type=["png", "jpg", "jpeg"], key=f"ctf_{aid}_{n}_{r}_{ci}", label_visibility="collapsed")
+                            if f_:
+                                ctct_files.append((f"Dòng {stt} - {name}", f_))
+                        elif k_sa < len(sa_ids):
+                            widget(("sa", sa_ids[k_sa]), bare=True)
+                            k_sa += 1
+                        else:
+                            v_ = st.text_input(name, key=f"ctn_{aid}_{n}_{r}_{ci}", max_chars=60, placeholder=name, label_visibility="collapsed")
+                            if v_.strip():
+                                ctct_texts.append((f"Dòng {stt} - {name}", v_.strip()))
 
     fill_ans, fill_state = [], {"n": 0, "prev": ""}
 
@@ -4561,6 +4605,7 @@ def answer_sheet_ui(a, atts=(), side=None):
             st.warning(tx("⚠️ Đề của bài này không đọc được trong trang làm bài. Em báo giáo viên.", "⚠️ The exam file cannot be shown here. Tell your teacher."))
         with st.form(f"sheet_{aid}_{n}"):
             st.markdown(_EXAM2_CSS + _exam_head(is_test, _total, a.get("title", ""), au.get("name", "") if isinstance(au, dict) else ""), unsafe_allow_html=True)
+            _exm_head(a.get("title", ""))
             if plan:
                 st.markdown(_EXAM_CSS, unsafe_allow_html=True)
                 groups = []                                    # mỗi "Câu N." cùng đề phụ, hình, đáp án, ý a) b) và ô trả lời nằm chung một thẻ
@@ -4613,13 +4658,15 @@ def answer_sheet_ui(a, atts=(), side=None):
                     if not _sa_skip and not (hide_mc and hide_tf):
                         st.caption(tx("Chọn đáp án ở phiếu dưới đây.", "Answer on the sheet below."))
                 if sh["mc"] and not hide_mc:
-                    st.markdown("**" + tx("Phần I. Chọn 1 đáp án", "Part I. Pick one answer") + "**")
+                    fill_state["step"] = fill_state.get("step", 0) + 1
+                    _exm_step(fill_state["step"], tx("Phần I. Chọn 1 đáp án", "Part I. Pick one answer"))
                     cols = st.columns(2 if side is not None else 3)
                     for i in range(len(sh["mc"])):
                         with cols[i % len(cols)]:
                             widget(("mc", i))
                 if sh["tf"] and not hide_tf:
-                    st.markdown("**" + tx("Phần II. Đúng / Sai từng ý", "Part II. True / False per statement") + "**")
+                    fill_state["step"] = fill_state.get("step", 0) + 1
+                    _exm_step(fill_state["step"], tx("Phần II. Đúng / Sai từng ý", "Part II. True / False per statement"))
                     for i, items in enumerate(sh["tf"]):
                         st.markdown(tx(f"Câu {i + 1}", f"Q{i + 1}"))
                         cols = st.columns(2 if side is not None else len(items))
@@ -4628,13 +4675,15 @@ def answer_sheet_ui(a, atts=(), side=None):
                                 widget(("tf", i, j))
                 _sa_rest = [i for i in range(len(sh["sa"])) if i not in (_sa_skip if blocks else set())]
                 if _sa_rest:
-                    st.markdown("**" + tx("Phần III. Trả lời ngắn", "Part III. Short answer") + "**")
+                    fill_state["step"] = fill_state.get("step", 0) + 1
+                    _exm_step(fill_state["step"], tx("Phần III. Trả lời ngắn", "Part III. Short answer"))
                     cols = st.columns(2 if side is not None else 3)
                     for k_, i in enumerate(_sa_rest):
                         with cols[k_ % len(cols)]:
                             widget(("sa", i))
                 if sh.get("tl"):
-                    st.markdown("**" + tx("Phần IV. Tự luận", "Part IV. Essay") + "**")
+                    fill_state["step"] = fill_state.get("step", 0) + 1
+                    _exm_step(fill_state["step"], tx("Phần IV. Tự luận", "Part IV. Essay"))
                     for i in range(len(sh["tl"])):
                         widget(("tl", i))
             go = st.form_submit_button(tx("📨 Nộp bài", "📨 Submit"), type="primary")
