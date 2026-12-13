@@ -3746,7 +3746,11 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None, match_items=
     kf = st.file_uploader(tx("📄 Tải file đáp án để điền tự động (Word .docx, PDF hoặc .txt). Có thể là file đề có đáp án hoặc file đáp án riêng.",
                              "📄 Upload an answer-key file to fill this in automatically (.docx, .pdf or .txt)"),
                           type=["docx", "pdf", "txt", "png", "jpg", "jpeg"], key=f"{prefix}_kfile")
-    if kf is not None:
+    mparsed = _parse_match_key(kf.name, kf.getvalue(), match_items) if kf is not None and match_items else []
+    if mparsed:
+        st.success(tx(f"✅ Đã đọc đáp án ghép cột từ file: {sum(1 for x in mparsed if x)}/{len(mparsed)} mục. Kiểm tra lại ở phần Ghép cột bên dưới rồi lưu.",
+                      f"✅ Matching key read from the file: {sum(1 for x in mparsed if x)}/{len(mparsed)}. Check it below, then save."))
+    if kf is not None and not mparsed:
         info = _analyze_key_file(kf.name, kf.getvalue())
         if info.get("error") and cr.ext_of(kf.name) in ("png", "jpg", "jpeg"):          # ảnh chụp đáp án: không có mẫu chữ, để AI đọc
             info = {"struct": {"mc": 0, "tf": 0, "sa": 0, "tl": 0}, "key": {"mc": {}, "tf": {}, "sa": {}, "tl": {}}, "src": []}
@@ -3821,16 +3825,13 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None, match_items=
                       help=tx("Đổi H2O thành H₂O, Fe3+ thành Fe³⁺, SO42- thành SO₄²⁻… Hệ số đứng trước (2HCl) và đơn vị (cm3) được giữ nguyên. Khi lưu, phiếu cũng tự đổi như vậy.",
                               "Turns H2O into H₂O, Fe3+ into Fe³⁺, SO42- into SO₄²⁻… Leading coefficients and units are kept. The sheet is formatted the same way when saved."))
     match = []
-    if match_items:
-        st.markdown("**" + tx("Ghép cột: chọn đáp án đúng cho từng mục Cột A (để trống = không chấm mục đó)", "Matching: pick the correct column-B item for each column-A item (blank = not graded)") + "**")
-        exm = list(ex.get("match", []))
-        cols = st.columns(2)
-        for i, (a_, opts) in enumerate(match_items):
-            cur = exm[i] if i < len(exm) and exm[i] in opts else None
-            nm_ = re.sub(r"^\s*\d+\s*[.)]\s*", "", a_)[:50]
-            v_ = cols[i % 2].selectbox(str(i + 1) + ". " + nm_, opts, index=opts.index(cur) if cur else None,
-                                       key=f"{prefix}_match{i}", placeholder=tx("Chọn đáp án…", "Pick…"))
-            match.append(v_ or "")
+    if match_items:                                # đáp án ghép cột lấy tự động từ file đáp án, không nhập tay
+        exm = list(mparsed or ex.get("match", []))
+        match = [(exm[i] if i < len(exm) and exm[i] in opts else "") for i, (_a, opts) in enumerate(match_items)]
+        if any(match):
+            st.caption(tx(f"🔗 Ghép cột: đã có đáp án {sum(1 for x in match if x)}/{len(match)} mục.", f"🔗 Matching key: {sum(1 for x in match if x)}/{len(match)} items."))
+        else:
+            st.caption(tx("🔗 Đề có phần ghép cột: tải file đáp án ở trên (cùng file đề) để chấm tự động.", "🔗 The exam has a matching part: upload the answer file above to auto-grade it."))
     free = st.checkbox(tx("Bài chỉ có điền khuyết / ghép cột / vẽ (không có câu tự chấm): cho phép lưu phiếu 0 câu", "Fill-in / matching / drawing only: allow a sheet with 0 questions"),
                        value=bool(ex.get("free")) or not (n_mc or n_tf or n_sa or n_tl), key=f"{prefix}_free") if not (n_mc or n_tf or n_sa or n_tl) else False
     return {"mc": [("" if x in ("-", "?", "_") else x) for x in mc], "tf": tf, "sa": sa, "tl": tl, "show_key": show_key, "_tl_imgs": tl_imgs, "free": free, "match": match}
@@ -4285,6 +4286,48 @@ def _match_items(blocks):
         if mt:
             out += [(a_, mt[1]) for a_ in mt[0]]
     return out
+
+
+
+def _parse_match_key(name, data, items):
+    """Đọc file đáp án ghép cột (bảng 'STT/Dụng cụ | Đáp án' có chữ cái hoặc nội dung mục Cột B; hoặc dòng '1-d', '2. g'). Trả về danh sách đáp án theo thứ tự mục Cột A, [] nếu không đọc được."""
+    if not items:
+        return []
+    ext = cr.ext_of(name)
+    try:
+        if ext == "docx":
+            blocks = _html_blocks(_docx_body(data))
+        elif ext == "txt":
+            blocks = ["<p>" + html.escape(l) + "</p>" for l in data.decode("utf-8", "replace").splitlines()]
+        else:
+            return []
+    except Exception:
+        return []
+    nrm = lambda t: re.sub(r"\s+", " ", re.sub(r"^\s*[a-zA-Z]\s*[.)]\s*", "", str(t))).strip().lower()
+    pairs = {}                                         # số thứ tự mục A -> chữ/nội dung đáp án
+    for h in blocks:
+        if h.lstrip().startswith("<table"):
+            for tr in re.findall(r"<tr\b.*?</tr>", h, re.S | re.I):
+                cells = [_plain(c) for c in re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", tr, re.S | re.I)]
+                m = re.match(r"\s*(\d+)\s*[.)]?", cells[0]) if cells else None
+                if m and len(cells) >= 2 and cells[-1]:
+                    pairs[int(m.group(1))] = cells[-1]
+        else:
+            for m in re.finditer(r"(?:^|[\s,;])(\d{1,2})\s*[-–:.)=]\s*([a-zA-Z])\b(?!\w)", _plain(h)):
+                pairs.setdefault(int(m.group(1)), m.group(2))
+    out = []
+    for i, (a_, opts) in enumerate(items):
+        got = pairs.get(i + 1)
+        pick = ""
+        if got:
+            g = got.strip()
+            pick = next((o for o in opts if nrm(o) == nrm(g) or o.strip().lower() == g.lower()), "")
+            if not pick:
+                lm = re.match(r"^([a-zA-Z])\s*(?:[.)]|$)", g)
+                if lm:
+                    pick = next((o for o in opts if re.match(r"^\s*" + lm.group(1) + r"\s*[.)]", o, re.I)), "")
+        out.append(pick)
+    return out if any(out) else []
 
 
 def _docx_blocks_for_sheet(data):
