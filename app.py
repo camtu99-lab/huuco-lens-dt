@@ -4435,6 +4435,9 @@ def answer_sheet_ui(a, atts=(), side=None):
         if _used:
             for e_ in plan:
                 e_[1][:] = [w for w in e_[1] if not (w[0] == "sa" and w[1] in _used)]
+    _bt = [_plain(h_) for h_ in (blocks or [])]
+    hide_mc = bool(blocks) and not plan and bool(sh["mc"]) and not any(re.match(r"[A-D]\s*[.)]\s*\S", t_) or re.search(r"\bA\s*[.)].+\bB\s*[.)].+\bC\s*[.)]", t_) for t_ in _bt)
+    hide_tf = bool(blocks) and not plan and bool(sh["tf"]) and not any(re.match(r"[a-d]\s*\)", t_) for t_ in _bt)
     o_m = _opts_of(aid)
     micro = bool(o_m["micro"]) and bool(plan) and not ws      # micro-quiz cần đề đã ghép được vào phiếu
     if mine and not st.session_state.get(f"_redo_{aid}"):
@@ -4495,7 +4498,7 @@ def answer_sheet_ui(a, atts=(), side=None):
                 st.info(tx("⚡ Micro-quiz: đề chỉ hiện từng câu một ở khung bên phải.", "⚡ Micro-quiz: the exam shows one question at a time on the right."))
             else:
                 _exam_viewer(au, atts)
-    _total = len(sh["mc"]) + sum(len(x) for x in sh["tf"]) + len(sh["sa"])
+    _total = (0 if hide_mc else len(sh["mc"])) + (0 if hide_tf else sum(len(x) for x in sh["tf"])) + len(sh["sa"])
     go = go_left = forced = False
     if o_m["micro"] and not micro:
         st.caption(tx("ℹ️ Micro-quiz cần file đề .docx đính kèm và ghép được ô trả lời vào đề (hiện chưa ghép được), nên bài này hiển thị bình thường.", "ℹ️ Micro-quiz needs the attached .docx exam to be matched with the answer boxes (it is not), so this one is shown normally."))
@@ -4567,15 +4570,15 @@ def answer_sheet_ui(a, atts=(), side=None):
                             _sa_free = _sa_free[len(_take):]
                             table_grid(_bi, _take)
                     _sa_skip = set(range(len(sh["sa"]))) - set(_sa_free)
-                    if not _sa_skip:
+                    if not _sa_skip and not (hide_mc and hide_tf):
                         st.caption(tx("Chọn đáp án ở phiếu dưới đây.", "Answer on the sheet below."))
-                if sh["mc"]:
+                if sh["mc"] and not hide_mc:
                     st.markdown("**" + tx("Phần I. Chọn 1 đáp án", "Part I. Pick one answer") + "**")
                     cols = st.columns(2 if side is not None else 3)
                     for i in range(len(sh["mc"])):
                         with cols[i % len(cols)]:
                             widget(("mc", i))
-                if sh["tf"]:
+                if sh["tf"] and not hide_tf:
                     st.markdown("**" + tx("Phần II. Đúng / Sai từng ý", "Part II. True / False per statement") + "**")
                     for i, items in enumerate(sh["tf"]):
                         st.markdown(tx(f"Câu {i + 1}", f"Q{i + 1}"))
@@ -4603,6 +4606,10 @@ def answer_sheet_ui(a, atts=(), side=None):
                "sa": [sa.get(i, "") for i in range(len(sh["sa"]))],
                "tl": [tl.get(i, "") for i in range(len(sh.get("tl", [])))]}
         miss = cr.missing_parts(sh, ans)
+        if hide_mc:
+            miss["mc"] = []
+        if hide_tf:
+            miss["tf"] = []
         if (miss["mc"] or miss["tf"] or miss["sa"]) and not go_left and not forced and not (mins and t0 and time.time() >= t0 + mins * 60 - 3):
             st.error(tx("⚠️ Em chưa làm đủ các ô nên chưa nộp được. Còn thiếu: ", "⚠️ Some answers are still empty, so it can't be submitted yet. Missing: ")
                      + cr.missing_text(miss, "vi" if i18n.lang() != "en" else "en"))
