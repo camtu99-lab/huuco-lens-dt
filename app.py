@@ -4211,6 +4211,7 @@ def _blank_table(h):
 
 
 _BLANK_LINE = re.compile(r"^[\s.…_·\-–]{6,}$")
+_HEAD_LINE = re.compile(r"(?i)\b(họ\s*(và)?\s*tên|lớp|trường|ngày|điểm|sbd|số\s*báo\s*danh|mã\s*đề|thời\s*gian|giáo\s*viên|nhận\s*xét|chữ\s*ký|học\s*sinh|name|class|date|score)\b")
 _BLANK_RUN = re.compile(r"(?:\.{3,}|…+|_{3,}|·{3,})")
 
 
@@ -4220,10 +4221,14 @@ def _blank_kind(h, prev=""):
     t = _plain(h)
     if not t or h.lstrip().startswith("<table"):
         return None, 0
+    if _HEAD_LINE.search(t):                         # dòng đầu đề (họ tên, lớp, điểm…) không phải câu hỏi
+        return None, 0
     if _BLANK_LINE.match(t):
+        if not (_Q_START.match(prev) or re.search(r"→|->|=|:\s*$|\?\s*$", prev) or _DRAW_CUE.search(prev)):
+            return None, 0                           # dòng chấm không đứng sau một câu hỏi: bỏ qua
         return ("draw" if _DRAW_CUE.search(prev) else "line"), 1
     runs = len(_BLANK_RUN.findall(t))
-    if runs:
+    if runs and (_Q_START.match(t) or _DRAW_CUE.search(t) or re.search(r"(?i)điền|hoàn thành|chỗ trống|viết", t)):
         return ("draw" if _DRAW_CUE.search(t) else "inline"), min(runs, 6)
     return None, 0
 
