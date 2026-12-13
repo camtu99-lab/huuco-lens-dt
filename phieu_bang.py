@@ -97,6 +97,18 @@ CSS = """<style>
 [class*="st-key-wsrows"] [data-testid="stMarkdownContainer"]{margin-bottom:0!important}
 [class*="st-key-wsrows"] .stElementContainer{margin:0!important}
 [class*="st-key-wsrows"] [data-testid="stVerticalBlock"]{gap:0!important;justify-content:center}
+/* Khóa màu theo hình mẫu, kể cả khi app đang ở nền tối */
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]){background:#fefefe!important;color-scheme:light}
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) *, html body .block-container .ws-wrap, html body .block-container .ws-wrap *{color:#0b1f44!important;-webkit-text-fill-color:#0b1f44!important}
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) .ws-ban, html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) .ws-head, html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) .ws-step{color:#0b2a5b!important;-webkit-text-fill-color:#0b2a5b!important}
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) .ws-step b, html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [data-testid="stFileUploaderDropzone"] button, html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [data-testid="stFileUploaderDropzone"] button *, html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [data-testid="stFileUploaderDropzone"] button::after,
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [class*="st-key-wsgo"] button, html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [class*="st-key-wsgo"] button *{color:#fff!important;-webkit-text-fill-color:#fff!important}
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [data-testid="stFileUploaderDropzoneInstructions"]::after{color:#6b7280!important;-webkit-text-fill-color:#6b7280!important}
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [data-testid="stFileUploaderDropzoneInstructions"]::before{-webkit-text-fill-color:#0b1f44!important}
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [class*="st-key-wsrows"] :is([data-baseweb="input"],[data-baseweb="base-input"],[data-testid="stTextInputRootElement"],input){background:#fff!important;background-color:#fff!important;box-shadow:none!important}
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [class*="st-key-wsrows"] :is([data-testid="stTextInputRootElement"],[data-baseweb="input"]){border:1px solid #c3ccda!important;border-radius:10px!important}
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [class*="st-key-wsrows"] input{caret-color:#0b1f44!important}
+html body .block-container [data-testid="stForm"]:has([class*="st-key-wscard"]) [class*="st-key-wsrows"] input::placeholder{color:#6b7280!important;-webkit-text-fill-color:#6b7280!important}
 </style>"""
 
 FLASK = ('<svg width="48" height="52" viewBox="0 0 48 52"><path d="M17 4h14M20 4v15L6 43q-3 6 4 6h28q7 0 4-6L28 19V4" fill="#fff" stroke="#1f5fa8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>'
