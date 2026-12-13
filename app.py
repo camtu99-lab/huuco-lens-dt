@@ -4181,12 +4181,37 @@ def _blank_kind(h, prev=""):
     return None, 0
 
 
+
+_MATCH_A = re.compile(r"^\s*(?:cột\s*)?a\b", re.I)
+_MATCH_B = re.compile(r"^\s*(?:cột\s*)?b\b", re.I)
+
+
+def _match_table(h):
+    """Bảng ghép nối 'Cột A | Cột B' (cả hai cột đều có chữ): trả về ([mục cột A], [mục cột B]) hoặc None."""
+    if not h.lstrip().startswith("<table"):
+        return None
+    rows = [re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", tr, re.S | re.I) for tr in re.findall(r"<tr\b.*?</tr>", h, re.S | re.I)]
+    rows = [r for r in rows if r]
+    if len(rows) < 3:
+        return None
+    head = [_plain(c) for c in rows[0]]
+    ia = next((i for i, t in enumerate(head) if _MATCH_A.match(t)), None)
+    ib = next((i for i, t in enumerate(head) if _MATCH_B.match(t)), None)
+    if ia is None or ib is None or ia == ib:
+        return None
+    A = [_plain(r[ia]) for r in rows[1:] if ia < len(r) and _plain(r[ia])]
+    B = [_plain(r[ib]) for r in rows[1:] if ib < len(r) and _plain(r[ib])]
+    return (A, B) if len(A) >= 2 and len(B) >= 2 else None
+
+
 def exam_submit_kinds(blocks):
     """Tóm tắt cho giáo viên: đề có bao nhiêu chỗ điền khuyết / câu vẽ / bảng trống để báo cách học sinh nộp."""
     out = {"fill": 0, "draw": 0, "table": 0}
     prev = ""
     for h in blocks or []:
-        if _blank_table(h):
+        if _match_table(h):
+            out["match"] = out.get("match", 0) + 1
+        elif _blank_table(h):
             out["table"] += 1
         k, c = _blank_kind(h, prev)
         if k in ("line", "inline"):
@@ -4341,16 +4366,17 @@ def answer_sheet_ui(a, atts=(), side=None):
                          index=None, horizontal=True, key=f"st_{aid}_{n}_{w[1]}_{w[2]}", label_visibility="collapsed" if plan else "visible")
             tf[(w[1], w[2])] = None if v is None else v == tx("Đúng", "True")
         elif k == "tl":
-            tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
-                                    height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây.", "Type your answer here."))
-            _exts = sorted(cr.ALLOWED_EXT)
-            for _f in st.file_uploader(tx(f"📎 Đính kèm tệp bài làm câu {w[1] + 1} (ảnh chụp bài viết tay, PDF, Word…)", f"📎 Attach your work for Q{w[1] + 1} (photo of handwriting, PDF, Word…)"),
-                                       type=_exts, accept_multiple_files=True, key=f"slf_{aid}_{n}_{w[1]}",
-                                       help=tx(f"Tối đa {cr.MAX_FILE // 1000} KB mỗi tệp (ảnh png/jpg sẽ tự nén). Tệp được gửi khi em bấm Nộp bài.",
-                                               f"Up to {cr.MAX_FILE // 1000} KB per file (png/jpg photos are auto-compressed). Files are sent when you press Submit.")) or []:
-                ess_files.append((w[1], _f))
-        elif ws:
-            sa[w[1]] = st.text_input(f"Dòng {w[1] + 1}", key=f"ss_{aid}_{n}_{w[1]}", max_chars=60, placeholder="Nhập số…" if "số" in ws["ans_name"].lower() else "Nhập đáp án…", label_visibility="collapsed")
+            t_type, t_file = st.tabs([tx("⌨️ Gõ bài làm", "⌨️ Type"), tx("📷 Tải ảnh / file bài làm", "📷 Upload photo / file")])
+            with t_type:
+                tl[w[1]] = st.text_area(tx(f"✍️ Bài làm câu {w[1] + 1} (tự luận, giáo viên chấm)", f"✍️ Your answer to Q{w[1] + 1} (essay, graded by your teacher)"), key=f"sl_{aid}_{n}_{w[1]}",
+                                        height=170, max_chars=cr.TL_CHARS, placeholder=tx("Gõ bài làm vào đây.", "Type your answer here."))
+            with t_file:
+                _exts = sorted(cr.ALLOWED_EXT)
+                for _f in st.file_uploader(tx(f"📎 Ảnh chụp bài viết tay, PDF, Word… cho câu {w[1] + 1}", f"📎 Photo of handwriting, PDF, Word… for Q{w[1] + 1}"),
+                                           type=_exts, accept_multiple_files=True, key=f"slf_{aid}_{n}_{w[1]}",
+                                           help=tx(f"Tối đa {cr.MAX_FILE // 1000} KB mỗi tệp (ảnh png/jpg sẽ tự nén). Tệp được gửi khi em bấm Nộp bài.",
+                                                   f"Up to {cr.MAX_FILE // 1000} KB per file (png/jpg photos are auto-compressed). Files are sent when you press Submit.")) or []:
+                    ess_files.append((w[1], _f))
         else:
             sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60,
                                    placeholder=tx("Nhập đáp án của em", "Type your answer") if plan else None, label_visibility="collapsed" if plan else "visible")
@@ -4390,6 +4416,18 @@ def answer_sheet_ui(a, atts=(), side=None):
     def show_blk(h):
         """Hiện một khối của đề; nếu là chỗ trống thì thay bằng ô nộp đúng dạng: dòng chấm -> ô gõ, câu vẽ -> tải ảnh, chỗ …… giữa câu -> ô gõ."""
         kind, cnt = _blank_kind(h, fill_state["prev"])
+        mt_ = _match_table(h)
+        if mt_:
+            _show_html(h)
+            fill_state["m"] = fill_state.get("m", 0) + 1
+            st.markdown("**" + tx("🔗 Ghép mỗi mục Cột A với một mục Cột B", "🔗 Match each item in column A with one in column B") + "**")
+            for ia_, a_ in enumerate(mt_[0]):
+                c1_, c2_ = st.columns([3, 2], vertical_alignment="center")
+                c1_.markdown(f"{ia_ + 1}. {html.escape(a_)}")
+                v_ = c2_.selectbox(f"{ia_ + 1}. {a_[:40]}", mt_[1], index=None, placeholder=tx("Chọn…", "Pick…"), key=f"mt_{aid}_{n}_{fill_state['m']}_{ia_}", label_visibility="collapsed")
+                if v_:
+                    fill_ans.append((f"ghép {ia_ + 1}", f"{a_} → {v_}"))
+            return
         if kind is None:
             if _plain(h) and not h.lstrip().startswith("<table"):
                 fill_state["prev"] = _plain(h)
@@ -4412,7 +4450,9 @@ def answer_sheet_ui(a, atts=(), side=None):
                     st.image(f_, width=200)
                     ctct_files.append((f"Câu {lab}", f_))
             else:
-                v_ = st.text_input(tx(f"✍️ Điền vào chỗ trống (câu {lab})", f"✍️ Fill in the blank (Q{lab})"), key=f"fbt_{aid}_{n}_{k_}", max_chars=200,
+                _bi_ = fill_state.get("i", 0) + 1 if kind == "inline" else 0
+                fill_state["i"] = _bi_ if kind == "inline" and _bi_ < cnt else 0
+                v_ = st.text_input((f"({_bi_}) " if kind == "inline" else "") + tx(f"✍️ Điền vào chỗ trống (câu {lab})", f"✍️ Fill in the blank (Q{lab})"), key=f"fbt_{aid}_{n}_{k_}", max_chars=200,
                                    label_visibility="collapsed" if kind == "line" else "visible",
                                    placeholder=tx("Gõ phần em điền, ví dụ: C6H5NO2 + H2O", "Type what goes in the blank"))
                 if v_.strip():
@@ -4633,7 +4673,7 @@ def answer_sheet_ui(a, atts=(), side=None):
                     bad_f.append(f"{f_.name}: {e}")
             if fill_ans:
                 try:
-                    cr.add_file(au, aid, cr.SUBF, "Bài điền khuyết.txt", "text/plain", "\n".join(f"Câu {l_}: {v_}" for l_, v_ in fill_ans).encode("utf-8"), _now().strftime("%Y-%m-%d %H:%M"))
+                    cr.add_file(au, aid, cr.SUBF, "Bài điền khuyết và ghép nối.txt", "text/plain", "\n".join((f"Câu {l_}: {v_}" if str(l_).isdigit() else f"{l_}: {v_}") for l_, v_ in fill_ans).encode("utf-8"), _now().strftime("%Y-%m-%d %H:%M"))
                 except (cr.Denied, OSError) as e:
                     bad_f.append(f"Bài điền khuyết: {e}")
             for lab_, v_ in ctct_texts[:cr.MAX_ATT]:
@@ -9428,6 +9468,7 @@ def teacher_assign_ui():
             _k = {}
         _msg = [t for c, t in ((_k.get("fill"), tx(f"{_k.get('fill')} chỗ điền khuyết/dòng chấm → ô gõ", f"{_k.get('fill')} fill-in blank(s) → text box")),
                                (_k.get("draw"), tx(f"{_k.get('draw')} câu vẽ/viết CTCT → ô tải ảnh", f"{_k.get('draw')} drawing question(s) → photo upload")),
+                               (_k.get("match"), tx(f"{_k.get('match')} bảng ghép Cột A–B → ô chọn", f"{_k.get('match')} matching table(s) → dropdowns")),
                                (_k.get("table"), tx(f"{_k.get('table')} bảng có ô trống → mỗi ô trống tự thành ô gõ hoặc tải ảnh", f"{_k.get('table')} table(s) with blanks → typed or photo cells"))) if c]
         if _msg:
             st.info(tx("🧩 App nhận diện trong đề: ", "🧩 Detected in the exam: ") + "; ".join(_msg) + tx(". Phần điền khuyết/vẽ được lưu kèm bài nộp để thầy cô xem và chấm.", ". These are saved with the submission for you to grade."))
