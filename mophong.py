@@ -393,7 +393,10 @@ def vsat_ui(ask_ai, teacher, who):
     if teacher:
         with st.expander("➕ Thêm đề"):
             _add_exam(ask_ai)
-    files = {"Đề mẫu": Path(__file__).with_name("vsat_de.json"), **{p.stem: p for p in sorted(_DIR.glob("*.json"))}}
+    files = {p.stem: p for p in sorted(_DIR.glob("*.json"))}
+    if not files:
+        st.info("Chưa có đề nào." + (" Hãy thêm đề ở phần phía trên." if teacher else " Hãy nhờ giáo viên thêm đề."))
+        return
     pick = st.selectbox("Chọn đề", list(files))
     if st.toggle("Bắt đầu làm bài"):
         de = json.loads(files[pick].read_text(encoding="utf-8"))

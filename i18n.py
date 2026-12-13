@@ -165,10 +165,10 @@ EN = {
     "Chụp phương trình": "Photograph the equation",
     "Mã SMILES": "SMILES code",
     "Ví dụ: CC(=O)O": "e.g. CC(=O)O",
-    "Chọn ảnh công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)":
-        "Choose a formula image (clear writing, light background, one compound per image)",
-    "Chụp công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)":
-        "Photograph the formula (clear writing, light background, one compound per image)",
+    "Chọn ảnh công thức":
+        "Choose a formula image",
+    "Chụp công thức":
+        "Photograph the formula",
     "Chọn ảnh sơ đồ tư duy vẽ tay (đủ sáng, chụp thẳng góc, chữ rõ nét)":
         "Choose a hand-drawn mind-map image (good light, straight-on, clear text)",
     "Chụp sơ đồ vẽ tay (đủ sáng, chụp thẳng góc, chữ rõ nét)":
@@ -217,8 +217,8 @@ EN = {
     "Nhập bằng giọng nói": "Voice input",
     "Bấm micro để nói, nói xong bấm dừng": "Click the mic to speak, click again to stop",
     "Chưa nhận dạng được công thức trong ảnh.": "Could not recognise a formula in the image.",
-    "Mã SMILES không hợp lệ. Hãy sửa ở ô bên dưới rồi bấm Phân tích lại.":
-        "Invalid SMILES. Fix it in the box below and press Analyze again.",
+    "Mã SMILES không hợp lệ. Hãy nhập lại công thức ở mục Nhập công thức.":
+        "Invalid SMILES. Please re-enter the formula under Enter formula.",
     "**Không phải** phản ứng oxi hóa khử.": "This is **not** a redox reaction.",
     "Không tìm thấy phương trình phản ứng nào trong dữ liệu đầu vào.": "No reaction equation found in the input.",
     "Không đọc được một trong hai chất. Hãy kiểm tra lại ảnh hoặc nhập SMILES.":

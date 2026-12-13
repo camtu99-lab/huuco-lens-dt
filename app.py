@@ -407,7 +407,7 @@ def render(r: dict, from_image: bool):
         st.warning("Chưa nhận dạng được công thức trong ảnh.")
     mol, num = chem_numbers(smiles) if smiles else (None, None)
     if smiles and mol is None:
-        st.error("Mã SMILES không hợp lệ. Hãy sửa ở ô bên dưới rồi bấm Phân tích lại.")
+        st.error("Mã SMILES không hợp lệ. Hãy nhập lại công thức ở mục Nhập công thức.")
     c1, c2 = st.columns(2)
     with c1:
         if mol is not None:
@@ -1723,6 +1723,408 @@ def answer_of(r):
             "tat_ca": sum(x["stereo"] for x in k)}.get(lt, len(k))
 
 
+CHAIN = ["", "met", "et", "prop", "but", "pent", "hex", "hept", "oct", "non", "đec"]
+HALO = {"F": "flo", "Cl": "clo", "Br": "brom", "I": "iot"}
+MULTI = ["", "", "đi", "tri", "tetra", "penta", "hexa"]
+COMMON_NAME = {
+    "2-metylpropan-1-ol": "isobutyl ancol", "2-metylpropan-2-ol": "tert-butyl ancol", "metanal": "anđehit fomic",
+    "etanal": "anđehit axetic", "propanal": "anđehit propionic", "propanon": "axeton", "axit metanoic": "axit fomic",
+    "axit etanoic": "axit axetic", "axit propanoic": "axit propionic", "axit butanoic": "axit butiric",
+    "axit 2-metylpropanoic": "axit isobutiric", "2-metylpropan": "isobutan", "2-metylbutan": "isopentan",
+    "2,2-đimetylpropan": "neopentan", "eten": "etilen", "propen": "propilen", "etin": "axetilen",
+}
+AROMATIC = {"Cc1ccccc1": "toluen", "CCc1ccccc1": "etylbenzen", "Cc1ccccc1C": "o-xilen", "Cc1cccc(C)c1": "m-xilen",
+            "Cc1ccc(C)cc1": "p-xilen", "OCc1ccccc1": "ancol benzylic", "COc1ccccc1": "metyl phenyl ete",
+            "Cc1ccccc1O": "o-crezol", "Cc1cccc(O)c1": "m-crezol", "Cc1ccc(O)cc1": "p-crezol"}
+AROMATIC_FORMULA = {"toluen": "C6H5-CH3", "etylbenzen": "C6H5-CH2-CH3", "o-xilen": "o-CH3-C6H4-CH3", "m-xilen": "m-CH3-C6H4-CH3",
+                    "p-xilen": "p-CH3-C6H4-CH3", "ancol benzylic": "C6H5-CH2-OH", "metyl phenyl ete": "C6H5-O-CH3",
+                    "o-crezol": "o-CH3-C6H4-OH", "m-crezol": "m-CH3-C6H4-OH", "p-crezol": "p-CH3-C6H4-OH"}
+TITLE = {"ankan": "ankan", "anken": "anken (có liên kết C=C)", "ankin": "ankin/ankađien", "ancol": "ancol (có nhóm -OH)",
+         "ete": "ete (có liên kết C-O-C)", "anđehit": "anđehit (có nhóm -CHO)", "xeton": "xeton (có nhóm >C=O)",
+         "axit": "axit cacboxylic (có nhóm -COOH)", "este": "este (có nhóm -COO-)", "amin": "amin",
+         "halogen": "dẫn xuất halogen", "thơm": "hợp chất thơm"}
+
+
+def _carbons(m, start, blocked=()):
+    seen, todo = {start}, [start]
+    while todo:
+        for n in m.GetAtomWithIdx(todo.pop()).GetNeighbors():
+            i = n.GetIdx()
+            if n.GetSymbol() == "C" and i not in seen and i not in blocked:
+                seen.add(i)
+                todo.append(i)
+    return seen
+
+
+def _order(m, i, j):
+    return int(m.GetBondBetweenAtoms(i, j).GetBondTypeAsDouble())
+
+
+def _alkyl(m, i, parent):
+    """Tên gốc hiđrocacbon gắn vào parent qua nguyên tử i; None nếu gốc quá phức tạp."""
+    def nbs(a, p):
+        return [n for n in m.GetAtomWithIdx(a).GetNeighbors() if n.GetIdx() != p]
+    size, stack, multi, branch = 0, [(i, parent)], [], []
+    while stack:
+        a, p = stack.pop()
+        size += 1
+        kids = nbs(a, p)
+        if any(k.GetSymbol() != "C" for k in kids):
+            return None
+        if len(kids) > 1:
+            branch.append((a, len(kids)))
+        for k in kids:
+            if _order(m, a, k.GetIdx()) > 1:
+                multi.append((a, _order(m, a, k.GetIdx())))
+            stack.append((k.GetIdx(), a))
+    if multi:
+        if size in (2, 3) and multi == [(i if size == 2 else multi[0][0], 2)] and not branch:
+            return "vinyl" if size == 2 else ("anlyl" if multi[0][0] != i else None)
+        return None
+    if not branch:
+        return CHAIN[size] + "yl" if size < len(CHAIN) else None
+    first = len(nbs(i, parent))
+    if size == 3:
+        return "isopropyl"
+    if size == 4:
+        return "tert-butyl" if first == 3 else "sec-butyl" if first == 2 else "isobutyl"
+    return None
+
+
+def _chain(m, carbons, main=None, fixed=False):
+    """Chọn mạch chính và đánh số. main: C mang nhóm chức; fixed: C đó phải là số 1."""
+    adj = {i: [n.GetIdx() for n in m.GetAtomWithIdx(i).GetNeighbors() if n.GetIdx() in carbons] for i in carbons}
+    best = None
+
+    def walk(path):
+        yield path
+        for n in adj[path[-1]]:
+            if n not in path:
+                yield from walk(path + [n])
+
+    for start in ([main] if fixed else carbons):
+        for path in walk([start]):
+            if main is not None and main not in path:
+                continue
+            subs, bad = [], False
+            for pos, i in enumerate(path, 1):
+                for n in m.GetAtomWithIdx(i).GetNeighbors():
+                    s_ = n.GetSymbol()
+                    if n.GetIdx() in path or (s_ not in HALO and n.GetIdx() not in carbons):
+                        continue
+                    nm = HALO.get(s_) or _alkyl(m, n.GetIdx(), i)
+                    bad = bad or nm is None or _order(m, i, n.GetIdx()) > 1
+                    subs.append((pos, nm or ""))
+            if bad:
+                continue
+            db = [p for p in range(1, len(path)) if _order(m, path[p - 1], path[p]) == 2]
+            tb = [p for p in range(1, len(path)) if _order(m, path[p - 1], path[p]) == 3]
+            key = (-len(db + tb), -len(path), -len(subs), path.index(main) if main is not None else 0,
+                   sorted(db + tb), sorted(p for p, _ in subs), [p for p, _ in sorted(subs, key=lambda x: x[1])])
+            if best is None or key < best[0]:
+                best = (key, path, subs, db, tb)
+    if best is None or len(best[1]) >= len(CHAIN):
+        return None
+    _, path, subs, db, tb = best
+    n, group = len(path), {}
+    for pos, nm in subs:
+        group.setdefault(nm, []).append(pos)
+    prefix = "-".join((f"{','.join(map(str, sorted(v)))}-" if n > 1 and not (n == 2 and len(subs) == 1) else "") + MULTI[len(v)] + nm
+                      for nm, v in sorted(group.items()))
+    stem = CHAIN[n]
+    if db or tb:
+        if len(db) > 1:
+            stem += "a"
+        for locs, end in ((db, "en"), (tb, "in")):
+            if locs:
+                word = MULTI[len(locs)] + end
+                stem += f"-{','.join(map(str, locs))}-{word}" if n > 3 else word
+    else:
+        stem += "an"
+    return prefix, stem, (path.index(main) + 1 if main is not None else 0), n
+
+
+def _join(prefix, stem, suffix, loc, n):
+    return prefix + stem + (f"-{loc}-{suffix}" if n > 2 else suffix)
+
+
+def iso_info(smi):
+    """(loại, tên, ghi chú bậc) của một đồng phân; tên None nếu máy chưa đặt tên được."""
+    m = Chem.MolFromSmiles(smi)
+    can = Chem.MolToSmiles(m, isomericSmiles=False)
+    for k, v in AROMATIC.items():
+        if Chem.CanonSmiles(k) == can:
+            return "thơm", v, ""
+    syms = [a.GetSymbol() for a in m.GetAtoms()]
+    if m.GetRingInfo().NumRings() or set(syms) - {"C", "O", "N", *HALO}:
+        return None, None, ""
+    hetero = [a for a in m.GetAtoms() if a.GetSymbol() in "ON"]
+    cs = {a.GetIdx() for a in m.GetAtoms() if a.GetSymbol() == "C"}
+
+    def match(p):
+        return m.GetSubstructMatches(Chem.MolFromSmarts(p))
+    if not hetero:
+        r = _chain(m, cs)
+        if not r:
+            return None, None, ""
+        prefix, stem, _, _ = r
+        if any(s_ in HALO for s_ in syms):
+            return "halogen", prefix + stem, ""
+        kind = "ankan" if stem.endswith("an") else "anken" if stem.endswith("en") and "đi" not in stem else "ankin"
+        return kind, prefix + stem, ""
+    if any(s_ in HALO for s_ in syms):
+        return None, None, ""
+    for kind, patt, size in (("axit", "[CX3](=O)[OX2H1]", 2), ("este", "[CX3](=O)[OX2][#6]", 2),
+                             ("anđehit", "[CX3;H1,H2]=O", 1), ("xeton", "[#6][CX3](=O)[#6]", 1)):
+        hit = match(patt)
+        if not hit or len(hetero) != size:
+            continue
+        c = hit[0][1] if kind == "xeton" else hit[0][0]
+        if kind == "este":
+            o, rc = hit[0][2], hit[0][3]
+            alkyl, r = _alkyl(m, rc, o), _chain(m, _carbons(m, c, (rc,)), c, True)
+            if not alkyl or not r:
+                return "este", None, ""
+            acyl = r[0] + r[1] + "oat"
+            acyl = {"metanoat": "fomat", "etanoat": "axetat", "propanoat": "propionat"}.get(acyl, acyl)
+            return kind, f"{alkyl} {acyl}", ""
+        r = _chain(m, cs, c, kind != "xeton")
+        if not r:
+            return kind, None, ""
+        prefix, stem, loc, n = r
+        if kind == "axit":
+            return kind, "axit " + prefix + stem + "oic", ""
+        if kind == "anđehit":
+            return kind, prefix + stem + "al", ""
+        return kind, prefix + stem + (f"-{loc}-on" if n > 3 else "on"), ""
+    if len(hetero) != 1:
+        return None, None, ""
+    x = hetero[0]
+    nbs = [n.GetIdx() for n in x.GetNeighbors()]
+    if any(b.GetBondTypeAsDouble() != 1 for b in x.GetBonds()):
+        return None, None, ""
+    if x.GetSymbol() == "O" and len(nbs) == 2:
+        names = [_alkyl(m, i, x.GetIdx()) for i in nbs]
+        if not all(names):
+            return "ete", None, ""
+        a, b = sorted(names)
+        return "ete", (f"đi{a} ete" if a == b else f"{a} {b} ete"), ""
+    degree = ["", "I", "II", "III"]
+    if x.GetSymbol() == "O":
+        c = nbs[0]
+        r = _chain(m, cs, c)
+        deg = max(1, sum(n.GetSymbol() == "C" for n in m.GetAtomWithIdx(c).GetNeighbors()))
+        if not r:
+            return "ancol", None, ""
+        return "ancol", _join(r[0], r[1], "ol", r[2], r[3]), "ancol bậc " + degree[deg]
+    parts = sorted((( len(_carbons(m, i)), i) for i in nbs), reverse=True)
+    c = parts[0][1]
+    r = _chain(m, _carbons(m, c), c)
+    others = [_alkyl(m, i, x.GetIdx()) for _, i in parts[1:]]
+    if not r or not all(others):
+        return "amin", None, ""
+    n_part = ""
+    if others:
+        a = sorted(others)
+        n_part = (f"N,N-đi{a[0]}" if len(a) == 2 and a[0] == a[1] else "-".join("N-" + i for i in a))
+    name = _join(r[0], r[1], "amin", r[2], r[3])
+    return "amin", n_part + name, "amin bậc " + degree[len(nbs)]
+
+
+def _alcohol_old(smi):
+    """(tên, bậc, số nhánh, CTCT thu gọn) của ancol no, đơn chức, mạch hở. None nếu không thuộc loại này."""
+    m = Chem.MolFromSmiles(smi)
+    if m is None or m.GetRingInfo().NumRings() or any(b.GetBondTypeAsDouble() != 1 for b in m.GetBonds()):
+        return None
+    oxy = [a for a in m.GetAtoms() if a.GetSymbol() == "O"]
+    if len(oxy) != 1 or oxy[0].GetDegree() != 1 or any(a.GetSymbol() not in "CO" for a in m.GetAtoms()):
+        return None
+    adj = {a.GetIdx(): [n.GetIdx() for n in a.GetNeighbors() if n.GetSymbol() == "C"]
+           for a in m.GetAtoms() if a.GetSymbol() == "C"}
+    c_oh = oxy[0].GetNeighbors()[0].GetIdx()
+
+    def walk(path):
+        yield path
+        for n in adj[path[-1]]:
+            if n not in path:
+                yield from walk(path + [n])
+
+    def branch(i, parent):
+        kids = [n for n in adj[i] if n != parent]
+        size, linear = 1, len(kids) <= 1
+        for n in kids:
+            s_, l_ = branch(n, i)
+            size, linear = size + s_, linear and l_
+        return size, linear
+
+    def sub_name(i, parent):
+        size, linear = branch(i, parent)
+        if linear:
+            return CHAIN[size] + "yl"
+        kids = [n for n in adj[i] if n != parent]
+        return "isopropyl" if size == 3 and len(kids) == 2 else None
+
+    best = None
+    for start in adj:
+        for path in walk([start]):
+            if c_oh not in path:
+                continue
+            subs = [(pos, sub_name(n, i)) for pos, i in enumerate(path, 1) for n in adj[i] if n not in path]
+            if any(nm is None for _, nm in subs):
+                continue
+            key = (-len(path), -len(subs), path.index(c_oh) + 1, sorted(p for p, _ in subs),
+                   [p for p, nm in sorted(subs, key=lambda x: x[1])])
+            if best is None or key < best[0]:
+                best = (key, path, subs)
+    if best is None or len(best[1]) >= len(CHAIN):
+        return None
+    _, path, subs = best
+    group = {}
+    for pos, nm in subs:
+        group.setdefault(nm, []).append(pos)
+    prefix = "-".join(f"{','.join(map(str, sorted(v)))}-{['', '', 'đi', 'tri', 'tetra', 'penta'][len(v)]}{nm}"
+                      for nm, v in sorted(group.items()))
+    n = len(path)
+    name = prefix + CHAIN[n] + ("anol" if n <= 2 else f"an-{path.index(c_oh) + 1}-ol")
+
+    def cond(i, came):
+        h = m.GetAtomWithIdx(i).GetTotalNumHs()
+        return "C" + ("" if h == 0 else "H" if h == 1 else f"H{h}")
+
+    def side(i, parent):   # nhóm nhánh viết trong ngoặc
+        return cond(i, parent) + "".join(side(x, i) if len(adj[i]) == 2 else f"({side(x, i)})" for x in adj[i] if x != parent)
+
+    parts = []
+    for k in range(n - 1, -1, -1):   # viết mạch sao cho -OH nằm về phía bên phải như SGK
+        i = path[k]
+        txt = cond(i, None)
+        if i == c_oh and k != 0:
+            txt += "(OH)"
+        txt += "".join(f"({side(x, i)})" for x in adj[i] if x not in path)
+        if i == c_oh and k == 0:
+            txt += "-OH"
+        parts.append(txt)
+    degree = max(1, len(adj[c_oh]))
+    formula = "-".join(parts).translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉"))
+    return name, degree, len(subs), formula
+
+
+def alcohol_formula(smi):
+    r = _alcohol_old(smi)
+    return r[3] if r else None
+
+
+def english_name(name):
+    """Đổi tên tiếng Việt do máy đặt sang tên tiếng Anh (IUPAC)."""
+    special = {"o-xilen": "o-xylene", "m-xilen": "m-xylene", "p-xilen": "p-xylene", "toluen": "toluene", "etylbenzen": "ethylbenzene",
+               "ancol benzylic": "benzyl alcohol", "metyl phenyl ete": "methyl phenyl ether",
+               "o-crezol": "o-cresol", "m-crezol": "m-cresol", "p-crezol": "p-cresol"}
+    if name in special:
+        return special[name]
+    n = name
+    for pat, new in ((r"met(?=yl|an)", "meth"), (r"(?<![axmh])et(?=yl|an|en|in)", "eth"), (r"đ", "d"), (r"anlyl", "allyl"),
+                     (r"clo", "chloro"), (r"brom", "bromo"), (r"flo", "fluoro"), (r"iot(?!h)", "iodo"), (r"\bete$", "ether"),
+                     (r"fomat$", "formate"), (r"axetat$", "acetate"), (r"propionat$", "propionate"), (r"oat$", "oate"),
+                     (r"amin$", "amine"), (r"(?<!am)in$", "yne"), (r"an$", "ane"), (r"en$", "ene"), (r"on$", "one")):
+        n = re.sub(pat, new, n)
+    return n[5:] + " acid" if n.startswith("axit ") else n
+
+
+EN_COMMON = {"isobutyl ancol": "isobutyl alcohol", "tert-butyl ancol": "tert-butyl alcohol", "anđehit fomic": "formaldehyde",
+             "anđehit axetic": "acetaldehyde", "anđehit propionic": "propionaldehyde", "axeton": "acetone", "axit fomic": "formic acid",
+             "axit axetic": "acetic acid", "axit propionic": "propionic acid", "axit butiric": "butyric acid",
+             "axit isobutiric": "isobutyric acid", "isobutan": "isobutane", "isopentan": "isopentane", "neopentan": "neopentane",
+             "etilen": "ethylene", "propilen": "propylene", "axetilen": "acetylene"}
+
+
+@st.cache_data(show_spinner=False, max_entries=600)
+def tts_mp3(text, lang):
+    """Âm thanh giọng Google (base64). Lỗi mạng thì ném lỗi nên không bị nhớ vào bộ đệm."""
+    from gtts import gTTS
+    buf = io.BytesIO()
+    gTTS(text, lang=lang[:2], timeout=6).write_to_fp(buf)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+VI_SOUND = [(r"anđehit", "an đê hít"), (r"ancol", "an côn"), (r"axit", "a xít"), (r"axetat", "a xê tát"), (r"fomat", "pho mát"),
+            (r"propionat", "prô pi ô nát"), (r"oat\b", " ô át"), (r"oic\b", " ô íc"), (r"metyl", " mê tin "), (r"etyl", " ê tin "),
+            (r"propyl", " prô pin "), (r"butyl", " bu tin "), (r"met(?=an)", " mê t"), (r"(?<![axm])et(?=an|en|in)", " ê t"),
+            (r"prop", " prô p"), (r"but", " bu t"), (r"pent", " pen t"), (r"hex", " héc x"), (r"ete\b", " ê te"),
+            (r"amin\b", " a min"), (r"ol\b", " ôn"), (r"al\b", " an")]
+
+
+def vi_say(name):
+    """Phiên âm tên chất để giọng tiếng Việt đọc từng âm cho rõ."""
+    t = name
+    for pat, new in VI_SOUND:
+        t = re.sub(pat, new, t)
+    t = re.sub(r"\b([pt]|bu t|prô p|pen t) (?=[aei])", r"\1", t)   # ghép phụ âm với vần: "bu t an" thành "bu tan"
+    t = re.sub(r"(mê|ê|bu|prô|pen) t(?=[aei])", r"\1 t", t)
+    return " ".join(t.replace("-", " , ").split())
+
+
+def speak_buttons(rows):
+    """Nút đọc tên bằng giọng máy của trình duyệt. rows: [(nhãn nút, chữ đọc, mã giọng)]."""
+    btns, online = [], True
+    for label, text, lang in rows:
+        say = text.replace("-", ", ") if lang.startswith("en") else text   # ngắt nhẹ giữa các phần của tên
+        mp3 = ""
+        if online:
+            try:
+                mp3 = tts_mp3(say, lang)
+            except Exception:
+                online = False   # không gọi được Google: dùng giọng của trình duyệt
+        data = html.escape(json.dumps([say, lang, mp3]), quote=True)
+        btns.append(f'<button data-s="{data}" onclick="doc(this)">🔊 {html.escape(label)}</button>')
+    page = (
+        "<style>body{margin:0;font-family:sans-serif}button{margin:0 6px 6px 0;padding:6px 12px;border-radius:8px;cursor:pointer;"
+        "border:1px solid #0e7490;background:#ecfeff;color:#083344;font-size:14px;font-weight:600}</style>" + "".join(btns)
+        + "<script>let au=null;function doc(b){const d=JSON.parse(b.dataset.s),s=window.speechSynthesis;"
+          "if(au)au.pause();if(d[2]){au=new Audio('data:audio/mpeg;base64,'+d[2]);au.play();return}"
+          "if(!s){alert('Trình duyệt này không hỗ trợ đọc.');return}s.cancel();const u=new SpeechSynthesisUtterance(d[0]);"
+          "u.lang=d[1];u.rate=0.95;u.pitch=1.1;const all=s.getVoices().filter(x=>x.lang.replace('_','-')===d[1]);"
+          "const v=all.find(x=>/Google|Natural|Aria|Jenny|Zira|Samantha/.test(x.name))||all[0];if(v)u.voice=v;s.speak(u)}</script>")
+    height = min(46 * len(rows) + 8, 330)
+    if hasattr(st, "iframe"):   # bản Streamlit mới; st.components.v1.html sẽ bị gỡ
+        st.iframe(page, height=height)
+    else:
+        components.html(page, height=height, scrolling=True)
+
+
+def render_named(kept, ai=None):
+    """Liệt kê từng đồng phân: tên, tên thường gọi, bậc, công thức thu gọn; gom theo loại chất."""
+    if not kept or len(kept) > 60:
+        return
+    groups = {}
+    for k in kept:
+        kind, name, note = iso_info(k["smiles"])
+        smi = k["smiles"]
+        formula = smiles_to_condensed(smi) or smi
+        if kind == "ancol" and name:
+            formula = alcohol_formula(smi) or formula
+        formula = AROMATIC_FORMULA.get(name, formula)
+        if not name and ai and ai.get(smi):
+            name = ai[smi] + " (tên do AI, cần đối chiếu)"
+        groups.setdefault(kind, []).append((note, name, formula))
+    for kind, items in groups.items():
+        st.markdown(f"### {len(items)} đồng phân {TITLE.get(kind, 'khác')}")
+        sounds = []
+        for note, name, formula in sorted(items, key=lambda x: (len(x[0]), x[1] or "~")):
+            formula = re.sub(r"(?<=[A-Za-z\)])\d+", lambda d: d.group().translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")), formula)
+            common = COMMON_NAME.get(name)
+            title = f"**{name if name[1:2] == '-' and name[0] in 'omp' else name[0].upper() + name[1:]}**" if name else "*Chưa đặt tên được*"
+            if name and "(tên do AI" not in name:
+                title += f" ({english_name(name)})"
+            st.markdown(f"- {title}{' / ' + common if common else ''}{f' ({note})' if note else ''}: {formula}")
+            if name and "(tên do AI" not in name:
+                sounds.append((f"Đọc kiểu Việt: {name}", vi_say(name), "vi-VN"))
+                sounds.append((english_name(name), english_name(name), "en-US"))
+                if common:
+                    sounds.append((f"Tên thường: {EN_COMMON.get(common, common)}", EN_COMMON.get(common, common), "en-US"))
+        if sounds:
+            speak_buttons(sounds)
+
+
 def render_iso(r, names):
     kept, p = r["kept"], r["params"]
     nh = " hoặc ".join(p["nhom_ten"])
@@ -1733,6 +2135,9 @@ def render_iso(r, names):
         cond.append("không tác dụng với " + ", ".join(p["khong_phan_ung"]))
     nh = " · ".join(x for x in [nh] + cond if x)
     st.success(f"**{answer_of(r)} đồng phân** của {pretty(r['fkey'])}" + (f" ({nh})" if nh else ""))
+    render_named(kept, names)
+    if len(kept) <= 60:
+        return   # đã liệt kê đủ tên và công thức ở trên, không cần bảng và hình khung
     hid = r["hidden"] + (sum(r["excluded"].values()) if p["ben"] else 0)
     st.caption(f"Cấu tạo {len(kept)} · kể cả hình học {sum(k['geo'] for k in kept)} · quang học {sum(k['opt'] for k in kept)} · "
                f"lập thể {sum(k['stereo'] for k in kept)} · đã ẩn hoặc loại {hid}")
@@ -1796,104 +2201,72 @@ def render_understood(u, r):
 
 def isomer_ui():
     top = st.container()  # lỗi và lý do sai hiện ở đầu tab
-    PL, PR = tool_panels(("Chọn chức năng rồi nhập đề hoặc công thức.", "Pick a function, then enter the question or formula."))
+    PL, PR = tool_panels(("Nhập đề hoặc công thức.", "Enter the question or formula."))
     with PL:
-        _im = st.radio("Chức năng", ["Liệt kê đồng phân", "So sánh hai chất"], horizontal=True, key="iso_mode", label_visibility="collapsed")
-        if _im == "Liệt kê đồng phân":
-            q = voice_text_input("iso_q", "Câu hỏi hoặc công thức",
-                                 "Ví dụ: số đồng phân este của C4H8O2   ·   C4H10O").strip()
-            with st.expander("Tùy chọn"):
-                scope = st.radio("Phạm vi khi chỉ nhập công thức", ["Đơn chức, mạch hở (đề SGK)", "Phổ thông (cả đa chức và 1 vòng)",
-                                                                   "Toán học (mọi cấu trúc)"], key="iso_scope")
-                want_names = st.checkbox("Gọi tên bằng AI (có thể sai)", key="iso_names")
-                f = st.file_uploader("Hoặc dùng ảnh công thức", type=["jpg", "jpeg", "png", "webp"], key="iso_up")
-            img = f.getvalue() if f else None
-            if st.button("Đếm đồng phân", type="primary", disabled=not (q or img), key="iso_go"):
-                direct = bool(img) or is_simple_formula(q) or smiles_like(q)
-                ai_used = bool(img or want_names or not direct)
-                if ai_used and over_quota():
-                    show_top_error(top, "Bạn đã dùng hết số lượt của phiên này. Hãy tải lại trang để tiếp tục.")
-                else:
-                    with st.spinner("Đang tính…"):
-                        try:
-                            st.session_state.iso = None
-                            counts = nH = orig = err = und = None
-                            if direct:
-                                counts, nH, orig, err = resolve_formula(img, q)
-                                p = dict(PRESETS["mono" if scope.startswith("Đơn") else ("pho" if scope.startswith("Phổ") else "math")])
+        q = voice_text_input("iso_q", "Câu hỏi hoặc công thức",
+                             "Ví dụ: C4H10O có bao nhiêu đồng phân ancol?").strip()
+        with st.expander("Tùy chọn"):
+            scope = st.radio("Phạm vi khi chỉ nhập công thức", ["Đơn chức, mạch hở (đề SGK)", "Phổ thông (cả đa chức và 1 vòng)",
+                                                               "Toán học (mọi cấu trúc)"], key="iso_scope")
+            want_names = st.checkbox("Gọi tên bằng AI (có thể sai)", key="iso_names")
+            f = st.file_uploader("Hoặc dùng ảnh công thức", type=["jpg", "jpeg", "png", "webp"], key="iso_up")
+        img = f.getvalue() if f else None
+        if st.button("Đếm đồng phân", type="primary", disabled=not (q or img), key="iso_go"):
+            direct = bool(img) or is_simple_formula(q) or smiles_like(q)
+            ai_used = bool(img or want_names or not direct)
+            if ai_used and over_quota():
+                show_top_error(top, "Bạn đã dùng hết số lượt của phiên này. Hãy tải lại trang để tiếp tục.")
+            else:
+                with st.spinner("Đang tính…"):
+                    try:
+                        st.session_state.iso = None
+                        counts = nH = orig = err = und = None
+                        if direct:
+                            counts, nH, orig, err = resolve_formula(img, q)
+                            p = dict(PRESETS["mono" if scope.startswith("Đơn") else ("pho" if scope.startswith("Phổ") else "math")])
+                        else:
+                            p, warn, raw = parse_question(q)
+                            ftxt, gc = raw.get("cong_thuc"), raw.get("chat_goc")
+                            und = {"warn": warn, "chat_goc": gc}
+                            if ftxt and is_simple_formula(str(ftxt)):
+                                counts, nH = parse_formula(str(ftxt))
+                            elif gc:
+                                counts, nH, orig, err = resolve_formula(None, str(gc))
                             else:
-                                p, warn, raw = parse_question(q)
-                                ftxt, gc = raw.get("cong_thuc"), raw.get("chat_goc")
-                                und = {"warn": warn, "chat_goc": gc}
-                                if ftxt and is_simple_formula(str(ftxt)):
-                                    counts, nH = parse_formula(str(ftxt))
-                                elif gc:
-                                    counts, nH, orig, err = resolve_formula(None, str(gc))
-                                else:
-                                    err = raw.get("can_hoi_lai") or "Câu hỏi chưa có công thức hoặc tên chất."
-                            if err:
-                                show_top_error(top, err)
+                                err = raw.get("can_hoi_lai") or "Câu hỏi chưa có công thức hoặc tên chất."
+                        if err:
+                            show_top_error(top, err)
+                        else:
+                            n_heavy = sum(counts.values())
+                            fkey = hill_key(counts, nH)
+                            if n_heavy > 12:
+                                show_top_error(top, f"{pretty(fkey)} có {n_heavy} nguyên tử khác H, quá lớn để liệt kê chính xác (tối đa 12).")
                             else:
-                                n_heavy = sum(counts.values())
-                                fkey = hill_key(counts, nH)
-                                if n_heavy > 12:
-                                    show_top_error(top, f"{pretty(fkey)} có {n_heavy} nguyên tử khác H, quá lớn để liệt kê chính xác (tối đa 12).")
+                                res = build_iso_result(fkey, orig, p)
+                                if not res["ok"]:
+                                    show_top_error(top, f"{pretty(fkey)} có quá nhiều đồng phân để sinh trong {ISO_TIME:.0f} giây. Hãy nêu rõ nhóm chức.")
                                 else:
-                                    res = build_iso_result(fkey, orig, p)
-                                    if not res["ok"]:
-                                        show_top_error(top, f"{pretty(fkey)} có quá nhiều đồng phân để sinh trong {ISO_TIME:.0f} giây. Hãy nêu rõ nhóm chức.")
-                                    else:
-                                        nm = {}
-                                        if want_names and 0 < len(res["kept"]) <= 60:
-                                            nm = ai_names([k["smiles"] for k in res["kept"]])
-                                        st.session_state.iso, st.session_state.iso_nm, st.session_state.iso_und = res, nm, und
-                                        log_result(pretty(res['fkey']), 'Đồng phân')
-                                        if ai_used:
-                                            st.session_state.n += 1
-                        except Exception as e:
-                            st.session_state.iso = None
-                            show_top_error(top, "Có lỗi, hãy thử lại.", e)
-        else:
-            st.caption("Mỗi chất nhập bằng ảnh, SMILES hoặc tên.")
-            ca, cb = st.columns(2)
-            inp = []
-            for col, tag in ((ca, "A"), (cb, "B")):
-                with col:
-                    st.markdown(f"**Chất {tag}**")
-                    f = st.file_uploader(f"Ảnh chất {tag}", type=["jpg", "jpeg", "png", "webp"], key=f"cmp_up{tag}")
-                    t = st.text_input(f"Hoặc SMILES/tên chất {tag}", key=f"cmp_t{tag}").strip()
-                    inp.append((f.getvalue() if f else None, t))
-            ok = all(i or t for i, t in inp)
-            if st.button("So sánh", type="primary", disabled=not ok, key="cmp_go"):
-                if over_quota():
-                    show_top_error(top, "Bạn đã dùng hết số lượt của phiên này. Hãy tải lại trang để tiếp tục.")
-                else:
-                    with st.spinner("Đang phân tích…"):
-                        try:
-                            smi = [to_smiles(i, t) for i, t in inp]
-                            st.session_state.n += 1
-                            st.session_state.cmp = smi
-                        except Exception as e:
-                            st.session_state.cmp = None
-                            show_top_error(top, "Có lỗi khi đọc chất, hãy thử lại.", e)
+                                    nm = {}
+                                    if want_names and 0 < len(res["kept"]) <= 60:
+                                        nm = ai_names([k["smiles"] for k in res["kept"]])
+                                    st.session_state.iso, st.session_state.iso_nm, st.session_state.iso_und = res, nm, und
+                                    log_result(pretty(res['fkey']), 'Đồng phân')
+                                    if ai_used:
+                                        st.session_state.n += 1
+                    except Exception as e:
+                        st.session_state.iso = None
+                        show_top_error(top, "Có lỗi, hãy thử lại.", e)
     with PR:
-        if _im == "Liệt kê đồng phân":
-            res = st.session_state.get("iso")
-            if res:
-                render_understood(st.session_state.get("iso_und"), res)
-                if res["kept"]:
-                    render_iso(res, st.session_state.get("iso_nm") or {})
-                else:
-                    st.warning(f"Không có đồng phân nào của {pretty(res['fkey'])} thỏa điều kiện (đã ẩn {res['hidden']}).")
-            if not st.session_state.get("iso"):
-                empty_state("isomer", ("Chưa có dữ liệu để phân tích", "No data to analyse yet"),
-                            ("Nhập câu hỏi hoặc công thức ở khung bên trái rồi bấm đếm đồng phân.", "Enter a question or formula on the left and press count isomers."))
-        else:
-            if st.session_state.get("cmp"):
-                compare_ui_result(*st.session_state.cmp)
-            if not st.session_state.get("cmp"):
-                empty_state("isomer", ("Chưa có dữ liệu để so sánh", "Nothing to compare yet"),
-                            ("Nhập hai chất ở khung bên trái rồi bấm so sánh.", "Enter two substances on the left and press compare."))
+        res = st.session_state.get("iso")
+        if res:
+            render_understood(st.session_state.get("iso_und"), res)
+            if res["kept"]:
+                render_iso(res, st.session_state.get("iso_nm") or {})
+            else:
+                st.warning(f"Không có đồng phân nào của {pretty(res['fkey'])} thỏa điều kiện (đã ẩn {res['hidden']}).")
+        if not st.session_state.get("iso"):
+            empty_state("isomer", ("Chưa có dữ liệu để phân tích", "No data to analyse yet"),
+                        ("Nhập câu hỏi hoặc công thức ở khung bên trái rồi bấm đếm đồng phân.", "Enter a question or formula on the left and press count isomers."))
 
 
 # ---------------- Dụng cụ thí nghiệm ----------------
@@ -1910,8 +2283,10 @@ Nếu ảnh có nhiều dụng cụ thì liệt kê từng dụng cụ nhận ra
 def analyze_equipment(img, text):
     head = RULES_EQ + "\n\n"
     if img:
-        return ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"),
-                       head + "Đây là ảnh dụng cụ thí nghiệm hóa học. Hãy nhận biết.\n" + EFMT])
+        check = ("Đây là ảnh dụng cụ thí nghiệm hóa học. Hãy nhận biết. Trước khi gọi tên, soi kĩ hình dạng miệng, cổ, đáy, nhánh, "
+                 "khóa, vạch chia để phân biệt các cặp dễ nhầm (cốc thủy tinh và ống đong; bình tam giác và bình cầu; pipet, buret "
+                 "và ống nhỏ giọt; phễu lọc và phễu chiết; kẹp ống nghiệm và kẹp gắp). Không chắc thì do_tin_cay dưới 0.6 và nói rõ, không đoán.\n")
+        return ask_ai([types.Part.from_bytes(data=to_jpeg(img, 2400), mime_type="image/jpeg"), head + check + EFMT], temperature=0)
     return ask_ai([head + "Hãy giải thích dụng cụ có tên: " + text + ".\n" + EFMT])
 
 
@@ -1952,8 +2327,6 @@ def render_equipment(r):
         bullets("Nhận xét về cách lắp", tn.get("nhan_xet_lap_rap"))
     if r.get("luu_y"):
         st.info("Lưu ý: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
-    st.caption("Kết quả do AI nhận biết qua ảnh nên có thể nhầm, nhất là khi ảnh mờ hoặc dụng cụ bị che. "
-               "Khi làm thí nghiệm thật, hãy làm theo hướng dẫn của giáo viên và quy định an toàn của phòng thực hành.")
 
 
 def equipment_ui():
@@ -2159,13 +2532,94 @@ GRAPH_PROMPT = RULES + """
 Đây là ảnh BÀI LÀM của học sinh và sẽ được chấm điểm. Hãy CHÉP LẠI TRUNG THỰC cấu trúc học sinh đã vẽ dưới dạng ĐỒ THỊ nguyên tử - liên kết. TUYỆT ĐỐI không sửa bài, không đoán học sinh định vẽ chất nào và không tự cân lại hóa trị. Nếu hình vẽ sai (ví dụ nguyên tử C nối với 5 nét) thì vẫn chép đúng 5 nét đó.
 
 Quy tắc:
-- Mỗi nguyên tử trong hình là một đối tượng {"id":số thứ tự bắt đầu từ 1,"el":"C" hoặc "O", "N", "Cl", "Br"...,"h":số H}.
-- Công thức khung (đường gấp khúc): mỗi đầu mút và mỗi chỗ gấp khúc là một nguyên tử C với "h":null (H ngầm định, không vẽ).
-- Công thức thu gọn hoặc khai triển: "h" là SỐ H được ghi kèm hoặc vẽ nối trực tiếp vào nguyên tử đó. Ví dụ CH3 thì h=3; nếu có 4 nét nối từ C tới 4 chữ H thì h=4. Đếm đúng từng nét, không làm tròn theo hóa trị. Nguyên tử không ghi và không vẽ H nào thì "h":null.
-- KHÔNG tạo đối tượng riêng cho các H đã tính vào "h".
-- Mỗi liên kết giữa hai nguyên tử (không kể H) là [id1,id2,bậc], bậc 1, 2 hoặc 3 tính theo số nét song song.
+- Mỗi nguyên tử trong hình là một đối tượng {"id":số thứ tự bắt đầu từ 1,"el":"C" hoặc "H", "O", "N", "Cl"...,"h":số H,"x":0-1000,"y":0-1000}; x, y là vị trí tâm ký hiệu trong ảnh (x theo chiều ngang, y theo chiều dọc, chuẩn hóa 0-1000).
+- Công thức khung (đường gấp khúc): mỗi đầu mút và mỗi chỗ gấp khúc là một nguyên tử C với "h":null.
+- H được nối bằng NÉT RIÊNG (công thức khai triển): PHẢI tạo một đối tượng "H" riêng và một liên kết với bậc đúng bằng số nét đã vẽ (hai nét song song là bậc 2, kể cả khi nối với H). Không cộng các H này vào "h".
+- H viết liền trong công thức thu gọn (CH3, OH): ghi vào "h" (CH3 thì h=3), không tạo đối tượng H. Không làm tròn theo hóa trị. Không ghi H nào thì "h":null.
+- Mỗi liên kết giữa hai nguyên tử là [id1,id2,bậc], bậc 1, 2 hoặc 3 tính theo số nét song song.
 - Vòng benzen vẽ có vòng tròn bên trong: ghi 6 nguyên tử C và các liên kết xen kẽ bậc 1 và 2.
 Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
+
+
+MAX_VAL = {"H": 1, "F": 1, "Cl": 1, "Br": 1, "I": 1, "O": 2, "N": 3, "C": 4, "S": 6, "P": 5}
+VN_EL = {"H": "hiđro", "C": "cacbon", "O": "oxi", "N": "nitơ", "Cl": "clo", "Br": "brom", "F": "flo", "I": "iot", "S": "lưu huỳnh", "P": "photpho"}
+
+
+def _graph(g):
+    A = {a["id"]: dict(a, el=str(a.get("el", "C")).strip().capitalize()) for a in g.get("atoms") or []}
+    B = [[b[0], b[1], int(b[2])] for b in g.get("bonds") or [] if b[0] != b[1]]
+    return A, B
+
+
+def _over(A, B, i):
+    """(hóa trị đang vẽ, hóa trị tối đa) nếu nguyên tử i vượt hóa trị, ngược lại None."""
+    a = A[i]
+    h = a.get("h") if isinstance(a.get("h"), (int, float)) else 0
+    v = h + sum(o for x, y, o in B if i in (x, y))
+    mx = MAX_VAL.get(a["el"])
+    if a["el"] == "N" and sum(A[y if x == i else x]["el"] == "O" for x, y, o in B if i in (x, y)) >= 2:
+        mx = 5   # nhóm nitro viết -NO2
+    return (int(v), mx) if mx and v > mx else None
+
+
+def graph_errors(g):
+    A, B = _graph(g)
+    msgs, atoms, bonds = [], [], []
+    for x, y, o in B:
+        els = (A[x]["el"], A[y]["el"])
+        if o > 1 and "H" in els:
+            other = els[1] if els[0] == "H" else els[0]
+            msgs.append(f"Liên kết {other}{'=' if o == 2 else '≡'}H sai: H chỉ có hóa trị I, chỉ tạo được liên kết đơn.")
+            bonds.append((x, y))
+    for i, a in A.items():
+        ov = _over(A, B, i)
+        if ov and a["el"] != "H":
+            msgs.append(f"Nguyên tử {a['el']} ({VN_EL.get(a['el'], a['el'])}) đang có {ov[0]} liên kết, tối đa chỉ {ov[1]}.")
+            atoms.append(i)
+    return msgs, atoms, bonds
+
+
+def fix_graph(g):
+    """Sửa tối thiểu: H về liên kết đơn, hạ bậc liên kết thừa, bớt H thừa. Trả về None nếu không tự sửa được."""
+    A, B = _graph(g)
+    for b in B:
+        if "H" in (A[b[0]]["el"], A[b[1]]["el"]):
+            b[2] = 1
+    for i in list(A):
+        while i in A and _over(A, B, i):
+            multi = [b for b in B if i in b[:2] and b[2] > 1]
+            leaf = [b for b in B if i in b[:2] and A[b[1] if b[0] == i else b[0]]["el"] == "H"]
+            if multi:
+                max(multi, key=lambda b: bool(_over(A, B, b[1] if b[0] == i else b[0])))[2] -= 1
+            elif (A[i].get("h") or 0) > 0:
+                A[i]["h"] -= 1
+            elif leaf:
+                j = leaf[-1][1] if leaf[-1][0] == i else leaf[-1][0]
+                B.remove(leaf[-1])
+                del A[j]
+            else:
+                return None
+    return {"atoms": list(A.values()), "bonds": B}
+
+
+def circle_errors(img, g, atoms, bonds):
+    """Khoanh đỏ chỗ sai ngay trên ảnh gốc theo tọa độ AI đọc được."""
+    from PIL import ImageDraw
+    A, _ = _graph(g)
+    im = Image.open(io.BytesIO(to_jpeg(img))).convert("RGB")
+    W, H = im.size
+    d = ImageDraw.Draw(im)
+    r, w = max(W, H) * 0.08, max(3, max(W, H) // 150)
+    n = 0
+    for group in [(i,) for i in atoms] + list(bonds):
+        try:
+            xs = [float(A[i]["x"]) * W / 1000 for i in group]
+            ys = [float(A[i]["y"]) * H / 1000 for i in group]
+        except (KeyError, TypeError, ValueError):
+            continue
+        d.ellipse([min(xs) - r, min(ys) - r, max(xs) + r, max(ys) + r], outline=(230, 20, 20), width=w)
+        n += 1
+    return im if n else None
 
 
 def graph_to_smiles(g):
@@ -2173,6 +2627,15 @@ def graph_to_smiles(g):
     atoms, bonds = g.get("atoms") or [], g.get("bonds") or []
     if not atoms:
         return ""
+    A, B = _graph(g)
+    for b in list(B):
+        for h_, x in ((b[0], b[1]), (b[1], b[0])):
+            if b in B and h_ in A and x in A and A[h_]["el"] == "H" and A[x]["el"] != "H" and b[2] == 1 \
+                    and sum(h_ in c[:2] for c in B) == 1:
+                A[x]["h"] = (A[x].get("h") or 0) + 1
+                B.remove(b)
+                del A[h_]
+    atoms, bonds = list(A.values()), B
     rw, idx = Chem.RWMol(), {}
     for a in atoms:
         el = str(a.get("el", "C")).strip()
@@ -2193,18 +2656,18 @@ def graph_to_smiles(g):
     return Chem.MolToSmiles(m)
 
 
-def transcribe_student(img):
+def transcribe_student(img, full=False):
     r = ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"), GRAPH_PROMPT], temperature=0, lang_note=False)
     try:
         smi = graph_to_smiles(r)
     except Exception:
         raise ValueError("Không dựng được cấu trúc từ ảnh, hãy chụp rõ hơn.")
-    return smi, r.get("ghi_chu", "")
+    return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
 
 
 def analyze_image_strict(img):
     """Đọc ảnh trung thực (đồ thị nguyên tử) rồi mới gọi tên và tính chất nếu công thức hợp lệ."""
-    smi, note = transcribe_student(img)
+    smi, note, g = transcribe_student(img, full=True)
     res = {"smiles": smi}
     if smi and parse_student(smi)[0] is not None:
         res = analyze_smiles(smi)
@@ -2213,6 +2676,18 @@ def analyze_image_strict(img):
     if note:
         old = res.get("luu_y") or []
         res["luu_y"] = ([old] if isinstance(old, str) else list(old)) + [note]
+    msgs, atoms, bonds = graph_errors(g)
+    if smi and msgs:
+        res["sai"] = {"msgs": msgs, "anh": circle_errors(img, g, atoms, bonds)}
+        fixed = fix_graph(g)
+        fsmi = graph_to_smiles(fixed) if fixed else ""
+        if fsmi and parse_student(fsmi)[0] is not None:
+            res["sai"]["fix"] = fsmi
+            try:
+                res["sai"]["goi_y"] = analyze_smiles(fsmi)
+                res["sai"]["goi_y"]["smiles"] = fsmi
+            except Exception:
+                pass   # AI bận: vẫn hiện hình đã sửa
     return res
 
 
@@ -5763,7 +6238,8 @@ button:hover{transform:translateY(-1px);box-shadow:0 0.429rem 1.143rem rgba(14,1
 .st-key-jbtn button{border-radius:71.357rem;background:var(--grad);color:#fff;border:0;padding:.6rem 1.4rem;font-weight:700;white-space:nowrap}
 .st-key-jbtn button p{color:#fff}
 div[data-baseweb="input"],div[data-baseweb="textarea"]{border-radius:0.857rem}
-.errtop{color:#d00000;font-weight:800;font-size:1.08rem;line-height:1.5;background:rgba(220,0,0,.08);border:2px solid rgba(220,0,0,.45);border-radius:0.857rem;padding:0.857rem 1.143rem;margin:0.429rem 0 0.857rem}
+[data-testid="stImageCaption"],[data-testid="stCaptionContainer"] p{font-size:1rem;font-weight:600;opacity:1}
+.errtop{color:#b00000;font-weight:800;font-size:1.15rem;line-height:1.6;background:#fff;border:3px solid #e00000;border-radius:0.857rem;padding:0.857rem 1.143rem;margin:0.429rem 0 0.857rem}
 button:disabled,[data-testid="stBaseButton-primary"]:disabled{background:#d2e7f2!important;color:#8bb7b9!important;box-shadow:none!important;transform:none!important}
 button:disabled p{color:#8bb7b9!important}
 .usage{display:flex;align-items:center;gap:0.714rem;background:#fff;border:1px solid var(--line);border-radius:1rem;padding:0.429rem 1rem;color:var(--mut);margin-top:0.429rem;font-size:.85rem}
@@ -6179,7 +6655,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-11-29-e"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-12-n"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -6239,10 +6715,10 @@ def structure_ui():
         mode = st.radio("Cách nhập", ["🖼️ Tải ảnh lên", "📷 Chụp ảnh", "⌨️ Nhập công thức"], horizontal=True, key="st_mode", label_visibility="collapsed")
         img_bytes, smi_in = None, None
         if mode.startswith("📷"):
-            f = st.camera_input("Chụp công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)", key="st_cam")
+            f = st.camera_input("Chụp công thức", key="st_cam")
             img_bytes = f.getvalue() if f else None
         elif mode.startswith("🖼️"):
-            f = st.file_uploader("Chọn ảnh công thức (viết rõ nét, nền sáng, mỗi ảnh một chất)", type=["jpg", "jpeg", "png", "webp"], key="st_up")
+            f = st.file_uploader("Chọn ảnh công thức", type=["jpg", "jpeg", "png", "webp"], key="st_up")
             img_bytes = f.getvalue() if f else None
         else:
             smi_in = st.text_input("Công thức", placeholder="Ví dụ: C2H5OH, CH3COOH, CH3CH(OH)CH3", key="st_smi").strip()
@@ -6270,35 +6746,31 @@ def structure_ui():
                 st.info(_nt)
             smiles_r = (r.get("smiles") or "").strip()
             _, err_r = parse_student(smiles_r) if smiles_r else (None, None)
-            if err_r:
-                with top:
-                    st.markdown(errbanner("CÔNG THỨC VẼ SAI: " + err_r), unsafe_allow_html=True)
-                    im = draw_student(smiles_r)
-                    if im is not None:
-                        st.markdown("**Hình máy đọc lại đúng như hình vẽ (nguyên tử sai khoanh đỏ):**")
-                        st.image(im)
-                    if r.get("luu_y"):
-                        st.caption("Ghi chú khi đọc ảnh: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
-                st.info("Vì công thức sai hóa trị nên chưa thể gọi tên hay tính khối lượng mol. Hãy sửa lại hình vẽ hoặc nhập lại công thức ở ô bên dưới.")
+            sai = r.get("sai") or {}
+            if err_r or sai:
+                with PL:   # phần báo sai nằm ở chỗ trống dưới nút Phân tích cấu trúc
+                    st.markdown(errbanner("CÔNG THỨC VẼ SAI:", *(sai.get("msgs") or [err_r])), unsafe_allow_html=True)
+                    if sai.get("anh") is not None:
+                        st.image(sai["anh"], caption="Ảnh của em, chỗ sai được khoanh đỏ", width=420)
+                    else:
+                        im = draw_student(smiles_r)
+                        if im is not None:
+                            st.image(im, caption="Hình máy đọc lại (nguyên tử sai khoanh đỏ)")
+                if sai.get("fix"):
+                    st.success("Công thức đã sửa (gợi ý theo đúng hóa trị, em đối chiếu lại với đề bài):")
+                    fm = Chem.MolFromSmiles(sai["fix"])
+                    if fm.GetNumHeavyAtoms() <= 3:
+                        fm = Chem.AddHs(fm)
+                        for at in fm.GetAtoms():
+                            if at.GetSymbol() == "C":
+                                at.SetProp("atomLabel", "C")   # hiện chữ C như SGK
+                    st.image(Draw.MolToImage(fm, size=(320, 220)))
+                    if sai.get("goi_y"):
+                        structure_result(sai["goi_y"], False)
+                else:
+                    st.info("Máy chưa tự sửa được lỗi này. Hãy sửa hình vẽ rồi tải lại, hoặc dùng mục Nhập công thức.")
             else:
                 structure_result(r, from_img)
-            st.divider()
-            fix = st.text_input("Nhận dạng sai? Nhập lại công thức rồi phân tích lại", placeholder="Ví dụ: CH3CH2OH", key="st_fix").strip()
-            if st.button("Phân tích lại từ công thức đã nhập", key="st_fix_go") and fix:
-                _fsmi, _fnote = formula_to_smiles(fix)
-                if _fsmi is None:
-                    show_top_error(top, _fnote)
-                elif over_quota():
-                    show_top_error(top, "Đã hết số lượt của phiên này.")
-                else:
-                    with st.spinner("Đang phân tích…"):
-                        try:
-                            st.session_state.res = (analyze_smiles(_fsmi), False)
-                            st.session_state.n += 1
-                            _log_result()
-                            st.rerun()
-                        except Exception as e:
-                            show_top_error(top, "Có lỗi khi phân tích lại.")
 
 
 # ---------------- Trợ lý AI ----------------
@@ -6413,10 +6885,10 @@ SIM_BUILTINS = {
         "thu_khi": None,
         "buoc": [
             {"tieu_de": "Chuẩn bị", "thoi_gian": 5, "mo_ta": "Cho khoảng 2 mL dung dịch CuSO4 vào ống nghiệm. Dung dịch có màu xanh lam.",
-             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd CuSO4", "mau": "#1aafa8", "muc": 0.45}]},
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd CuSO4", "mau": "#2f8fe0", "muc": 0.45}]},
             {"tieu_de": "Nhỏ dung dịch NaOH", "thoi_gian": 7, "mo_ta": "Nhỏ từ từ dung dịch NaOH vào ống nghiệm. Xuất hiện kết tủa màu xanh lam lơ lửng rồi lắng xuống đáy ống.",
              "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd NaOH", "mau": "#f1f8fb", "muc": 0.2},
-                           {"loai": "ket_tua", "dung_cu": "A", "chat": "Cu(OH)2", "mau": "#0ec4bc", "luong": 0.85, "thoi_gian": 4},
+                           {"loai": "ket_tua", "dung_cu": "A", "chat": "Cu(OH)2", "mau": "#3a8de8", "luong": 0.85, "thoi_gian": 4},
                            {"loai": "doi_mau", "dung_cu": "A", "mau": "#cde5f0", "thoi_gian": 4, "dong_thoi": True}]},
             {"tieu_de": "Quan sát", "thoi_gian": 4, "mo_ta": "Kết tủa Cu(OH)2 màu xanh lam không tan, lắng ở đáy ống nghiệm; phần dung dịch phía trên nhạt màu đi.", "hanh_dong": []},
         ],
@@ -6455,7 +6927,7 @@ SIM_BUILTINS = {
         "thu_khi": {"tu": "A", "khi": "O2", "mau": "#daecf4"},
         "buoc": [
             {"tieu_de": "Chuẩn bị", "thoi_gian": 6, "mo_ta": "Cho một ít tinh thể KMnO4 màu tím đen vào ống nghiệm, nhét một nhúm bông ở miệng ống rồi đậy bằng nút cao su có ống dẫn khí. Kẹp ống nghiệm trên giá, đặt ống thu khí đầy nước úp trong chậu nước.",
-             "hanh_dong": [{"loai": "them_ran", "dung_cu": "A", "chat": "KMnO4", "mau": "#174860", "kieu": "bot"}]},
+             "hanh_dong": [{"loai": "them_ran", "dung_cu": "A", "chat": "KMnO4", "mau": "#3b1a4a", "kieu": "bot"}]},
             {"tieu_de": "Đun nóng", "thoi_gian": 8, "mo_ta": "Đốt đèn cồn và đun nóng ống nghiệm. Chất rắn đổi màu, khí oxi thoát ra theo ống dẫn khí.",
              "hanh_dong": [{"loai": "dun_nong", "bat": True, "dung_cu": "A"}, {"loai": "doi_mau_ran", "dung_cu": "A", "mau": "#2b2623", "thoi_gian": 5}]},
             {"tieu_de": "Thu khí oxi", "thoi_gian": 7, "mo_ta": "Khí O2 ít tan trong nước nên thu được bằng cách đẩy nước. Khí đẩy nước trong ống thu khí xuống.",
@@ -6478,7 +6950,7 @@ SIM_BUILTINS = {
         "thu_khi": None,
         "buoc": [
             {"tieu_de": "Chuẩn bị", "thoi_gian": 5, "mo_ta": "Cho khoảng 50 mL dung dịch CuSO4 màu xanh lam vào cốc thủy tinh.",
-             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd CuSO4", "mau": "#1aafa8", "muc": 0.55}]},
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd CuSO4", "mau": "#2f8fe0", "muc": 0.55}]},
             {"tieu_de": "Nhúng đinh sắt", "thoi_gian": 8, "mo_ta": "Nhúng một chiếc đinh sắt đã làm sạch vào dung dịch. Sau một lúc, đinh sắt được phủ một lớp kim loại màu đỏ (đồng), màu xanh của dung dịch nhạt dần.",
              "hanh_dong": [{"loai": "them_ran", "dung_cu": "A", "chat": "Fe (đinh sắt)", "mau": "#a5b0af", "kieu": "dinh"},
                            {"loai": "doi_mau_ran", "dung_cu": "A", "mau": "#c0642a", "thoi_gian": 6},
@@ -6498,7 +6970,7 @@ SIM_BUILTINS = {
         "thu_khi": None,
         "buoc": [
             {"tieu_de": "Chuẩn bị", "thoi_gian": 5, "mo_ta": "Cho khoảng 30 mL dung dịch NaOH loãng vào cốc, nhỏ vài giọt phenolphtalein. Dung dịch chuyển sang màu hồng.",
-             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd NaOH", "mau": "#f3f9fc", "muc": 0.45}, {"loai": "doi_mau", "dung_cu": "A", "mau": "#85c3f1", "thoi_gian": 2.5}]},
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd NaOH", "mau": "#f3f9fc", "muc": 0.45}, {"loai": "doi_mau", "dung_cu": "A", "mau": "#f185c3", "thoi_gian": 2.5}]},
             {"tieu_de": "Nhỏ từ từ dung dịch HCl", "thoi_gian": 8, "mo_ta": "Nhỏ từng giọt dung dịch HCl vào cốc và khuấy đều. Màu hồng nhạt dần rồi mất hẳn khi axit vừa đủ trung hòa hết NaOH.",
              "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd HCl", "mau": "#f3f9fc", "muc": 0.2, "thoi_gian": 4},
                            {"loai": "doi_mau", "dung_cu": "A", "mau": "#f1f8fb", "thoi_gian": 5, "dong_thoi": True}]},
@@ -6510,6 +6982,34 @@ SIM_BUILTINS = {
         "giai_thich": "Phenolphtalein có màu hồng trong môi trường bazơ và không màu trong môi trường axit hoặc trung tính, nên đổi màu báo hiệu điểm trung hòa.",
         "an_toan": ["Đeo kính bảo hộ và găng tay", "NaOH và HCl đều ăn mòn, nhỏ từ từ và tránh bắn"],
     },
+    "este_hoa": {
+        "kw": [["etyl axetat"], ["etyl acetat"], ["este hoa"], ["ch3cooh", "c2h5oh"], ["axit axetic", "ancol etylic"], ["axit axetic", " etanol"], ["axit axetic", "etylic"]],
+        "ten": "Điều chế etyl axetat trong phòng thí nghiệm",
+        "dung_cu": [{"id": "A", "loai": "binh_cau", "nhan": "Bình cầu"}],
+        "thu_khi": None,
+        "chung_cat": {"tu": "A", "nhiet": 77, "san_pham": "CH3COOC2H5"},
+        "buoc": [
+            {"tieu_de": "Cho axit và ancol vào bình", "thoi_gian": 6, "mo_ta": "Cho vào bình cầu khoảng 10 mL axit axetic nguyên chất, rồi thêm khoảng 10 mL ancol etylic. Cả hai đều là chất lỏng không màu.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "CH3COOH", "mau": "#f1f8fb", "muc": 0.2},
+                           {"loai": "them_long", "dung_cu": "A", "chat": "C2H5OH", "mau": "#f1f8fb", "muc": 0.2}]},
+            {"tieu_de": "Thêm axit sunfuric đặc", "thoi_gian": 6, "mo_ta": "Nhỏ từ từ vài giọt axit sunfuric đặc vào hỗn hợp rồi lắc đều. Axit sunfuric đặc làm xúc tác và hút nước, giúp phản ứng tạo este xảy ra thuận lợi hơn.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "H2SO4 đặc", "mau": "#f1f8fb", "muc": 0.05, "thoi_gian": 3}]},
+            {"tieu_de": "Lắp bộ chưng cất", "thoi_gian": 6, "mo_ta": "Đậy bình bằng nút cao su có cắm nhiệt kế, nối với ống sinh hàn và đặt bình hứng ở đầu ống. Cho nước lạnh chảy vào ống sinh hàn từ dưới lên: nước vào ở phía dưới, nước ra ở phía trên.",
+             "hanh_dong": [{"loai": "lap_chung_cat", "dung_cu": "A", "thoi_gian": 3}]},
+            {"tieu_de": "Đun nóng hỗn hợp", "thoi_gian": 7, "mo_ta": "Đốt đèn cồn rồi đun nóng bình cầu. Hỗn hợp sôi, hơi bay lên theo ống dẫn vào ống sinh hàn, nhiệt độ trên nhiệt kế tăng dần.",
+             "hanh_dong": [{"loai": "dun_nong", "bat": True, "dung_cu": "A"}, {"loai": "sui_bot", "dung_cu": "A", "cuong_do": 0.45, "dong_thoi": True}]},
+            {"tieu_de": "Ngưng tụ, thu etyl axetat", "thoi_gian": 9, "mo_ta": "Khi nhiệt kế chỉ khoảng 77°C, đúng nhiệt độ sôi của etyl axetat, hơi sản phẩm ngưng tụ trong ống sinh hàn rồi nhỏ giọt vào bình hứng. Chất lỏng thu được có mùi thơm ngọt đặc trưng.",
+             "hanh_dong": [{"loai": "chung_cat", "dung_cu": "A", "luong": 0.8, "thoi_gian": 7, "nhiet": 77}]},
+            {"tieu_de": "Kết thúc", "thoi_gian": 5, "mo_ta": "Tắt đèn cồn, để bộ dụng cụ nguội rồi mới tháo ra.",
+             "hanh_dong": [{"loai": "dun_nong", "bat": False, "dung_cu": "A"}, {"loai": "sui_bot", "dung_cu": "A", "cuong_do": 0, "dong_thoi": True}]},
+        ],
+        "hien_tuong": ["Hỗn hợp sôi, hơi bay lên theo ống dẫn vào ống sinh hàn", "Nhiệt kế chỉ khoảng 77°C", "Chất lỏng ngưng tụ, nhỏ giọt vào bình hứng", "Sản phẩm là chất lỏng không màu, có mùi thơm ngọt đặc trưng của etyl axetat"],
+        "phuong_trinh": "CH3COOH + C2H5OH ⇌ CH3COOC2H5 + H2O (H2SO4 đặc, t°)",
+        "ct": {"trai": ["CH3-C(=O)-OH", "H-O-C2H5"], "phai": ["CH3-C(=O)-O-C2H5", "H2O"], "mui_ten": "thuan_nghich", "tren": "t°", "duoi": "H2SO4 đặc", "ghi_chu": "Mùi thơm ngọt đặc trưng"},
+        "chat_tham_gia": [_sp(1, "CH3COOH", "CC(=O)O"), _sp(1, "C2H5OH", "CCO")], "san_pham": [_sp(1, "CH3COOC2H5", "CCOC(C)=O"), _sp(1, "H2O", "O")],
+        "giai_thich": "Đây là phản ứng este hóa giữa axit cacboxylic và ancol, là phản ứng thuận nghịch. Axit sunfuric đặc xúc tác và hút nước, còn việc đun nóng và chưng cất este ra khỏi hỗn hợp làm cân bằng chuyển dịch về phía tạo este.",
+        "an_toan": ["Đeo kính bảo hộ và găng tay", "Axit sunfuric đặc ăn mòn mạnh, nhỏ từ từ và tránh dính vào da, mắt", "Ancol etylic và etyl axetat dễ cháy, để xa ngọn lửa khi rót", "Kiểm tra nước đã chảy trong ống sinh hàn trước khi đun"],
+    },
 }
 
 
@@ -6518,7 +7018,7 @@ def _fold_sim(s):
     return "".join(c for c in s if unicodedata.category(c) != "Mn")
 
 
-_SIM_FILLER = set("thi nghiem mo phong cho dung dich dd tac voi va phan ung hien tuong xem phim cua nho vao trong thu khi chat muoi axit bazo baz loang dac long ran bang the nao hay hoa tan thuc hien lam".split())
+_SIM_FILLER = set("dieu che thi nghiem mo phong cho dung dich dd tac voi va phan ung hien tuong xem phim cua nho vao trong thu khi chat muoi axit bazo baz loang dac long ran bang the nao hay hoa tan thuc hien lam".split())
 
 
 def sim_match_builtin(text):
@@ -6541,18 +7041,18 @@ def sim_match_builtin(text):
 SIM_TEMPLATE = r'''<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Mô phỏng thí nghiệm</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:Arial,"DejaVu Sans",sans-serif;background:#f2f8fb;color:#163240}
+*{box-sizing:border-box}body{margin:0;font-family:Arial,"DejaVu Sans",sans-serif;background:#fff;color:#1a2b6b}
 #wrap{max-width:960px;margin:0 auto}
-#cv{width:100%;height:auto;display:block;border-radius:14px;background:#0c2532;box-shadow:0 8px 26px rgba(30,114,118,.25)}
+#cv{width:100%;height:auto;display:block;border-radius:14px;background:#fff;border:1px solid #d6e0f5;box-shadow:0 8px 26px rgba(26,43,107,.10)}
 #bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 button,select{font:inherit;border:1px solid #cae3f0;background:#fff;color:#163240;border-radius:10px;padding:7px 12px;cursor:pointer;font-weight:600}
-button.pri{background:linear-gradient(135deg,#08aaaa,#0f9db3);color:#fff;border:0}
+button.pri{background:linear-gradient(135deg,#2a6fe0,#0f9db3);color:#fff;border:0}
 button:hover{filter:brightness(.97)}button.off{background:#e7f2f8;color:#8bb7b9}
 #sl{flex:1 1 200px;accent-color:#0ea1a9}
 #tm{font-size:13px;color:#749e9f;min-width:84px;text-align:right}
 #st{font-size:12.5px;color:#749e9f;margin-top:6px;min-height:16px}
 </style></head><body><div id="wrap">
-<canvas id="cv" width="960" height="540"></canvas>
+<canvas id="cv" width="960" height="688"></canvas>
 <div id="bar">
 <button id="bR" title="Về đầu">⏮</button><button id="bP" title="Bước trước">⏪</button>
 <button id="bPlay" class="pri" style="min-width:92px">▶ Phát</button>
@@ -6566,7 +7066,7 @@ button:hover{filter:brightness(.97)}button.off{background:#e7f2f8;color:#8bb7b9}
 </div><div id="st"></div></div>
 <script>
 const D = __DATA__;
-const cv = document.getElementById("cv"), g = cv.getContext("2d"), W = 960, H = 540;
+const cv = document.getElementById("cv"), g = cv.getContext("2d"), W = 960, H = 688;
 const FONT = 'Arial,"DejaVu Sans",sans-serif';
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -6579,24 +7079,28 @@ const sub = (s) => String(s || "").replace(/(?<=[A-Za-z\)])(\d+)/g, m => m.split
 const ease = (p) => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
 
 // ---------- dụng cụ ----------
-const GEO = { ong_nghiem: { w: 66, h: 230, cap: 190 }, coc: { w: 150, h: 170, cap: 140 }, binh_tam_giac: { w: 170, h: 190, cap: 105 } };
+const GEO = { ong_nghiem: { w: 66, h: 230, cap: 190 }, coc: { w: 150, h: 170, cap: 140 }, binh_tam_giac: { w: 170, h: 190, cap: 105 }, binh_cau: { w: 118, h: 192, cap: 100 } };
 const VS = (D.dung_cu || []).slice(0, 3);
 const GAS = D.thu_khi && D.thu_khi.tu ? D.thu_khi : null;
 const GAS_V = GAS ? Math.max(0, VS.findIndex(v => v.id === GAS.tu)) : -1;
+const DIST = D.chung_cat && D.chung_cat.tu ? D.chung_cat : null, KIT = GAS || DIST;   // bộ chưng cất: bình cầu - ống sinh hàn - bình hứng
+const DIST_V = DIST ? Math.max(0, VS.findIndex(v => v.id === DIST.tu)) : -1;
+const CD = (() => { const ax = 385, ay = 168, bx = 660, by = 234; return { ax, ay, bx, by, ang: Math.atan2(by - ay, bx - ax), L: Math.hypot(bx - ax, by - ay) }; })();
+const RCV = { x: 700, top: 248, base: 358 };
 const lampV = (() => { let k = -1; (D.buoc || []).forEach(s => (s.hanh_dong || []).forEach(a => { if (a.loai === "dun_nong" && k < 0) k = Math.max(0, VS.findIndex(v => v.id === a.dung_cu)); })); return k; })();
 VS.forEach((v, i) => {
-  const n = VS.length, left = GAS ? 40 : 60, right = GAS ? 560 : 900;
+  const n = VS.length, left = KIT ? 40 : 60, right = KIT ? 560 : 900;
   v.x = left + (right - left) * (i + .5) / n;
   v.base = (i === lampV) ? 336 : 398;
   v.geo = GEO[v.loai] || GEO.ong_nghiem;
 });
 let SC = 1;
-if (!GAS && lampV < 0 && VS.length) { const mt = Math.min(...VS.map(v => v.base - v.geo.h)); SC = Math.max(1, Math.min(VS.length === 1 ? 1.4 : VS.length === 2 ? 1.25 : 1.1, (398 - 66) / (398 - (mt - 72)))); }
+if (!KIT && lampV < 0 && VS.length) { const mt = Math.min(...VS.map(v => v.base - v.geo.h)); SC = Math.max(1, Math.min(VS.length === 1 ? 1.4 : VS.length === 2 ? 1.25 : 1.1, (398 - 66) / (398 - (mt - 72)))); }
 function vIndex(id) { const k = VS.findIndex(v => v.id === id); return k >= 0 ? k : 0; }
 
 // ---------- kịch bản thời gian ----------
 const narrDur = (txt) => String(txt || "").length / 15 + 1.0;   // ước lượng khi chưa có tệp giọng đọc
-const BLOCK = { them_long: 2.6, them_ran: 1.8, dun_nong: 2.6, doi_mau: 3, doi_mau_ran: 3, ket_tua: 2.8, tan: 3, thu_khi: 4, que_dom: 3.2 };
+const BLOCK = { lap_chung_cat: 2.5, chung_cat: 6, them_long: 2.6, them_ran: 1.8, dun_nong: 2.6, doi_mau: 3, doi_mau_ran: 3, ket_tua: 2.8, tan: 3, thu_khi: 4, que_dom: 3.2 };
 const steps = (D.buoc || []).map(s => Object.assign({}, s));
 const LEAD = 1.0;   // 1 giây đầu: cô bước vào bàn thí nghiệm
 const events = []; let T = LEAD;
@@ -6625,7 +7129,7 @@ steps.push(endCard); const TOTAL = endCard.t1;
 // ---------- trạng thái tại thời điểm t ----------
 function stateAt(t) {
   const vs = VS.map(() => ({ vol: 0, col: [235, 240, 255], solid: null, scol: null, ssize: 1, pr: 0, prcol: [255, 255, 255], rate: 0, items: [], prNew: 0, fx: [] }));
-  let lamp = false, gasVol = 0, gasCol = hex2(GAS && GAS.mau || "#d3dfe5"), splint = null, gasOn = false, capOn = false, lift = 0;
+  let asm = 0, dVol = 0, dOn = false, temp = 28, lamp = false, gasVol = 0, gasCol = hex2(GAS && GAS.mau || "#d3dfe5"), splint = null, gasOn = false, capOn = false, lift = 0;
   for (let ei = 0; ei < events.length; ei++) {
     const e = events[ei]; if (t < e.t0) continue;
     const p = clamp((t - e.t0) / (e.t1 - e.t0)), k = vIndex(e.dung_cu), v = vs[k] || vs[0]; if (!v) continue;
@@ -6643,19 +7147,24 @@ function stateAt(t) {
       case "ket_tua": v.prcol = hex2(e.mau || "#ffffff"); v.pr = clamp(v.pr + clamp(+e.luong || .5) * p * 1, 0, 1); if (p < 1) { v.prNew = p; v.fx.push({ t: "tua", p, id: ei }); } if (p > .5 && e.chat && !v.items.includes(e.chat)) v.items.push(e.chat); break;
       case "sui_bot": if (TEACH_ON && v.ranPend) break; v.rate = clamp(+e.cuong_do || 0); break;
       case "tan": v.ssize = lerp(1, clamp(e.con_lai === undefined ? .15 : +e.con_lai), p); break;
-      case "dun_nong": { if (TEACH_ON) { const el = t - e.t0, A = phs(e).A; if (e.bat) { lamp = el >= A + .4; capOn = false; } else { lamp = el < A + .2; capOn = el >= A + .2; } } else { lamp = !!e.bat; capOn = false; } break; }
+      case "dun_nong": { temp = lerp(temp, e.bat ? 28 + ((DIST && DIST.nhiet || 77) - 28) * .62 : 45, ease(p)); if (TEACH_ON) { const el = t - e.t0, A = phs(e).A; if (e.bat) { lamp = el >= A + .4; capOn = false; } else { lamp = el < A + .2; capOn = el >= A + .2; } } else { lamp = !!e.bat; capOn = false; } break; }
+      case "lap_chung_cat": asm = ease(p); break;
+      case "chung_cat": { dOn = p > 0 && p < 1; dVol = clamp(dVol + clamp(+e.luong || .7) * p); v.vol = clamp(v.vol - .14 * p, 0, .95); temp = lerp(temp, +e.nhiet || (DIST && DIST.nhiet) || 77, ease(clamp(p * 1.6))); break; }
       case "thu_khi": gasOn = p < 1; gasVol = clamp(gasVol + clamp(+e.luong || .7) * p); break;
       case "que_dom": { if (TEACH_ON) { const si = splintInfo(e, t); lift = si.lift; splint = si.vis ? { p, kq: e.ket_qua || "bung_chay", id: ei, eh: si.eh } : null; } else splint = { p, kq: e.ket_qua || "bung_chay", id: ei }; break; }
     }
   }
-  return { vs, lamp, gasVol, gasCol, splint, gasOn, capOn, lift };
+  return { vs, lamp, gasVol, gasCol, splint, gasOn, capOn, lift, asm, dVol, dOn, temp, water: asm > .99 && lamp };
 }
 
-// ---------- vẽ ----------
+// ---------- vẽ (phong cách phẳng: nền trắng, nét xanh navy) ----------
+const NAVY = "#1a2b6b", BLUE = "#2f58c8", GLASS = "rgba(222,238,252,.55)", WATER = "#bfe0f5", STOP = "#9b2d23", BLK = "#a8321c";
+const tint = (c) => { const l = (c[0] + c[1] + c[2]) / 3; return l > 205 ? mixc(c, [146, 204, 240], clamp((l - 205) / 50) * .85) : c; };   // dung dịch không màu vẽ thành xanh nhạt để thấy được trên nền trắng
 function outline(v) {
   const p = new Path2D(), x = v.x, b = v.base, G = v.geo, w = G.w, h = G.h, top = b - h;
   if (v.loai === "coc") { p.moveTo(x - w / 2, top); p.lineTo(x - w / 2 + 4, b - 8); p.quadraticCurveTo(x - w / 2 + 4, b, x - w / 2 + 14, b); p.lineTo(x + w / 2 - 14, b); p.quadraticCurveTo(x + w / 2 - 4, b, x + w / 2 - 4, b - 8); p.lineTo(x + w / 2, top); }
   else if (v.loai === "binh_tam_giac") { const nw = 46; p.moveTo(x - nw / 2, top); p.lineTo(x - nw / 2, top + 66); p.lineTo(x - w / 2 + 8, b - 10); p.quadraticCurveTo(x - w / 2, b, x - w / 2 + 14, b); p.lineTo(x + w / 2 - 14, b); p.quadraticCurveTo(x + w / 2, b, x + w / 2 - 8, b - 10); p.lineTo(x + nw / 2, top + 66); p.lineTo(x + nw / 2, top); }
+  else if (v.loai === "binh_cau") { const r = w / 2, cy = b - r, nw = 13, s = Math.sqrt(r * r - nw * nw); p.moveTo(x - nw, top); p.lineTo(x - nw, cy - s); p.arc(x, cy, r, Math.atan2(-s, -nw), Math.atan2(-s, nw), true); p.lineTo(x + nw, top); }
   else { const r = w / 2; p.moveTo(x - r, top); p.lineTo(x - r, b - r); p.arc(x, b - r, r, Math.PI, 0, true); p.lineTo(x + r, top); }
   return p;
 }
@@ -6663,66 +7172,93 @@ function surfaceY(v, vol) { const G = v.geo; return v.base - 5 - vol * G.cap; }
 function halfW(v, y) { // nửa bề rộng bên trong tại độ cao y
   const G = v.geo, top = v.base - G.h;
   if (v.loai === "binh_tam_giac") { const nb = top + 66; if (y <= nb) return 20; const r = clamp((y - nb) / (v.base - nb)); return lerp(20, G.w / 2 - 8, r); }
-  if (v.loai === "coc") return G.w / 2 - 6; return G.w / 2 - 6;
+  if (v.loai === "binh_cau") { const r = G.w / 2, cy = v.base - r, dy = y - cy; if (y < cy - Math.sqrt(r * r - 169)) return 10; return Math.max(9, Math.sqrt(Math.max(0, r * r - dy * dy)) - 5); }
+  return G.w / 2 - 6;
+}
+function arrowTo(x0, y0, x1, y1) {
+  g.strokeStyle = NAVY; g.fillStyle = NAVY; g.lineWidth = 2; g.lineCap = "round"; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  const a = Math.atan2(y1 - y0, x1 - x0); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - 9 * Math.cos(a - .4), y1 - 9 * Math.sin(a - .4)); g.lineTo(x1 - 9 * Math.cos(a + .4), y1 - 9 * Math.sin(a + .4)); g.closePath(); g.fill();
 }
 function drawBench() {
-  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#143c50"); gr.addColorStop(.75, "#0f2d3d"); gr.addColorStop(1, "#09222f");
-  g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  g.fillStyle = "rgba(255,255,255,.04)"; for (let i = 0; i < 16; i++) { g.beginPath(); g.arc(80 + i * 58, 70 + rnd(i) * 160, 20 + rnd(i + 9) * 40, 0, 7); g.fill(); }
-  const wd = g.createLinearGradient(0, 398, 0, 424); wd.addColorStop(0, "#caa270"); wd.addColorStop(1, "#8d6a3f");
-  g.fillStyle = wd; g.fillRect(0, 398, W, 26); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(0, 424, W, 6);
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
+  const gr = g.createLinearGradient(0, BENCH, 0, BENCH + 26); gr.addColorStop(0, "#e9eefa"); gr.addColorStop(1, "#d8e0f3");
+  g.fillStyle = gr; g.fillRect(0, BENCH, W, 26); g.fillStyle = "#b7c4e6"; g.fillRect(0, BENCH, W, 2.5);
+  g.fillStyle = "#9fb0dc"; g.font = `600 12px ${FONT}`; g.textAlign = "right"; g.fillText("ChemOrg", W - 14, 20);
 }
 function drawLamp(x, on, t, cap) {
-  g.fillStyle = "#c7dbe4"; g.strokeStyle = "#8ec2c0"; g.lineWidth = 2;
-  g.beginPath(); g.moveTo(x - 16, 382); g.lineTo(x - 26, 394); g.quadraticCurveTo(x - 28, 398, x - 20, 398); g.lineTo(x + 20, 398); g.quadraticCurveTo(x + 28, 398, x + 26, 394); g.lineTo(x + 16, 382); g.closePath(); g.fill(); g.stroke();
-  g.fillStyle = "rgba(255,210,120,.55)"; g.fillRect(x - 21, 388, 42, 9);
-  g.fillStyle = "#849898"; g.fillRect(x - 8, 372, 16, 11); g.fillStyle = "#333"; g.fillRect(x - 1.5, 362, 3, 11);
-  if (cap) { capShape(x, 357); g.fillStyle = "rgba(205,229,241,.62)"; g.fill(); g.strokeStyle = "rgba(120,208,204,.98)"; g.lineWidth = 2; g.stroke(); g.fillStyle = "#c7dbe4"; g.beginPath(); g.arc(x, 344, 3.4, 0, 7); g.fill(); }
+  g.lineJoin = "round"; g.lineCap = "round";
+  const body = new Path2D(); body.moveTo(x - 17, 380); body.lineTo(x - 27, 392); body.quadraticCurveTo(x - 29, 398, x - 21, 398); body.lineTo(x + 21, 398); body.quadraticCurveTo(x + 29, 398, x + 27, 392); body.lineTo(x + 17, 380); body.closePath();
+  g.fillStyle = "#f3f8fd"; g.fill(body); g.save(); g.clip(body); g.fillStyle = "#f6dca8"; g.fillRect(x - 30, 386, 60, 14); g.restore();
+  g.strokeStyle = NAVY; g.lineWidth = 3; g.stroke(body);
+  g.fillStyle = "#e3ecf8"; g.fillRect(x - 9, 371, 18, 10); g.lineWidth = 2.6; g.strokeRect(x - 9, 371, 18, 10);
+  g.fillStyle = NAVY; g.fillRect(x - 2, 361, 4, 11);
+  if (cap) { capShape(x, 357); g.fillStyle = "rgba(205,229,246,.85)"; g.fill(); g.strokeStyle = NAVY; g.lineWidth = 2.6; g.stroke(); g.fillStyle = "#c7dbe8"; g.beginPath(); g.arc(x, 344, 3.4, 0, 7); g.fill(); g.stroke(); }
   if (on) {
     const sw = Math.sin(t * 11) * 2, hh = 36 + Math.sin(t * 17) * 3;
-    const fl = (col, s) => { g.fillStyle = col; g.beginPath(); g.moveTo(x, 366); g.bezierCurveTo(x - 13 * s, 354, x - 8 * s, 366 - hh * s * .6, x + sw, 366 - hh * s); g.bezierCurveTo(x + 8 * s, 366 - hh * s * .6, x + 13 * s, 354, x, 366); g.fill(); };
-    const gl = g.createRadialGradient(x, 340, 4, x, 340, 70); gl.addColorStop(0, "rgba(255,170,60,.35)"); gl.addColorStop(1, "rgba(255,170,60,0)"); g.fillStyle = gl; g.fillRect(x - 80, 270, 160, 130);
-    fl("rgba(255,120,20,.75)", 1); fl("rgba(255,210,70,.9)", .68); fl("rgba(6,216,210,.9)", .32);
+    const fl = (col, s) => { g.fillStyle = col; g.beginPath(); g.moveTo(x, 363); g.bezierCurveTo(x - 13 * s, 352, x - 8 * s, 363 - hh * s * .6, x + sw, 363 - hh * s); g.bezierCurveTo(x + 8 * s, 363 - hh * s * .6, x + 13 * s, 352, x, 363); g.fill(); };
+    const gl = g.createRadialGradient(x, 338, 4, x, 338, 70); gl.addColorStop(0, "rgba(255,170,60,.28)"); gl.addColorStop(1, "rgba(255,170,60,0)"); g.fillStyle = gl; g.fillRect(x - 80, 268, 160, 130);
+    fl("rgba(247,148,29,.92)", 1); fl("rgba(255,212,70,.95)", .68); fl("rgba(255,247,205,.95)", .32);
   }
 }
-function drawStand(v) {
-  const x = v.x - v.geo.w / 2 - 34; g.fillStyle = "#849898"; g.fillRect(x - 3, 168, 6, 232); g.fillStyle = "#607f7e"; g.fillRect(x - 24, 396, 48, 6);
-  const y = v.base - v.geo.h + 40; g.fillStyle = "#849898"; g.fillRect(x, y - 3, v.x - x, 6); g.fillStyle = "#3b4d57"; g.fillRect(v.x - v.geo.w / 2 - 5, y - 9, v.geo.w + 10, 8);
+// giá sắt: phần sau (đế, cột, tay kẹp) vẽ trước dụng cụ; phần trước (vấu kẹp, núm vặn) vẽ đè lên thủy tinh
+const STANDS = [];
+(function () {
+  if (DIST) {
+    const v = VS[DIST_V], top = v.base - v.geo.h;
+    STANDS.push({ px: v.x - 95, topY: 126, armY: top + 52, tx: v.x, claw: 44 });
+    STANDS.push({ px: 520, topY: 112, armY: CD.ay + (520 - CD.ax) * Math.tan(CD.ang), tx: null, claw: 0 });
+  } else if (lampV >= 0) {
+    const v = VS[lampV], bc = v.loai === "binh_cau"; STANDS.push({ px: v.x - v.geo.w / 2 - 34, topY: 168, armY: v.base - v.geo.h + (bc ? 52 : 40), tx: v.x, claw: bc ? 44 : v.geo.w + 12 });
+  }
+})();
+function drawStandsBack() {
+  STANDS.forEach(s => {
+    g.fillStyle = NAVY; rrect(s.px - 48, BENCH - 11, 96, 11, 5); g.fill(); g.fillRect(s.px - 5, s.topY, 10, BENCH - 10 - s.topY);
+    if (s.tx != null) g.fillRect(Math.min(s.px, s.tx), s.armY - 4, Math.abs(s.tx - s.px), 8);
+  });
+}
+function drawStandsFront() {
+  STANDS.forEach(s => {
+    if (s.claw) { g.fillStyle = NAVY; rrect(s.tx - s.claw / 2, s.armY - 9, s.claw, 18, 6); g.fill(); g.fillStyle = "rgba(255,255,255,.3)"; g.fillRect(s.tx - s.claw / 2 + 6, s.armY - 6, s.claw - 12, 3); }
+    g.fillStyle = "#fff"; g.strokeStyle = NAVY; g.lineWidth = 4; g.beginPath(); g.arc(s.px, s.armY, 12, 0, 7); g.fill(); g.stroke();
+    g.lineWidth = 3; g.beginPath(); g.moveTo(s.px - 7, s.armY); g.lineTo(s.px + 7, s.armY); g.moveTo(s.px, s.armY - 7); g.lineTo(s.px, s.armY + 7); g.stroke();
+  });
 }
 function drawGlass(v, st, t) {
   const path = outline(v), G = v.geo, b = v.base, x = v.x;
   g.save(); g.clip(path);
+  g.fillStyle = GLASS; g.fillRect(x - G.w, b - G.h - 4, G.w * 2, G.h + 8);
   if (st.vol > 0.002) {
-    const sy = surfaceY(v, st.vol), grd = g.createLinearGradient(0, sy, 0, b); grd.addColorStop(0, rgba(st.col, .72)); grd.addColorStop(1, rgba(st.col, .92));
-    g.fillStyle = grd; g.fillRect(x - G.w, sy, G.w * 2, b - sy + 4);
-    g.fillStyle = rgba(mixc(st.col, [255, 255, 255], .5), .8); g.beginPath(); g.ellipse(x, sy, halfW(v, sy), 3, 0, 0, 7); g.fill();
+    const sy = surfaceY(v, st.vol), c = tint(st.col);
+    g.fillStyle = rgba(c, .94); g.fillRect(x - G.w, sy, G.w * 2, b - sy + 4);
+    g.strokeStyle = rgba(mixc(c, [255, 255, 255], .6), 1); g.lineWidth = 3; g.beginPath(); g.moveTo(x - G.w, sy + 1.5); g.lineTo(x + G.w, sy + 1.5); g.stroke();
   }
   // chất rắn
   if (st.solid && st.ssize > .02) {
     const sc = st.scol || [150, 150, 150], s = st.ssize, sp = st.sp === undefined ? 1 : st.sp;
     const fall = sp >= 1 ? 0 : (1 - ease(clamp(sp / .5))) * (TEACH_ON ? G.h * .6 : 120);
-    g.fillStyle = rgba(sc, 1); g.strokeStyle = rgba(mixc(sc, [0, 0, 0], .35), 1); g.lineWidth = 1.5;
+    g.fillStyle = rgba(sc, 1); g.strokeStyle = rgba(mixc(sc, [0, 0, 0], .4), 1); g.lineWidth = 1.8;
     if (st.solid === "bot") { g.beginPath(); g.ellipse(x, b - 4 - fall, 28 * s, 15 * s + 2, 0, Math.PI, 0); g.fill(); g.stroke(); }
-    else if (st.solid === "dinh") { g.save(); g.translate(x + 2, b - 6 - fall); g.rotate(-.12); g.fillRect(-3, -G.h * .5, 6, G.h * .5 * clamp(s + .15, 0, 1)); g.restore(); }
+    else if (st.solid === "dinh") { g.save(); g.translate(x + 2, b - 6 - fall); g.rotate(-.12); g.fillRect(-3, -G.h * .5, 6, G.h * .5 * clamp(s + .15, 0, 1)); g.strokeRect(-3, -G.h * .5, 6, G.h * .5 * clamp(s + .15, 0, 1)); g.restore(); }
     else if (st.solid === "mieng") { const fy = surfaceY(v, st.vol) - 5 + Math.sin(t * 5) * 1.5; g.fillRect(x - 10 * s + Math.sin(t * 3) * 6 * (st.rate), (st.vol > .05 ? fy : b - 10) - fall, 20 * s, 10 * s); }
     else { g.beginPath(); g.ellipse(x - 8, b - 9 - fall, 15 * s + 1, 8 * s + 1, -.2, 0, 7); g.fill(); g.stroke(); }
   }
   // kết tủa
   if (st.pr > .01) {
-    const hgt = 6 + st.pr * G.cap * .24; g.fillStyle = rgba(st.prcol, .96);
-    g.beginPath(); g.moveTo(x - G.w, b + 2); for (let i = 0; i <= 24; i++) { const xx = x - G.w / 2 + 6 + (G.w - 12) * i / 24; g.lineTo(xx, b - hgt * (.8 + .25 * rnd(i + 3))); } g.lineTo(x + G.w, b + 2); g.closePath(); g.fill();
-    if (st.prNew > 0 && st.prNew < 1 && st.vol > .05) { const top = surfaceY(v, st.vol); for (let i = 0; i < 46; i++) { const px = x + (rnd(i) - .5) * halfW(v, b - 20) * 1.7, ph = (t * (22 + rnd(i + 5) * 26) + rnd(i + 9) * 100) % (b - top - hgt); g.fillStyle = rgba(st.prcol, .85); g.beginPath(); g.arc(px, top + ph, 2 + rnd(i + 2) * 2, 0, 7); g.fill(); } }
+    const hgt = 6 + st.pr * G.cap * .24; g.fillStyle = rgba(st.prcol, .98); g.strokeStyle = "rgba(26,43,107,.28)"; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(x - G.w, b + 2); for (let i = 0; i <= 24; i++) { const xx = x - G.w / 2 + 6 + (G.w - 12) * i / 24; g.lineTo(xx, b - hgt * (.8 + .25 * rnd(i + 3))); } g.lineTo(x + G.w, b + 2); g.closePath(); g.fill(); g.stroke();
+    if (st.prNew > 0 && st.prNew < 1 && st.vol > .05) { const top = surfaceY(v, st.vol); for (let i = 0; i < 46; i++) { const px = x + (rnd(i) - .5) * halfW(v, b - 20) * 1.7, ph = (t * (22 + rnd(i + 5) * 26) + rnd(i + 9) * 100) % (b - top - hgt); g.fillStyle = rgba(st.prcol, .9); g.beginPath(); g.arc(px, top + ph, 2 + rnd(i + 2) * 2, 0, 7); g.fill(); } }
   }
   // bọt khí
   if (st.rate > .02 && (st.vol > .04 || st.solid)) {
     const sy = st.vol > .04 ? surfaceY(v, st.vol) : b - 30, n = Math.round(8 + st.rate * 34), hh = b - 8 - sy;
     for (let i = 0; i < n; i++) { const sp = 26 + rnd(i + 90) * 46, ph = (t * sp * (.6 + st.rate) + rnd(i) * hh) % hh, hw = Math.max(6, halfW(v, b - ph) - 6), bx = x + (rnd(i + 50) - .5) * hw * 1.5 + Math.sin(t * 4 + i) * 2, r = 1.8 + rnd(i + 70) * 3.2;
-      g.strokeStyle = "rgba(255,255,255,.85)"; g.fillStyle = "rgba(255,255,255,.28)"; g.lineWidth = 1.2; g.beginPath(); g.arc(bx, b - 8 - ph, r, 0, 7); g.fill(); g.stroke(); }
+      g.strokeStyle = "rgba(255,255,255,.95)"; g.fillStyle = "rgba(255,255,255,.55)"; g.lineWidth = 1.4; g.beginPath(); g.arc(bx, b - 8 - ph, r, 0, 7); g.fill(); g.stroke(); }
   }
   g.restore();
-  g.fillStyle = "rgba(210,231,242,.10)"; g.fill(path);
-  g.strokeStyle = "rgba(185,218,235,.95)"; g.lineWidth = 3; g.stroke(path);
-  g.strokeStyle = "rgba(255,255,255,.45)"; g.lineWidth = 3; g.beginPath(); g.moveTo(x - G.w / 2 + 9, b - G.h + 22); g.lineTo(x - G.w / 2 + 9, b - 38); g.stroke();
+  g.strokeStyle = NAVY; g.lineWidth = 3.2; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(path);
+  if (v.loai === "coc" || v.loai === "ong_nghiem") { g.lineWidth = 3.2; g.beginPath(); g.moveTo(x - G.w / 2 - 4, b - G.h); g.lineTo(x + G.w / 2 + 4, b - G.h); g.stroke(); }
+  g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = 3; g.beginPath(); g.moveTo(x - G.w / 2 + 11, b - G.h + 26); g.lineTo(x - G.w / 2 + 11, b - 42); g.stroke();
 }
 function drawFx(v, st, t) { // dòng chảy, giọt, vật rơi
   const x = v.x, top = v.base - v.geo.h;
@@ -6745,25 +7281,97 @@ function drawFx(v, st, t) { // dòng chảy, giọt, vật rơi
 }
 function drawGasKit(st, t) {
   if (!GAS) return; const v = VS[GAS_V], x = v.x, top = v.base - v.geo.h, tx = 690;
+  g.lineJoin = "round"; g.lineCap = "butt";
   // nút cao su + ống dẫn khí
-  g.fillStyle = "#8b5a2b"; g.beginPath(); g.moveTo(x - 17, top - 6); g.lineTo(x + 17, top - 6); g.lineTo(x + 13, top + 18); g.lineTo(x - 13, top + 18); g.closePath(); g.fill();
-  g.strokeStyle = "rgba(210,231,242,.95)"; g.lineWidth = 6; g.lineJoin = "round"; g.beginPath(); g.moveTo(x, top + 6); g.lineTo(x, top - 46); g.lineTo(tx - 40, top - 46); g.lineTo(tx - 40, 372); g.stroke();
-  g.strokeStyle = "rgba(64,128,127,.5)"; g.lineWidth = 1.5; g.stroke();
+  g.fillStyle = STOP; g.beginPath(); g.moveTo(x - 17, top - 6); g.lineTo(x + 17, top - 6); g.lineTo(x + 13, top + 18); g.lineTo(x - 13, top + 18); g.closePath(); g.fill();
+  const tube = () => { g.beginPath(); g.moveTo(x, top + 6); g.lineTo(x, top - 46); g.lineTo(tx - 40, top - 46); g.lineTo(tx - 40, 372); };
+  tube(); g.strokeStyle = NAVY; g.lineWidth = 11; g.stroke(); tube(); g.strokeStyle = "#f4f9fe"; g.lineWidth = 5; g.stroke();
   // chậu nước
   const bx = tx - 130, by = 340, bw = 260, bh = 58;
-  g.fillStyle = "rgba(31,204,192,.55)"; g.fillRect(bx + 3, by + 14, bw - 6, bh - 17);
-  g.strokeStyle = "rgba(185,218,235,.95)"; g.lineWidth = 4; g.strokeRect(bx, by, bw, bh);
-  g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 2; g.beginPath(); g.moveTo(bx + 4, by + 14); for (let i = 0; i <= 26; i++) g.lineTo(bx + 4 + i * 9.6, by + 14 + Math.sin(t * 3 + i) * 1.3); g.stroke();
+  g.fillStyle = WATER; g.fillRect(bx + 3, by + 14, bw - 6, bh - 17);
+  g.strokeStyle = NAVY; g.lineWidth = 4; g.strokeRect(bx, by, bw, bh);
+  g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 2; g.beginPath(); g.moveTo(bx + 4, by + 14); for (let i = 0; i <= 26; i++) g.lineTo(bx + 4 + i * 9.6, by + 14 + Math.sin(t * 3 + i) * 1.3); g.stroke();
   // ống thu khí úp ngược
   const LF = st.lift || 0, jx = tx - 40, jw = 70, jt = 232 - LIFT_PX * LF, jb = 372 - LIFT_PX * LF, inner = jb - jt;
   const waterTop = lerp(jt + st.gasVol * inner * .95, jb + 6, ease(clamp(LF * 2.4)));   // nhấc lên khỏi chậu thì nước chảy hết
   g.save(); g.beginPath(); g.rect(jx - jw / 2 + 2, jt + 2, jw - 4, inner); g.clip();
-  g.fillStyle = "rgba(31,204,192,.55)"; g.fillRect(jx - jw / 2, waterTop, jw, Math.max(0, jb - waterTop));
-  if (st.gasVol > .01) { g.fillStyle = rgba(st.gasCol, .35); g.fillRect(jx - jw / 2, jt, jw, waterTop - jt); }
+  g.fillStyle = GLASS; g.fillRect(jx - jw / 2, jt, jw, inner);
+  g.fillStyle = WATER; g.fillRect(jx - jw / 2, waterTop, jw, Math.max(0, jb - waterTop));
+  if (st.gasVol > .01) { g.fillStyle = rgba(st.gasCol, .4); g.fillRect(jx - jw / 2, jt, jw, waterTop - jt); }
   g.restore();
-  g.strokeStyle = "rgba(185,218,235,.95)"; g.lineWidth = 3; g.beginPath(); g.moveTo(jx - jw / 2, jb + 8); g.lineTo(jx - jw / 2, jt + 8); g.quadraticCurveTo(jx - jw / 2, jt, jx - jw / 2 + 8, jt); g.lineTo(jx + jw / 2 - 8, jt); g.quadraticCurveTo(jx + jw / 2, jt, jx + jw / 2, jt + 8); g.lineTo(jx + jw / 2, jb + 8); g.stroke();
-  g.fillStyle = "rgba(255,255,255,.9)"; g.font = `bold 14px ${FONT}`; g.textAlign = "center"; g.fillText(sub(GAS.khi || "Khí"), jx, jt - 8);
-  if (st.gasOn) for (let i = 0; i < 9; i++) { const ph = (t * 1.3 + i / 9) % 1, by2 = 372 - ph * 90; g.fillStyle = "rgba(255,255,255,.8)"; g.beginPath(); g.arc(jx + Math.sin(i * 3 + t * 4) * 6, by2, 2.5 + rnd(i) * 2, 0, 7); g.fill(); }
+  g.strokeStyle = NAVY; g.lineWidth = 3.2; g.beginPath(); g.moveTo(jx - jw / 2, jb + 8); g.lineTo(jx - jw / 2, jt + 8); g.quadraticCurveTo(jx - jw / 2, jt, jx - jw / 2 + 8, jt); g.lineTo(jx + jw / 2 - 8, jt); g.quadraticCurveTo(jx + jw / 2, jt, jx + jw / 2, jt + 8); g.lineTo(jx + jw / 2, jb + 8); g.stroke();
+  // ống dẫn khí vẽ lại phía trước ống thu khí
+  g.beginPath(); g.moveTo(jx, jt - 14); g.lineTo(jx, 372); g.strokeStyle = NAVY; g.lineWidth = 11; g.stroke(); g.strokeStyle = "#f4f9fe"; g.lineWidth = 5; g.stroke();
+  g.fillStyle = NAVY; g.textAlign = "left"; g.font = `bold 16px ${FONT}`; g.fillText(sub(GAS.khi || "Khí"), jx + 14, jt - 8);
+  if (st.gasOn) for (let i = 0; i < 9; i++) { const ph = (t * 1.3 + i / 9) % 1, by2 = 372 - ph * 90; g.fillStyle = "rgba(255,255,255,.95)"; g.strokeStyle = "rgba(26,43,107,.45)"; g.lineWidth = 1.2; g.beginPath(); g.arc(jx + Math.sin(i * 3 + t * 4) * 6, by2, 2.5 + rnd(i) * 2, 0, 7); g.fill(); g.stroke(); }
+}
+// ---------- bộ chưng cất: ống sinh hàn, bình hứng, nhiệt kế ----------
+function cdPt(s, yy) { const a = CD.ang; return { x: CD.ax + s * Math.cos(a) - yy * Math.sin(a), y: CD.ay + s * Math.sin(a) + yy * Math.cos(a) }; }
+function rcvPath() {
+  const p = new Path2D(), x = RCV.x, nw = 14, bw = 42, top = RCV.top, base = RCV.base;
+  p.moveTo(x - nw, top); p.lineTo(x - nw, top + 28); p.bezierCurveTo(x - nw, top + 40, x - bw, top + 38, x - bw, top + 56); p.lineTo(x - bw, base - 8); p.quadraticCurveTo(x - bw, base, x - bw + 9, base); p.lineTo(x + bw - 9, base);
+  p.quadraticCurveTo(x + bw, base, x + bw, base - 8); p.lineTo(x + bw, top + 56); p.bezierCurveTo(x + bw, top + 38, x + nw, top + 40, x + nw, top + 28); p.lineTo(x + nw, top); return p;
+}
+function tubeStroke(pts) { g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)); g.lineJoin = "round"; g.lineCap = "butt"; g.strokeStyle = NAVY; g.lineWidth = 11; g.stroke(); g.strokeStyle = "#f4f9fe"; g.lineWidth = 5; g.stroke(); }
+function drawDistBack(st, t) {
+  const L = CD.L, ang = CD.ang;
+  // khối đỡ + bình hứng
+  g.fillStyle = BLK; rrect(RCV.x - 72, 358, 144, 40, 4); g.fill();
+  const rp = rcvPath(); g.save(); g.clip(rp); g.fillStyle = GLASS; g.fillRect(RCV.x - 60, RCV.top - 4, 120, 120);
+  if (st.dVol > .01) { const ly = RCV.base - 4 - st.dVol * 50; g.fillStyle = "#bfe0f5"; g.fillRect(RCV.x - 60, ly, 120, RCV.base - ly + 4); g.fillStyle = "rgba(255,255,255,.7)"; g.fillRect(RCV.x - 60, ly, 120, 3); }
+  g.restore(); g.strokeStyle = NAVY; g.lineWidth = 3.2; g.lineJoin = "round"; g.stroke(rp);
+  g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = 3; g.beginPath(); g.moveTo(RCV.x - 33, RCV.base - 44); g.lineTo(RCV.x - 33, RCV.base - 14); g.stroke();
+  // ống sinh hàn
+  g.save(); g.translate(CD.ax, CD.ay); g.rotate(ang); g.lineJoin = "round";
+  rrect(22, -16, L - 44, 32, 6); g.fillStyle = "#cfe7f7"; g.fill();
+  if (st.water) { g.save(); rrect(22, -16, L - 44, 32, 6); g.clip(); g.strokeStyle = "rgba(255,255,255,.9)"; g.lineWidth = 2.2; g.lineCap = "round";
+    for (let k = 0; k < 9; k++) { const s = (L - 40) - ((t * 55 + k * (L - 44) / 9) % (L - 44)) + 22; for (const yy of [-10.5, 10.5]) { g.beginPath(); g.moveTo(s + 5, yy - 3); g.lineTo(s, yy); g.lineTo(s + 5, yy + 3); g.stroke(); } } g.restore(); }
+  rrect(22, -16, L - 44, 32, 6); g.strokeStyle = NAVY; g.lineWidth = 3.2; g.stroke();
+  g.fillStyle = "#f4f9fe"; g.fillRect(-26, -5.5, L + 54, 11); g.strokeStyle = NAVY; g.lineWidth = 2.6; g.beginPath(); g.moveTo(-26, -5.5); g.lineTo(L + 28, -5.5); g.moveTo(-26, 5.5); g.lineTo(L + 28, 5.5); g.stroke();
+  if (st.dOn) { g.fillStyle = "#8fc8ee"; for (let k = 0; k < 7; k++) { const s = 24 + ((t * 85 + k * (L - 40) / 7) % (L - 40)); g.beginPath(); g.arc(s, 0, 2.6, 0, 7); g.fill(); } }
+  g.fillStyle = STOP; g.fillRect(14, -19, 12, 38); g.fillRect(L - 26, -19, 12, 38);
+  for (const s of [64, L - 64]) { const up = s === 64; g.fillStyle = "#eaf4fc"; g.strokeStyle = NAVY; g.lineWidth = 2.6; if (up) { g.fillRect(s - 4.5, -34, 9, 19); g.strokeRect(s - 4.5, -34, 9, 19); } else { g.fillRect(s - 4.5, 15, 9, 19); g.strokeRect(s - 4.5, 15, 9, 19); } }
+  g.restore();
+  // ống dẫn xuống bình hứng
+  const e0 = cdPt(L + 28, 0); tubeStroke([e0, { x: RCV.x, y: e0.y + 4 }, { x: RCV.x, y: 294 }]);
+  if (st.dOn) { const ly = RCV.base - 4 - st.dVol * 50; g.fillStyle = "#8fc8ee"; g.strokeStyle = NAVY; g.lineWidth = 1.2; for (let k = 0; k < 3; k++) { const ph = (t * 1.5 + k / 3) % 1; g.beginPath(); g.ellipse(RCV.x, 298 + ph * Math.max(4, ly - 302), 2.6, 4.2, 0, 0, 7); g.fill(); g.stroke(); } }
+  // chú thích nước ra / nước vào
+  g.fillStyle = NAVY; g.font = `bold 15px ${FONT}`; g.textAlign = "center";
+  const po = cdPt(64, -34), pi = cdPt(L - 64, 34);
+  g.fillText("Nước ra", po.x - 4, po.y - 12); arrowTo(po.x + 36, po.y - 4, po.x + 36, po.y - 24);
+  g.fillText("Nước vào", pi.x + 6, pi.y + 22); arrowTo(pi.x - 36, pi.y + 22, pi.x - 36, pi.y + 2);
+}
+function drawDistFront(st, t) {
+  const a = ease(st.asm); if (a < .01) return;
+  const v = VS[DIST_V], x = v.x, top = v.base - v.geo.h, ty = (temp) => 250 - 1.7 * clamp(temp, 0, 100), off = -(1 - a) * 46;
+  g.save(); g.globalAlpha = a; g.translate(0, off); g.lineJoin = "round"; g.lineCap = "round";
+  // ống nối sang ống sinh hàn
+  const e0 = cdPt(-26, 0); tubeStroke([{ x: x + 12, y: 168 }, { x: e0.x - 12, y: e0.y + 2 }, e0]);
+  // nhiệt kế
+  g.fillStyle = "#fff"; g.strokeStyle = NAVY; g.lineWidth = 2.8; rrect(x - 5, 68, 10, 188, 5); g.fill(); g.stroke();
+  g.fillStyle = "#e23b3b"; g.beginPath(); g.arc(x, 258, 8.5, 0, 7); g.fill(); g.strokeStyle = NAVY; g.stroke();
+  g.fillStyle = "#e23b3b"; const my = ty(st.temp); g.fillRect(x - 2.2, my, 4.4, 258 - my);
+  g.strokeStyle = NAVY; g.lineWidth = 1.6; for (let k = 0; k <= 5; k++) { const yy = ty(k * 20); g.beginPath(); g.moveTo(x + 5, yy); g.lineTo(x + (k % 2 ? 9 : 12), yy); g.stroke(); }
+  // nút cao su
+  g.fillStyle = STOP; g.beginPath(); g.moveTo(x - 17, 132); g.lineTo(x + 17, 132); g.lineTo(x + 13, 160); g.lineTo(x - 13, 160); g.closePath(); g.fill();
+  g.restore();
+  // khung phóng to nhiệt độ
+  g.globalAlpha = a; const cx = 396, cy = 62, r = 44, tgx = x, tgy = my + off;
+  const ang0 = Math.atan2(tgy - cy, tgx - cx); g.strokeStyle = NAVY; g.lineWidth = 1.6;
+  for (const d of [-.5, .5]) { g.beginPath(); g.moveTo(cx + r * Math.cos(ang0 + d), cy + r * Math.sin(ang0 + d)); g.lineTo(tgx - 5, tgy); g.stroke(); }
+  g.fillStyle = "#fff"; g.strokeStyle = NAVY; g.lineWidth = 3.5; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = NAVY; g.font = `bold 28px ${FONT}`; g.textAlign = "center"; g.fillText(Math.round(st.temp) + "°C", cx, cy + 10); g.globalAlpha = 1;
+  // nhãn bình hứng
+  if (st.dVol > .06) { const ly = Math.min(RCV.base - 4 - st.dVol * 50 + 10, RCV.base - 16); g.fillStyle = NAVY; g.font = `bold 14px ${FONT}`; g.textAlign = "left"; g.fillText(sub(DIST.san_pham || "Sản phẩm"), RCV.x + 82, ly + 5); arrowTo(RCV.x + 76, ly, RCV.x + 30, ly); }
+}
+// nhãn có mũi tên chỉ vào chất trong dụng cụ
+function labelBlock(lines, v, st) {
+  const G = v.geo, sy = surfaceY(v, Math.max(st.vol, .1)), my = clamp((sy + v.base) / 2, v.base - G.h + 30, v.base - 18);
+  g.font = `bold 14px ${FONT}`; const mw = Math.max(...lines.map(s => g.measureText(s).width));
+  let dir = 1, tx = v.x + G.w / 2 + 40; if (tx + mw > W - 12) { dir = -1; tx = v.x - G.w / 2 - 40; }
+  g.fillStyle = NAVY; g.textAlign = dir > 0 ? "left" : "right";
+  lines.forEach((s, i) => g.fillText(s, tx, my + 5 - (lines.length - 1) * 9 + i * 18));
+  arrowTo(tx - dir * 8, my, v.x + dir * Math.max(10, halfW(v, my) - 12), my);
 }
 function drawSplint(st, t) { if (TEACH_ON) { if (POSE && POSE.splint) drawSplintFx(POSE.splint, t); return; } drawSplintOld(st, t); }
 function drawSplintOld(st, t) {
@@ -6779,31 +7387,85 @@ function drawSplintOld(st, t) {
 function wrap(text, maxW, font) { g.font = font; const words = String(text || "").split(/\s+/), lines = []; let cur = ""; words.forEach(w => { const tt = cur ? cur + " " + w : w; if (g.measureText(tt).width > maxW && cur) { lines.push(cur); cur = w; } else cur = tt; }); if (cur) lines.push(cur); return lines; }
 function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 function curStep(t) { for (let i = 0; i < steps.length; i++) if (t < steps[i].t1) return i; return steps.length - 1; }
+let LAMP_ON = false;
+const mW = (s) => g.measureText(s).width;
+function drawMol(s, x, y, fs, draw) {   // công thức cấu tạo: "C(=O)" vẽ O nối đôi ngay dưới C
+  g.font = `bold ${fs}px ${FONT}`; const parts = s.split("C(=O)"); let cx = x;
+  parts.forEach((p, i) => {
+    const txt = sub(p); if (txt) { if (draw) { g.textAlign = "left"; g.fillText(txt, cx, y); } cx += mW(txt); }
+    if (i < parts.length - 1) {
+      const cw = mW("C");
+      if (draw) { g.textAlign = "left"; g.fillText("C", cx, y); const mx = cx + cw / 2; g.strokeStyle = NAVY; g.lineWidth = 2.4; g.lineCap = "butt"; g.beginPath(); g.moveTo(mx - 3, y + 5); g.lineTo(mx - 3, y + fs * .66); g.moveTo(mx + 3, y + 5); g.lineTo(mx + 3, y + fs * .66); g.stroke(); g.textAlign = "center"; g.fillText("O", mx, y + fs * 1.45); g.textAlign = "left"; }
+      cx += cw;
+    }
+  });
+  return cx - x;
+}
+function eqLayout(fs) {
+  const ct = D.ct, items = [], side = (arr) => arr.forEach((m, i) => { if (i) items.push({ k: "op" }); items.push({ k: "mol", s: m }); });
+  side(ct.trai); items.push({ k: "arrow" }); side(ct.phai);
+  const gap = fs * .55; g.font = `bold ${fs}px ${FONT}`;
+  items.forEach(it => { it.w = it.k === "mol" ? drawMol(it.s, 0, 0, fs, false) : it.k === "op" ? mW("+") : fs * 3.8; });
+  return { items, gap, total: items.reduce((a, it) => a + it.w, 0) + gap * (items.length - 1) };
+}
+function drawEquation() {
+  const ct = D.ct; g.fillStyle = NAVY; g.strokeStyle = NAVY;
+  if (ct && ct.trai && ct.phai) {
+    let fs = 27, L = eqLayout(fs); if (L.total > W - 50) { fs = Math.floor(fs * (W - 50) / L.total); L = eqLayout(fs); }
+    const y = 572, ai = L.items.findIndex(z => z.k === "arrow"); let x = (W - L.total) / 2, noteX = null;
+    L.items.forEach((it, i) => {
+      if (it.k === "mol") { if (noteX === null && i > ai) noteX = x + it.w / 2; drawMol(it.s, x, y, fs, true); }
+      else if (it.k === "op") { g.font = `bold ${fs}px ${FONT}`; g.textAlign = "left"; g.fillText("+", x, y); }
+      else {
+        const a0 = x + 4, a1 = x + it.w - 4, yc = y - fs * .32, rev = ct.mui_ten !== "thuan";
+        const arr = (xa, xb, yy) => { g.beginPath(); g.moveTo(xa, yy); g.lineTo(xb, yy); g.stroke(); const d = xb > xa ? -1 : 1; g.beginPath(); g.moveTo(xb + d * 8, yy - 4.5); g.lineTo(xb, yy); g.lineTo(xb + d * 8, yy + 4.5); g.stroke(); };
+        g.lineWidth = 2.4; g.lineCap = "round"; g.lineJoin = "round"; arr(a0, a1, yc - (rev ? 5 : 0)); if (rev) arr(a1, a0, yc + 5);
+        g.font = `bold ${Math.max(13, Math.round(fs * .52))}px ${FONT}`; g.textAlign = "center";
+        if (ct.tren) g.fillText(sub(ct.tren), x + it.w / 2, yc - 14); if (ct.duoi) g.fillText(sub(ct.duoi), x + it.w / 2, yc + 28);
+      }
+      x += it.w + L.gap;
+    });
+    if (ct.ghi_chu && noteX !== null) { g.font = `bold 14px ${FONT}`; g.textAlign = "center"; g.fillText(sub(ct.ghi_chu), noteX, y + fs * 1.45 + 24); }
+  } else if (D.phuong_trinh) {
+    let fs = 28; const s = sub(D.phuong_trinh); g.font = `bold ${fs}px ${FONT}`; while (fs > 14 && mW(s) > W - 60) { fs--; g.font = `bold ${fs}px ${FONT}`; }
+    g.textAlign = "center"; g.fillText(s, W / 2, 602);
+  }
+}
+function drawTitle() {
+  let fs = 28; const s = sub(D.ten || "Mô phỏng thí nghiệm"); g.font = `bold ${fs}px ${FONT}`; while (fs > 15 && mW(s) > W - 50) { fs--; g.font = `bold ${fs}px ${FONT}`; }
+  g.fillStyle = NAVY; g.textAlign = "center"; g.fillText(s, W / 2, 668);
+}
 function drawHud(t) {
   const si = curStep(t), s = steps[si], n = steps.length - 1;
-  g.fillStyle = "rgba(7,24,33,.7)"; g.fillRect(0, 0, W, 44);
-  g.fillStyle = "#fff"; g.textAlign = "left"; g.font = `bold 21px ${FONT}`; g.fillText(sub(D.ten || "Mô phỏng thí nghiệm"), 18, 29);
-  g.fillStyle = "#06e1e5"; g.font = `13px ${FONT}`; g.textAlign = "right"; g.fillText("ChemOrg · Mô phỏng thí nghiệm", W - 16, 28);
+  drawEquation(); drawTitle();
   if (s.end) return;
-  const x = 20, y = 440, w = W - 40, h = 90; g.fillStyle = "rgba(7,24,33,.86)"; rrect(x, y, w, h, 14); g.fill();
-  g.fillStyle = "#6ee7ff"; g.textAlign = "left"; g.font = `bold 16px ${FONT}`; g.fillText(`Bước ${si + 1}/${n}  ·  ${s.tieu_de || ""}`, x + 16, y + 24);
-  const lines = wrap(s.mo_ta, w - 32, `16px ${FONT}`).slice(0, 3); g.fillStyle = "#fff"; g.font = `16px ${FONT}`; lines.forEach((l, i) => g.fillText(l, x + 16, y + 48 + i * 21));
-  g.fillStyle = "rgba(255,255,255,.14)"; g.fillRect(x, y + h + 2, w, 3); g.fillStyle = "#6ee7ff"; g.fillRect(x, y + h + 2, w * clamp((t - s.t0) / (s.t1 - s.t0)), 3);
+  const x = 20, y = 432, w = W - 40, h = 96;
+  g.save(); g.shadowColor = "rgba(26,43,107,.13)"; g.shadowBlur = 14; g.shadowOffsetY = 3; g.fillStyle = "#f3f6fd"; rrect(x, y, w, h, 14); g.fill(); g.restore();
+  g.strokeStyle = "#cdd8f2"; g.lineWidth = 1.5; rrect(x, y, w, h, 14); g.stroke();
+  g.fillStyle = BLUE; g.textAlign = "left"; g.font = `bold 16px ${FONT}`; g.fillText(`Bước ${si + 1}/${n}  ·  ${s.tieu_de || ""}`, x + 16, y + 26);
+  if (LAMP_ON) { g.fillStyle = "#e8780c"; g.textAlign = "right"; g.font = `bold 13px ${FONT}`; g.fillText("🔥 Đang đun nóng", x + w - 16, y + 25); g.textAlign = "left"; }
+  const lines = wrap(s.mo_ta, w - 32, `16px ${FONT}`).slice(0, 3); g.fillStyle = NAVY; g.font = `16px ${FONT}`; lines.forEach((l, i) => g.fillText(l, x + 16, y + 50 + i * 21));
+  g.fillStyle = "#dbe4f8"; g.fillRect(x, y + h + 4, w, 3); g.fillStyle = BLUE; g.fillRect(x, y + h + 4, w * clamp((t - s.t0) / (s.t1 - s.t0)), 3);
 }
 function drawEnd(t) {
-  const p = clamp((t - endCard.t0) / 1.2); g.fillStyle = `rgba(8,12,40,${.98 * p})`; g.fillRect(0, 44, W, H - 44);
-  g.globalAlpha = p; g.textAlign = "center"; g.fillStyle = "#6ee7ff"; g.font = `bold 20px ${FONT}`; g.fillText("KẾT LUẬN", W / 2, 90);
-  g.fillStyle = "#fff"; g.font = `bold 28px ${FONT}`; const eq = wrap(sub(D.phuong_trinh || ""), W - 100, `bold 28px ${FONT}`).slice(0, 2); eq.forEach((l, i) => g.fillText(l, W / 2, 134 + i * 36));
-  let y = 134 + eq.length * 36 + 22; g.textAlign = "left"; g.fillStyle = "#06e1e5"; g.font = `bold 17px ${FONT}`; g.fillText("Hiện tượng quan sát được:", 70, y); y += 28;
-  g.fillStyle = "#fff"; g.font = `17px ${FONT}`;
-  (D.hien_tuong || []).slice(0, 5).forEach(h => { wrap("• " + h, W - 150, `17px ${FONT}`).slice(0, 2).forEach((l, i) => { g.fillText((i ? "   " : "") + l, 70, y); y += 24; }); y += 4; });
-  if (D.giai_thich && y < H - 70) { g.fillStyle = "#06e1e5"; g.font = `bold 17px ${FONT}`; y += 6; g.fillText("Giải thích:", 70, y); y += 26; g.fillStyle = "#fff"; g.font = `16px ${FONT}`; wrap(D.giai_thich, W - 150, `16px ${FONT}`).slice(0, 3).forEach(l => { g.fillText(l, 70, y); y += 22; }); }
+  const p = clamp((t - endCard.t0) / 1.2); g.globalAlpha = p; g.fillStyle = "#fff"; g.fillRect(0, 0, W, 530);
+  const ph = (D.hien_tuong || []).slice(0, 5).map(h => wrap("• " + h, W - 150, `18px ${FONT}`).slice(0, 2));
+  const gt = D.giai_thich ? wrap(D.giai_thich, W - 150, `17px ${FONT}`).slice(0, 4) : [];
+  const hh = 30 + ph.reduce((a, l) => a + l.length * 27 + 6, 0) + (gt.length ? 44 + gt.length * 25 : 0), H0 = 70 + hh;
+  let y = Math.max(60, (530 - H0) / 2) + 20;
+  g.textAlign = "center"; g.fillStyle = BLUE; g.font = `bold 24px ${FONT}`; g.fillText("KẾT LUẬN", W / 2, y);
+  g.fillStyle = "#cdd8f2"; g.fillRect(W / 2 - 40, y + 12, 80, 3); y += 60;
+  g.textAlign = "left"; g.fillStyle = BLUE; g.font = `bold 19px ${FONT}`; g.fillText("Hiện tượng quan sát được:", 70, y); y += 32;
+  g.fillStyle = NAVY; g.font = `18px ${FONT}`;
+  ph.forEach(ls => { ls.forEach((l, i) => { g.fillText((i ? "   " : "") + l, 70, y); y += 27; }); y += 6; });
+  if (gt.length) { g.fillStyle = BLUE; g.font = `bold 19px ${FONT}`; y += 14; g.fillText("Giải thích:", 70, y); y += 30; g.fillStyle = NAVY; g.font = `17px ${FONT}`; gt.forEach(l => { g.fillText(l, 70, y); y += 25; }); }
   g.globalAlpha = 1;
 }
+
 // ---------- cô giáo làm thí nghiệm ----------
 // Cô đứng sau bàn thí nghiệm, tự đi đến từng dụng cụ, tay làm đúng thao tác, mắt nhìn theo thí nghiệm, miệng cử động theo giọng đọc.
 let TEACH_ON = true, POSE = null, mouthOpen = 0;
-const C_SK = "#f2c8a2", C_SKD = "#d4a07a", C_HAIR = "#2a1c1e", C_COAT = "#f7fbfd", C_COATD = "#addfdf", C_GL = "#29e6d4", C_GLD = "#34baad";
+const C_SK = "#f2c8a2", C_SKD = "#d4a07a", C_HAIR = "#2a1c1e", C_COAT = "#f5f8ff", C_COATD = "#9db0e0", C_GL = "#29e6d4", C_GLD = "#34baad";
 const ARM1 = 106, ARM2 = 106, SH_Y = 172, BENCH = 398, SH_W = 50;
 const MANUAL = { them_long: 1, them_ran: 1, dun_nong: 1, que_dom: 1, thu_khi: 1 };
 const JAR = GAS ? { x: 650, top: 232, bot: 372 } : null;   // ống thu khí (khớp với drawGasKit)
@@ -6869,6 +7531,8 @@ function focusPt(t) {
   if (!e) e = events[0]; if (!e) return { x: 480, y: 250 };
   if (e.loai === "que_dom" || e.loai === "thu_khi") return { x: JAR ? JAR.x : 650, y: 300 };
   if (e.loai === "dun_nong") return { x: lampX(), y: 352 };
+  if (e.loai === "chung_cat") return { x: RCV.x - 80, y: 250 };
+  if (e.loai === "lap_chung_cat") return { x: lampX(), y: 150 };
   const v = VS[vIndex(e.dung_cu)] || VS[0]; return { x: v.x, y: v.base - v.geo.h * .45 };
 }
 
@@ -6950,14 +7614,14 @@ function teacherPose(t, ta) {
 function drawSleeve(a) {
   g.lineCap = "round"; g.lineJoin = "round";
   [[C_COATD, 26], [C_COAT, 22]].forEach(([c, w]) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(a.sx, a.sy); g.lineTo(a.ex, a.ey); g.lineTo(a.hx, a.hy); g.stroke(); });
-  g.strokeStyle = "#d0e6f1"; g.lineWidth = 3; g.beginPath(); const ux = a.hx - a.ex, uy = a.hy - a.ey, d = Math.hypot(ux, uy) || 1;   // viền tay áo
+  g.strokeStyle = "#b9c8ec"; g.lineWidth = 3; g.beginPath(); const ux = a.hx - a.ex, uy = a.hy - a.ey, d = Math.hypot(ux, uy) || 1;   // viền tay áo
   g.moveTo(a.hx - ux / d * 9 - uy / d * 10, a.hy - uy / d * 9 + ux / d * 10); g.lineTo(a.hx - ux / d * 9 + uy / d * 10, a.hy - uy / d * 9 - ux / d * 10); g.stroke();
 }
 function drawTeacherBack(P, ta) {
   const cx = P.cx, sy = P.sy, blink = (ta * 1000) % 3400 < 130;
   g.save(); g.beginPath(); g.rect(0, 0, W, BENCH); g.clip();
   // thân áo blouse
-  const gr = g.createLinearGradient(cx - 64, 0, cx + 64, 0); gr.addColorStop(0, "#deeef5"); gr.addColorStop(.5, "#ffffff"); gr.addColorStop(1, "#d7eaf3");
+  const gr = g.createLinearGradient(cx - 64, 0, cx + 64, 0); gr.addColorStop(0, "#dde6f8"); gr.addColorStop(.5, "#ffffff"); gr.addColorStop(1, "#d4e0f6");
   g.fillStyle = gr; g.strokeStyle = C_COATD; g.lineWidth = 2.5; g.beginPath();
   g.moveTo(cx - 22, sy - 16); g.bezierCurveTo(cx - 44, sy - 12, cx - 66, sy - 6, cx - 66, sy + 26); g.lineTo(cx - 70, BENCH + 6); g.lineTo(cx + 70, BENCH + 6); g.lineTo(cx + 66, sy + 26);
   g.bezierCurveTo(cx + 66, sy - 6, cx + 44, sy - 12, cx + 22, sy - 16); g.closePath(); g.fill(); g.stroke();
@@ -6966,7 +7630,7 @@ function drawTeacherBack(P, ta) {
   g.fillStyle = C_SK; g.beginPath(); g.moveTo(cx - 12, sy - 14); g.lineTo(cx, sy + 14); g.lineTo(cx + 12, sy - 14); g.closePath(); g.fill();
   g.strokeStyle = C_COATD; g.lineWidth = 2.2; g.beginPath(); g.moveTo(cx - 24, sy - 15); g.lineTo(cx - 4, sy + 52); g.moveTo(cx + 24, sy - 15); g.lineTo(cx + 4, sy + 52); g.moveTo(cx, sy + 52); g.lineTo(cx, BENCH + 6); g.stroke();
   g.fillStyle = "#bee8e8"; for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(cx + 3, sy + 90 + i * 52, 3, 0, 7); g.fill(); }
-  g.strokeStyle = C_COATD; g.lineWidth = 2; rrect(cx + 24, sy + 100, 32, 34, 5); g.stroke(); g.fillStyle = "#08aaaa"; g.fillRect(cx + 33, sy + 94, 3.5, 16); g.fillStyle = "#5ba6e4"; g.fillRect(cx + 40, sy + 96, 3.5, 14);   // túi và bút
+  g.strokeStyle = C_COATD; g.lineWidth = 2; rrect(cx + 24, sy + 100, 32, 34, 5); g.stroke(); g.fillStyle = "#2a6fe0"; g.fillRect(cx + 33, sy + 94, 3.5, 16); g.fillStyle = "#5ba6e4"; g.fillRect(cx + 40, sy + 96, 3.5, 14);   // túi và bút
   // tay áo
   drawSleeve(P.aF); drawSleeve(P.aN);
   // đầu
@@ -7091,19 +7755,21 @@ function updMouth(now) {   // miệng cử động theo biên độ giọng đ�
 }
 let curT = 0;
 function render(t, ta) {
-  ta = ta === undefined ? t : ta; curT = t; const st = stateAt(t); drawBench();
+  ta = ta === undefined ? t : ta; curT = t; const st = stateAt(t); LAMP_ON = st.lamp; drawBench();
   POSE = TEACH_ON ? teacherPose(t, ta) : null; if (POSE) drawTeacherBack(POSE, ta);
-  if (lampV >= 0) { const v = VS[lampV]; drawStand(v); drawLamp(v.x, st.lamp, ta, st.capOn); }
+  drawStandsBack();
+  if (lampV >= 0) { const v = VS[lampV]; drawLamp(v.x, st.lamp, ta, st.capOn); }
+  if (DIST) drawDistBack(st, ta);
   VS.forEach((v, i) => { drawGlass(v, st.vs[i], ta); });
+  drawStandsFront(); if (DIST) drawDistFront(st, ta);
   drawGasKit(st, ta); drawSplint(st, ta);
   VS.forEach((v, i) => drawFx(v, st.vs[i], ta));
-  VS.forEach((v, i) => { g.textAlign = "center"; g.fillStyle = "#3b2a14"; g.font = `bold 13px ${FONT}`; g.fillText(v.nhan || v.id, v.x, 416);
-    const its = st.vs[i].items.slice(0, 2).join(" + ");
-    if (its && !(POSE && POSE.busyV === i)) { const s = sub(its).slice(0, 38), yy = v.base - v.geo.h - (i === lampV ? 6 : 10) - (!POSE && st.vs[i].fx.length ? 76 : 0); g.font = `12.5px ${FONT}`;
-      if (POSE) { const w = g.measureText(s).width + 16; g.fillStyle = "rgba(7,24,33,.72)"; rrect(v.x - w / 2, yy - 14, w, 21, 8); g.fill(); }
-      g.fillStyle = "rgba(255,255,255,.95)"; g.fillText(s, v.x, yy); } });
+  VS.forEach((v, i) => {
+    g.textAlign = "center"; g.fillStyle = NAVY; g.font = `bold 13px ${FONT}`; g.fillText(v.nhan || v.id, v.x, 417);
+    const its = st.vs[i].items.slice(0, 3);
+    if (its.length && !(POSE && POSE.busyV === i)) labelBlock(its.map(s => sub(s).slice(0, 24)), v, st.vs[i]);
+  });
   if (POSE) drawTeacherFront(POSE, ta);
-  if (st.lamp) { g.fillStyle = "rgba(255,200,120,.95)"; g.font = `bold 13px ${FONT}`; g.textAlign = "left"; g.fillText("🔥 Đang đun nóng", 18, 66); }
   drawHud(t); if (steps[curStep(t)].end) drawEnd(t);
 }
 
@@ -7178,10 +7844,32 @@ function pickVoice() {
   if (vsel) { vsel.innerHTML = vi.map((v, i) => `<option value="${i}">${v.name.replace(/Microsoft |Google /, "")}</option>`).join(""); vsel.style.display = vi.length > 1 ? "" : "none"; vsel.onchange = () => { viVoice = vi[+vsel.value]; }; }
 }
 if (HAS_TTS) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-const SAY = [["H2SO4", "a xít sun phu ríc"], ["HCl", "a xít clo hi đríc"], ["Cu(OH)2", "đồng hai hi đrô xít"], ["NaOH", "na tri hi đrô xít"], ["CuSO4", "đồng hai sun phát"], ["FeSO4", "sắt hai sun phát"],
-  ["Na2SO4", "na tri sun phát"], ["Na2CO3", "na tri các bô nát"], ["AgNO3", "bạc ni trát"], ["AgCl", "bạc clo rua"], ["NaCl", "na tri clo rua"], ["NaNO3", "na tri ni trát"], ["KMnO4", "ka li pê man ga nát"],
-  ["K2MnO4", "ka li măng ga nát"], ["MnO2", "man gan đi ô xít"], ["ZnCl2", "kẽm clo rua"], ["CO2", "khí các bô níc"], ["H2O", "nước"], ["H2", "khí hi đrô"], ["O2", "khí ô xi"], ["Zn", "kẽm"], ["Fe", "sắt"], ["Cu", "đồng"]];
-function spoken(text) { let s = String(text || ""); SAY.forEach(([k, v]) => { s = s.split(k).join(v); }); return s.replace(/->|→/g, " tạo thành ").replace(/[↑↓]/g, "").replace(/°C/g, " độ xê").replace(/\bmL\b/g, "mi li lít").replace(/\s+/g, " ").trim(); }
+const SAY = new Map([["CH3COOC2H5", "ê tin a xê tát"], ["CH3COOH", "a xít a xê tíc"], ["C2H5OH", "ê ta nol"], ["H2SO4", "a xít sun phu ríc"], ["HCl", "a xít clo hi đríc"], ["Cu(OH)2", "đồng hai hi đrô xít"], ["NaOH", "na tri hi đrô xít"], ["CuSO4", "đồng hai sun phát"], ["FeSO4", "sắt hai sun phát"], ["Na2SO4", "na tri sun phát"], ["Na2CO3", "na tri các bô nát"], ["AgNO3", "bạc ni trát"], ["AgCl", "bạc clo rua"], ["NaCl", "na tri clo rua"], ["NaNO3", "na tri ni trát"], ["KMnO4", "ka li pê man ga nát"], ["K2MnO4", "ka li măng ga nát"], ["MnO2", "man gan đi ô xít"], ["ZnCl2", "kẽm clo rua"], ["CO2", "khí các bô níc"], ["H2O", "nước"], ["H2", "khí hi đrô"], ["O2", "khí ô xi"], ["Zn", "kẽm"], ["Fe", "sắt"], ["Cu", "đồng"], ["BaSO4", "ba ri sun phát"], ["BaCl2", "ba ri clo rua"], ["CaCO3", "can xi các bô nát"], ["CaCl2", "can xi clo rua"], ["H2S", "khí hi đrô sun phua rơ"], ["NH3", "a mô ni ác"], ["Cl2", "khí clo"], ["N2", "khí ni tơ"], ["HNO3", "a xít ni tríc"], ["H2CO3", "a xít các bô níc"], ["Fe2O3", "sắt ba ô xít"], ["CuO", "đồng hai ô xít"], ["KOH", "ka li hi đrô xít"], ["Ca(OH)2", "can xi hi đrô xít"], ["Fe(OH)3", "sắt ba hi đrô xít"], ["Fe(OH)2", "sắt hai hi đrô xít"], ["FeCl3", "sắt ba clo rua"], ["FeCl2", "sắt hai clo rua"], ["CuCl2", "đồng hai clo rua"], ["Al2O3", "nhôm ô xít"], ["Ag", "bạc"], ["Mg", "ma giê"], ["Al", "nhôm"], ["Na", "na tri"], ["K", "ka li"], ["ZnSO4", "kẽm sun phát"], ["MgSO4", "ma giê sun phát"], ["Al2(SO4)3", "nhôm sun phát"], ["Fe2(SO4)3", "sắt ba sun phát"], ["K2SO4", "ka li sun phát"], ["CaSO4", "can xi sun phát"], ["Pb(NO3)2", "chì hai ni trát"], ["Zn(NO3)2", "kẽm ni trát"], ["Cu(NO3)2", "đồng hai ni trát"]]);
+const SAY_EL = { H: "hát", C: "xê", O: "ô", N: "en", S: "ét", P: "pê", K: "ca", F: "ép", I: "i", B: "bê", Na: "na", Cl: "clo", Br: "brôm", Mg: "ma giê", Ca: "can xi", Ba: "ba ri", Al: "nhôm", Zn: "kẽm", Fe: "sắt", Cu: "đồng", Ag: "bạc", Au: "vàng", Hg: "thủy ngân", Pb: "chì", Sn: "thiếc", Mn: "măng gan", Cr: "crôm", Ni: "ni ken", Co: "cô ban", Si: "si lic", Li: "li ti" };
+const SAY_N = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+const SAY_FORM = /(?<![\p{L}\d_])(\d*)([A-Z][a-z]?\d*(?:(?:[A-Z][a-z]?|\([A-Za-z0-9]+\))\d*)*)([+\-]|\d[+\-])?(?![\p{L}\d_])/gu;
+function sayNum(n) { n = +n; if (n < 10) return SAY_N[n]; if (n < 100) { const t = Math.floor(n / 10), u = n % 10, head = t === 1 ? "mười" : SAY_N[t] + " mươi"; return !u ? head : head + " " + (u === 5 ? "lăm" : (u === 1 && t > 1) ? "mốt" : SAY_N[u]); } return String(n).split("").map(c => SAY_N[+c]).join(" "); }
+function sayFormula(f) {   // công thức chưa có trong bảng: đọc từng nguyên tố như giáo viên đọc trên lớp
+  const out = []; let i = 0, nEl = 0;
+  while (i < f.length) {
+    const c = f[i];
+    if (/[A-Z]/.test(c)) { const two = f.slice(i, i + 2);
+      if (two.length === 2 && /[a-z]/.test(two[1]) && SAY_EL[two]) { out.push(SAY_EL[two]); i += 2; }
+      else if (SAY_EL[c] && !(i + 1 < f.length && /[a-z]/.test(f[i + 1]))) { out.push(SAY_EL[c]); i += 1; }
+      else return null; nEl++; }
+    else if (/\d/.test(c)) { const m = f.slice(i).match(/^\d+/)[0]; out.push(sayNum(m)); i += m.length; }
+    else if (c === "(") { out.push("mở ngoặc"); i++; } else if (c === ")") { out.push("đóng ngoặc"); i++; } else return null;
+  }
+  return (nEl >= 2 || /[\d(]/.test(f)) ? out.join(" ") : null;
+}
+function spoken(text) {
+  let s = String(text || "").replace(SAY_FORM, (m0, coef, f, ch) => {
+    const name = SAY.get(f) || sayFormula(f); if (!name) return m0; ch = ch || "";
+    return (coef ? sayNum(coef) + " " : "") + name + (ch ? (ch.length > 1 ? " " + sayNum(ch.slice(0, -1)) : "") + (ch.slice(-1) === "+" ? " cộng" : " trừ") : "");
+  });
+  s = s.replace(/\bdd\b/g, "dung dịch").replace(/->|→/g, " tạo thành ").replace(/⇌/g, " thuận nghịch ").replace(/[↑↓]/g, "").replace(/°C/g, " độ xê").replace(/%/g, " phần trăm").replace(/\bpH\b/g, "pê hát").replace(/(?<=\d)\s*mL\b/g, " mi li lít").replace(/\s+\+\s+/g, " cộng ").replace(/\s*[;()]\s*/g, ", ");
+  return s.replace(/\s+,/g, ",").replace(/\s+/g, " ").replace(/^[ ,]+|[ ,]+$/g, "");
+}
 function chunks(s) { const parts = s.split(/(?<=[.!?])\s+/), out = []; let cur = ""; parts.forEach(p => { if ((cur + " " + p).length > 230 && cur) { out.push(cur); cur = p; } else cur = cur ? cur + " " + p : p; }); if (cur) out.push(cur); return out; }
 function stopSpeech() { if (HAS_TTS) { try { speechSynthesis.cancel(); } catch (e) { } } pending = 0; }
 function speak(text) {
@@ -7244,13 +7932,15 @@ setT(0); requestAnimationFrame(tick);
 </script></body></html>
 '''
 
-SIM_EXAMPLES = ["Kẽm + dung dịch HCl", "CuSO4 + NaOH", "AgNO3 + NaCl", "Nhiệt phân KMnO4 thu khí oxi", "Sắt + dung dịch CuSO4", "Trung hòa NaOH bằng HCl (phenolphtalein)"]
+SIM_EXAMPLES = ["Kẽm + dung dịch HCl", "CuSO4 + NaOH", "AgNO3 + NaCl", "Nhiệt phân KMnO4 thu khí oxi", "Sắt + dung dịch CuSO4", "Trung hòa NaOH bằng HCl (phenolphtalein)", "Điều chế etyl axetat"]
 SIM_PROMPT = """Bạn là giáo viên Hóa học trung học phổ thông ở Việt Nam. Hãy lập KỊCH BẢN MÔ PHỎNG THÍ NGHIỆM cho yêu cầu: "__Q__".
 Kịch bản này sẽ được máy dựng thành phim hoạt hình nên phải rõ ràng, cụ thể, đúng hiện tượng thật.
 Chỉ trả về MỘT đối tượng JSON, không markdown:
 {"ten":"tên thí nghiệm bằng tiếng Việt",
- "dung_cu":[{"id":"A","loai":"ong_nghiem | coc | binh_tam_giac","nhan":"tên dụng cụ ngắn"}],
+ "dung_cu":[{"id":"A","loai":"ong_nghiem | coc | binh_tam_giac | binh_cau","nhan":"tên dụng cụ ngắn"}],
  "thu_khi":null hoặc {"tu":"id dụng cụ sinh khí","khi":"công thức khí, ví dụ H2","mau":"#rrggbb"},
+ "chung_cat":null hoặc {"tu":"id bình cầu","nhiet":nhiệt độ sôi của sản phẩm tính bằng độ C (30-100),"san_pham":"công thức chất thu được, ví dụ CH3COOC2H5"},
+ "ct":null hoặc công thức cấu tạo để vẽ phương trình đẹp (chỉ khi là chất hữu cơ): {"trai":["CH3-C(=O)-OH","H-O-C2H5"],"phai":["CH3-C(=O)-O-C2H5","H2O"],"mui_ten":"thuan | thuan_nghich","tren":"t°","duoi":"H2SO4 đặc","ghi_chu":"nhận xét ngắn dưới sản phẩm đầu tiên"},
  "buoc":[{"tieu_de":"ngắn","mo_ta":"2 câu: thao tác cụ thể (lượng hóa chất, cách làm) và hiện tượng quan sát được","thoi_gian":6,
    "hanh_dong":[ ... ]}],
  "hien_tuong":["các hiện tượng quan sát được, mỗi ý một câu ngắn"],
@@ -7270,25 +7960,87 @@ Các hành động hợp lệ trong "hanh_dong" (mỗi hành động là một �
 - dun_nong: bật hoặc tắt đèn cồn {"loai":"dun_nong","bat":true,"dung_cu":"A"}
 - thu_khi: thu khí vào ống thu khí úp trong chậu nước (chỉ khi có "thu_khi") {"loai":"thu_khi","luong":0.3-0.9,"thoi_gian":5}
 - que_dom: thử khí bằng que đóm {"loai":"que_dom","ket_qua":"bung_chay | no_nho | tat"}
+- lap_chung_cat: lắp nút cao su, nhiệt kế, ống sinh hàn và bình hứng (chỉ khi có "chung_cat") {"loai":"lap_chung_cat","dung_cu":"A","thoi_gian":3}
+- chung_cat: hơi sản phẩm ngưng tụ trong ống sinh hàn và nhỏ giọt vào bình hứng, nhiệt kế tăng đến nhiet (chỉ khi có "chung_cat") {"loai":"chung_cat","dung_cu":"A","luong":0.4-0.9,"thoi_gian":7}
 Có thể thêm "dong_thoi":true để một hành động chạy cùng lúc với hành động trước.
 Quy tắc:
+- Thí nghiệm điều chế hoặc tách chất lỏng bằng cách đun sôi rồi ngưng tụ (điều chế este, chưng cất...) thì dùng bộ chưng cất: dung_cu chỉ có MỘT binh_cau, có "chung_cat", không dùng "thu_khi"; thứ tự bước: them_long các chất, lap_chung_cat, dun_nong bật, chung_cat, dun_nong tắt. Các thí nghiệm khác không cần "chung_cat" và "ct" (để null).
 - Dùng tối đa 3 dụng cụ, 3-7 bước, mỗi bước 4-8 giây. Mô tả đúng thứ tự thao tác thật trong phòng thí nghiệm.
-- Màu sắc theo hiện tượng thật: Cu2+ xanh lam #1aafa8; Fe2+ xanh lục nhạt #bfe6cf; Fe3+ vàng nâu #c98a2b; dung dịch KMnO4 tím #1f7da2; I2 nâu #8b4513; Cu(OH)2 xanh lam #0ec4bc; Fe(OH)3 nâu đỏ #a0522d; kết tủa trắng (AgCl, BaSO4, CaCO3) #fbfbf7; dung dịch không màu #f1f8fb; phenolphtalein trong bazơ hồng #85c3f1; quỳ tím: axit đỏ #e0463a, bazơ xanh #08aaaa.
+- Màu sắc theo hiện tượng thật: Cu2+ xanh lam #2f8fe0; Fe2+ xanh lục nhạt #bfe6cf; Fe3+ vàng nâu #c98a2b; dung dịch KMnO4 tím #8e2f9e; I2 nâu #8b4513; Cu(OH)2 xanh lam #3a8de8; Fe(OH)3 nâu đỏ #a0522d; kết tủa trắng (AgCl, BaSO4, CaCO3) #fbfbf7; dung dịch không màu #f1f8fb; phenolphtalein trong bazơ hồng #f185c3; quỳ tím: axit đỏ #e0463a, bazơ xanh #2a6fe0.
 - Phương trình phải cân bằng; "smiles" của chất vô cơ ion viết dạng như [Na+].[Cl-], khí như [H][H], O=O. Không chắc thì bỏ trống smiles.
 - Chỉ mô phỏng thí nghiệm có trong chương trình hoặc an toàn, quen thuộc. Nếu yêu cầu nguy hiểm (gây nổ, chất độc, ma túy, vũ khí) hoặc không phải thí nghiệm hóa học, trả {"tu_choi":"lý do ngắn bằng tiếng Việt"}.
 - Mọi chất người dùng nêu trong yêu cầu đều phải xuất hiện trong kịch bản, mỗi chất bằng một hành động them_long hoặc them_ran đúng thứ tự thao tác thật, không được bỏ chất nào. Nếu chất đó là dung dịch không màu (ví dụ dung dịch peptit, protein) thì thêm bằng them_long với màu #f1f8fb.\n- Phản ứng màu biure (dung dịch peptit từ 3 gốc amino axit trở lên hoặc protein + NaOH + vài giọt CuSO4) cho dung dịch màu tím #3b8ca6.\n- Không bịa hiện tượng. Nếu thí nghiệm cần điều kiện đặc biệt, nêu rõ trong mo_ta."""
 
-SIM_BLOCK = {"them_long": 2.6, "them_ran": 1.8, "dun_nong": 2.6, "doi_mau": 3, "doi_mau_ran": 3, "ket_tua": 2.8, "tan": 3, "thu_khi": 4, "que_dom": 3.2}
-SIM_SAY = [("H2SO4", "a xít sun phu ríc"), ("HCl", "a xít clo hi đríc"), ("Cu(OH)2", "đồng hai hi đrô xít"), ("NaOH", "na tri hi đrô xít"), ("CuSO4", "đồng hai sun phát"), ("FeSO4", "sắt hai sun phát"),
+SIM_BLOCK = {"lap_chung_cat": 2.5, "chung_cat": 6, "them_long": 2.6, "them_ran": 1.8, "dun_nong": 2.6, "doi_mau": 3, "doi_mau_ran": 3, "ket_tua": 2.8, "tan": 3, "thu_khi": 4, "que_dom": 3.2}
+SIM_SAY = [("CH3COOC2H5", "ê tin a xê tát"), ("CH3COOH", "a xít a xê tíc"), ("C2H5OH", "ê ta nol"), ("H2SO4", "a xít sun phu ríc"), ("HCl", "a xít clo hi đríc"), ("Cu(OH)2", "đồng hai hi đrô xít"), ("NaOH", "na tri hi đrô xít"), ("CuSO4", "đồng hai sun phát"), ("FeSO4", "sắt hai sun phát"),
            ("Na2SO4", "na tri sun phát"), ("Na2CO3", "na tri các bô nát"), ("AgNO3", "bạc ni trát"), ("AgCl", "bạc clo rua"), ("NaCl", "na tri clo rua"), ("NaNO3", "na tri ni trát"), ("KMnO4", "ka li pê man ga nát"),
-           ("K2MnO4", "ka li măng ga nát"), ("MnO2", "man gan đi ô xít"), ("ZnCl2", "kẽm clo rua"), ("CO2", "khí các bô níc"), ("H2O", "nước"), ("H2", "khí hi đrô"), ("O2", "khí ô xi"), ("Zn", "kẽm"), ("Fe", "sắt"), ("Cu", "đồng")]
+           ("K2MnO4", "ka li măng ga nát"), ("MnO2", "man gan đi ô xít"), ("ZnCl2", "kẽm clo rua"), ("CO2", "khí các bô níc"), ("H2O", "nước"), ("H2", "khí hi đrô"), ("O2", "khí ô xi"), ("Zn", "kẽm"), ("Fe", "sắt"), ("Cu", "đồng"), ("BaSO4", "ba ri sun phát"), ("BaCl2", "ba ri clo rua"), ("CaCO3", "can xi các bô nát"), ("CaCl2", "can xi clo rua"), ("H2S", "khí hi đrô sun phua rơ"), ("NH3", "a mô ni ác"), ("Cl2", "khí clo"), ("N2", "khí ni tơ"), ("HNO3", "a xít ni tríc"), ("H2CO3", "a xít các bô níc"), ("Fe2O3", "sắt ba ô xít"), ("CuO", "đồng hai ô xít"), ("KOH", "ka li hi đrô xít"), ("Ca(OH)2", "can xi hi đrô xít"), ("Fe(OH)3", "sắt ba hi đrô xít"), ("Fe(OH)2", "sắt hai hi đrô xít"), ("FeCl3", "sắt ba clo rua"), ("FeCl2", "sắt hai clo rua"), ("CuCl2", "đồng hai clo rua"), ("Al2O3", "nhôm ô xít"), ("Ag", "bạc"), ("Mg", "ma giê"), ("Al", "nhôm"), ("Na", "na tri"), ("K", "ka li"), ("ZnSO4", "kẽm sun phát"), ("MgSO4", "ma giê sun phát"), ("Al2(SO4)3", "nhôm sun phát"), ("Fe2(SO4)3", "sắt ba sun phát"), ("K2SO4", "ka li sun phát"), ("CaSO4", "can xi sun phát"), ("Pb(NO3)2", "chì hai ni trát"), ("Zn(NO3)2", "kẽm ni trát"), ("Cu(NO3)2", "đồng hai ni trát")]
+
+
+_SAY_EL = {"H": "hát", "C": "xê", "O": "ô", "N": "en", "S": "ét", "P": "pê", "K": "ca", "F": "ép", "I": "i", "B": "bê", "Na": "na", "Cl": "clo", "Br": "brôm", "Mg": "ma giê", "Ca": "can xi", "Ba": "ba ri",
+           "Al": "nhôm", "Zn": "kẽm", "Fe": "sắt", "Cu": "đồng", "Ag": "bạc", "Au": "vàng", "Hg": "thủy ngân", "Pb": "chì", "Sn": "thiếc", "Mn": "măng gan", "Cr": "crôm", "Ni": "ni ken", "Co": "cô ban", "Si": "si lic", "Li": "li ti"}
+_SAY_D = dict(SIM_SAY)
+_SAY_N = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"]
+_SAY_FORM = re.compile(r"(?<![\w])(\d*)([A-Z][a-z]?\d*(?:(?:[A-Z][a-z]?|\([A-Za-z0-9]+\))\d*)*)([+\-]|\d[+\-])?(?![\w])")
+
+
+def _say_num(n):
+    """Đọc số tự nhiên: 2 là hai, 11 là mười một, 15 là mười lăm, 21 là hai mươi mốt."""
+    n = int(n)
+    if n < 10:
+        return _SAY_N[n]
+    if n < 100:
+        t, u = divmod(n, 10)
+        head = "mười" if t == 1 else _SAY_N[t] + " mươi"
+        return head if not u else head + " " + ("lăm" if u == 5 else "mốt" if u == 1 and t > 1 else _SAY_N[u])
+    return " ".join(_SAY_N[int(c)] for c in str(n))
+
+
+def _say_formula(f):
+    """Công thức hóa học chưa có trong bảng: đọc từng nguyên tố như giáo viên đọc trên lớp (CH3COOC5H11 -> xê hát ba xê ô ô xê năm hát mười một). None nếu không phải công thức."""
+    out, i, n_el = [], 0, 0
+    while i < len(f):
+        c = f[i]
+        if c.isupper():
+            two = f[i:i + 2]
+            if len(two) == 2 and two[1].islower() and two in _SAY_EL:
+                out.append(_SAY_EL[two]); i += 2
+            elif c in _SAY_EL and not (i + 1 < len(f) and f[i + 1].islower()):
+                out.append(_SAY_EL[c]); i += 1
+            else:
+                return None
+            n_el += 1
+        elif c.isdigit():
+            m = re.match(r"\d+", f[i:]); out.append(_say_num(m.group())); i += len(m.group())
+        elif c == "(":
+            out.append("mở ngoặc"); i += 1
+        elif c == ")":
+            out.append("đóng ngoặc"); i += 1
+        else:
+            return None
+    return " ".join(out) if (n_el >= 2 or any(ch.isdigit() or ch == "(" for ch in f)) else None
+
+
+def _say_sub(m):
+    coef, f, ch = m.group(1), m.group(2), m.group(3) or ""
+    name = _SAY_D.get(f) or _say_formula(f)
+    if not name:
+        return m.group(0)
+    if ch:
+        name += (" " + _say_num(ch[:-1]) if len(ch) > 1 else "") + (" cộng" if ch[-1] == "+" else " trừ")
+    return ((_say_num(coef) + " ") if coef else "") + name
 
 
 def sim_spoken(text):
-    s = str(text or "")
-    for k, v in SIM_SAY:
-        s = s.replace(k, v)
-    return re.sub(r"\s+", " ", s.replace("->", " tạo thành ").replace("→", " tạo thành ").replace("↑", "").replace("↓", "").replace("°C", " độ xê").replace("mL", "mi li lít")).strip()
+    """Lời dẫn dạng chữ để máy đọc tiếng Việt cho tự nhiên: công thức đọc như người Việt, đơn vị và ký hiệu đọc thành lời."""
+    s = _SAY_FORM.sub(_say_sub, str(text or ""))
+    s = re.sub(r"\bdd\b", "dung dịch", s)
+    s = s.replace("->", " tạo thành ").replace("→", " tạo thành ").replace("⇌", " thuận nghịch ").replace("↑", "").replace("↓", "").replace("°C", " độ xê").replace("%", " phần trăm")
+    s = re.sub(r"\bpH\b", "pê hát", s)
+    s = re.sub(r"(?<=\d)\s*mL\b", " mi li lít", s)
+    s = re.sub(r"\s+\+\s+", " cộng ", s)
+    s = re.sub(r"\s*[;()]\s*", ", ", s)
+    return re.sub(r"\s+", " ", re.sub(r"\s+,", ",", s)).strip(" ,")
 
 
 @st.cache_data(show_spinner=False, max_entries=80)
@@ -7406,7 +8158,20 @@ def sim_auto_dur(s):
     return round(max(float(s.get("thoi_gian") or 4), tt + .9, speech) * 2) / 2
 
 _HEXC = re.compile(r"^#[0-9a-fA-F]{6}$")
-_SIM_TYPES = {"them_long", "them_ran", "doi_mau", "doi_mau_ran", "ket_tua", "sui_bot", "tan", "dun_nong", "thu_khi", "que_dom"}
+_SIM_TYPES = {"them_long", "them_ran", "doi_mau", "doi_mau_ran", "ket_tua", "sui_bot", "tan", "dun_nong", "thu_khi", "que_dom", "lap_chung_cat", "chung_cat"}
+_CT_OK = re.compile(r"^[A-Za-z0-9()=\-\s]{1,40}$")
+
+
+def _sim_ct(ct):
+    """Công thức cấu tạo để vẽ phương trình: chỉ nhận chuỗi ký tự an toàn, tối đa 3 chất mỗi vế."""
+    if not isinstance(ct, dict):
+        return None
+    side = lambda k: [str(x).strip() for x in (ct.get(k) or [])[:3] if isinstance(x, str) and _CT_OK.match(x.strip())]
+    l, r = side("trai"), side("phai")
+    if not l or not r:
+        return None
+    txt = lambda k, n: str(ct.get(k) or "")[:n]
+    return {"trai": l, "phai": r, "mui_ten": "thuan" if ct.get("mui_ten") == "thuan" else "thuan_nghich", "tren": txt("tren", 20), "duoi": txt("duoi", 20), "ghi_chu": txt("ghi_chu", 40)}
 
 
 def _sim_col(c, default):
@@ -7435,7 +8200,7 @@ def sim_clean(raw):
         return None, "Chưa lập được kịch bản, hãy mô tả thí nghiệm rõ hơn."
     if raw.get("tu_choi"):
         return None, "Không mô phỏng thí nghiệm này: " + str(raw["tu_choi"])[:200]
-    names = {"ong_nghiem": "Ống nghiệm", "coc": "Cốc thủy tinh", "binh_tam_giac": "Bình tam giác"}
+    names = {"ong_nghiem": "Ống nghiệm", "coc": "Cốc thủy tinh", "binh_tam_giac": "Bình tam giác", "binh_cau": "Bình cầu"}
     vessels = []
     for v in (raw.get("dung_cu") or [])[:3]:
         if isinstance(v, dict):
@@ -7446,8 +8211,13 @@ def sim_clean(raw):
             vessels.append({"id": vid, "loai": loai, "nhan": str(v.get("nhan") or names[loai])[:24]})
     if not vessels:
         vessels = [{"id": "A", "loai": "ong_nghiem", "nhan": "Ống nghiệm"}]
+    dist = raw.get("chung_cat") if isinstance(raw.get("chung_cat"), dict) else None
+    if dist:   # bộ chưng cất chỉ có một bình cầu, không đi cùng ống thu khí
+        dv = next((v for v in vessels if v["id"] == dist.get("tu")), vessels[0])
+        dv["loai"] = "binh_cau"; dv["nhan"] = dv["nhan"] if dv["nhan"] != "Ống nghiệm" else "Bình cầu"; vessels = [dv]
+        dist = {"tu": dv["id"], "nhiet": _sim_num(dist.get("nhiet"), 30, 100, 77), "san_pham": str(dist.get("san_pham") or "Sản phẩm")[:24]}
     ids = [v["id"] for v in vessels]
-    kit = raw.get("thu_khi") if isinstance(raw.get("thu_khi"), dict) else None
+    kit = None if dist else (raw.get("thu_khi") if isinstance(raw.get("thu_khi"), dict) else None)
     if kit and kit.get("tu") not in ids:
         kit = {**kit, "tu": ids[0]}
     steps, nact = [], 0
@@ -7480,6 +8250,14 @@ def sim_clean(raw):
                 e["luong"] = _sim_num(a.get("luong"), .2, .95, .7)
                 if not kit:
                     kit = {"tu": ids[0], "khi": "Khí", "mau": "#d9e8f0"}
+            elif t == "lap_chung_cat":
+                if not dist:
+                    continue
+                e["thoi_gian"] = e.get("thoi_gian", 3)
+            elif t == "chung_cat":
+                if not dist:
+                    continue
+                e.update(luong=_sim_num(a.get("luong"), .3, .95, .7), nhiet=dist["nhiet"], thoi_gian=e.get("thoi_gian", 7))
             elif t == "que_dom":
                 e["ket_qua"] = a.get("ket_qua") if a.get("ket_qua") in ("bung_chay", "no_nho", "tat") else "bung_chay"
             acts.append(e)
@@ -7487,12 +8265,24 @@ def sim_clean(raw):
         steps.append({"tieu_de": str(s.get("tieu_de") or "")[:40], "mo_ta": str(s.get("mo_ta") or "")[:320], "thoi_gian": _sim_num(s.get("thoi_gian"), 3, 10, 5), "hanh_dong": acts})
     if not steps or not nact:
         return None, "Chưa lập được kịch bản có hiện tượng quan sát được, hãy mô tả thí nghiệm cụ thể hơn."
+    if dist:   # bảo đảm trình tự: lắp bộ chưng cất trước khi đun, có đèn cồn để đun
+        lapped = heated = False
+        for s in steps:
+            kinds = [a["loai"] for a in s["hanh_dong"]]
+            if "lap_chung_cat" in kinds:
+                lapped = True
+            elif not lapped and ("dun_nong" in kinds or "chung_cat" in kinds):
+                s["hanh_dong"].insert(0, {"loai": "lap_chung_cat", "dung_cu": dist["tu"], "chat": "", "dong_thoi": False, "thoi_gian": 3}); lapped = True
+            if "dun_nong" in kinds:
+                heated = True
+            elif not heated and "chung_cat" in kinds:
+                pos = next((i + 1 for i, x in enumerate(s["hanh_dong"]) if x["loai"] == "lap_chung_cat"), 0); s["hanh_dong"].insert(pos, {"loai": "dun_nong", "dung_cu": dist["tu"], "chat": "", "dong_thoi": False, "bat": True}); heated = True
     if not kit:  # que đóm chỉ có nghĩa khi có ống thu khí
         for s in steps:
             s["hanh_dong"] = [a for a in s["hanh_dong"] if a["loai"] != "que_dom"]
     else:
         kit = {"tu": kit.get("tu"), "khi": str(kit.get("khi") or "Khí")[:8], "mau": _sim_col(kit.get("mau"), "#d9e8f0")}
-    out = {"ten": str(raw.get("ten") or "Thí nghiệm")[:90], "dung_cu": vessels, "thu_khi": kit, "buoc": steps,
+    out = {"ten": str(raw.get("ten") or "Thí nghiệm")[:90], "dung_cu": vessels, "thu_khi": kit, "chung_cat": dist, "ct": _sim_ct(raw.get("ct")), "buoc": steps,
            "hien_tuong": [str(x)[:140] for x in (raw.get("hien_tuong") or [])[:6]], "phuong_trinh": str(raw.get("phuong_trinh") or "")[:140],
            "giai_thich": str(raw.get("giai_thich") or "")[:300], "an_toan": [str(x)[:140] for x in (raw.get("an_toan") or [])[:4]],
            "chat_tham_gia": _sim_species(raw.get("chat_tham_gia")), "san_pham": _sim_species(raw.get("san_pham"))}
@@ -7555,7 +8345,7 @@ def sim_balance(sc):
 def sim_html(sc, custom=None):
     if custom and custom.get("on"):
         sc = {**sc, "buoc": [{**s, "thoi_gian_cung": custom["d"][i]} for i, s in enumerate(sc["buoc"]) if i < len(custom["d"])] + sc["buoc"][len(custom["d"]):], "thoi_gian_ket": custom.get("end")}
-    data = {k: v for k, v in sc.items() if k in ("ten", "dung_cu", "thu_khi", "buoc", "hien_tuong", "phuong_trinh", "giai_thich", "am_ket", "am_ket_dur", "thoi_gian_ket")}
+    data = {k: v for k, v in sc.items() if k in ("ten", "dung_cu", "thu_khi", "chung_cat", "ct", "buoc", "hien_tuong", "phuong_trinh", "giai_thich", "am_ket", "am_ket_dur", "thoi_gian_ket")}
     return SIM_TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
 
 
@@ -7625,9 +8415,9 @@ def _sim_ui(top):
     custom = st.session_state.get("sim_custom")
     page = sim_html(sc, custom)
     if hasattr(st, "iframe"):
-        st.iframe(page, height=600)
+        st.iframe(page, height=800)
     else:
-        components.html(page, height=600)
+        components.html(page, height=800)
     with st.expander("⏱️ Chỉnh thời gian từng bước tùy ý"):
         with st.form("sim_time"):
             cur = custom or {}
@@ -7801,7 +8591,6 @@ def open_saved(h):
         qa = d.get("qa") or [h.get("q", ""), ""]
         st.session_state.chat = [{"role": "user", "text": qa[0]}, {"role": "assistant", "text": qa[1]}]
     elif k == "Đồng phân":
-        st.session_state.iso_mode = "Liệt kê đồng phân"
         for key in ("iso", "iso_nm", "iso_und"):
             st.session_state[key] = d.get(key)
         st.session_state.iso_nm = st.session_state.iso_nm or {}
@@ -9291,8 +10080,8 @@ def _tools_meta():
         REACT: ("flask", ("Nhận dạng phương trình phản ứng", "Reaction equation recognition"),
                 ("Đọc phương trình từ ảnh hoặc chữ, phân loại phản ứng và kiểm tra cân bằng.", "Read equations from images or text, classify the reaction and check the balance."),
                 [("Nhập phương trình", "Input"), ("Nhận dạng", "Recognise"), ("Phân loại", "Classify"), ("Kết quả", "Result")], ("rx",)),
-        ISO: ("isomer", ("Đếm và so sánh đồng phân", "Count and compare isomers"),
-              ("Đếm, liệt kê đồng phân cấu tạo và so sánh hai chất bất kì.", "Count and list structural isomers, or compare any two substances."),
+        ISO: ("isomer", ("Đếm và liệt kê đồng phân", "Count and list isomers"),
+              ("Đếm và liệt kê đồng phân cấu tạo.", "Count and list structural isomers."),
               [("Nhập đề", "Input"), ("Phân tích", "Analyse"), ("Liệt kê", "List"), ("Kết quả", "Result")], ("iso", "cmp")),
         EQUIP: ("equipment", ("Dụng cụ thí nghiệm hóa học", "Chemistry lab equipment"),
                 ("Nhận biết, gọi tên dụng cụ và xem hướng dẫn sử dụng an toàn.", "Identify and name lab equipment and see safe-use guidance."),
@@ -9497,6 +10286,17 @@ def structure_result(r, from_img):
     common = r.get("ten_thuong_goi") if r.get("ten_thuong_goi") and r.get("ten_thuong_goi") != name else ""
     groups = " · ".join(r.get("nhom_chuc") or []) or "—"
     kind = r.get("loai_hop_chat") or ""
+    std = iso_info(Chem.MolToSmiles(mol, isomericSmiles=False))[1]   # tên do thuật toán đặt, chắc hơn tên AI
+    if std:
+        sounds = [(f"Đọc kiểu Việt: {std}", vi_say(std), "vi-VN"), (f"IUPAC: {english_name(std)}", english_name(std), "en-US")]
+        cm = EN_COMMON.get(COMMON_NAME.get(std))
+        if cm:
+            sounds.append((f"Tên thường: {cm}", cm, "en-US"))
+    else:
+        sounds = [(f"Tên: {name}", name, "vi-VN")]
+        if common:
+            sounds.append((f"Tên thường: {common}", common, "vi-VN"))
+    speak_buttons(sounds)
     a, b = st.columns([1, 1.5], gap="medium")
     with a:
         st.markdown('<div class="molbox">', unsafe_allow_html=True)
@@ -9885,7 +10685,7 @@ def _stat_card(ic, label, value, cls="", extra=""):
 HOME_CARDS = [
     (STRUCT, "structure", "tc1", ("Phân tích công thức cấu tạo", "Structure analysis"), ("Nhận dạng, phân tích và kiểm chứng cấu trúc phân tử.", "Recognise, analyse and verify molecular structures.")),
     (REACT, "flask", "tc2", ("Phương trình phản ứng", "Reaction equations"), ("Cân bằng, dự đoán và kiểm tra tính khả thi của phản ứng.", "Balance, predict and check the feasibility of reactions.")),
-    (ISO, "isomer", "tc3", ("Khám phá đồng phân", "Explore isomers"), ("Phân tích, liệt kê và so sánh các đồng phân.", "Analyse, list and compare isomers.")),
+    (ISO, "isomer", "tc3", ("Khám phá đồng phân", "Explore isomers"), ("Phân tích và liệt kê các đồng phân.", "Analyse and list isomers.")),
     (EQUIP, "equipment", "tc4", ("Nhận diện dụng cụ hóa học", "Lab equipment recognition"), ("Nhận dạng dụng cụ, nêu tên, công dụng và cách sử dụng.", "Identify equipment, its name, purpose and use.")),
     (MIND, "mind", "tc5", ("Sơ đồ tư duy", "Mind map"), ("Tổng hợp, hệ thống hóa kiến thức Hóa học theo chủ đề.", "Summarise and organise chemistry knowledge by topic.")),
     (ASSIST, "chat", "tc6", ("Trợ lý AI Hóa học", "Chemistry AI assistant"), ("Giải đáp, giải thích và hỗ trợ học tập Hóa học THPT.", "Answer, explain and support high-school chemistry study.")),
