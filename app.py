@@ -4067,7 +4067,7 @@ let left={int(max(0, remaining))},fired=false;const el=document.getElementById('
 function fmt(s){{s=Math.max(0,s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}}
 function auto(){{if(fired)return;fired=true;el.textContent='⏱️ '+{_l2};
   try{{const d=window.parent.document;if(d.activeElement)d.activeElement.blur();
-  setTimeout(()=>{{const b=[...d.querySelectorAll('button')].find(x=>(x.innerText.includes('Nộp bài')||x.innerText.includes('Submit')));if(b)b.click();}},400);}}catch(e){{}}}}
+  setTimeout(()=>{{const b=[...d.querySelectorAll('button')].find(x=>(x.innerText.toLowerCase().includes('nộp bài')||x.innerText.includes('Submit')));if(b)b.click();}},400);}}catch(e){{}}}}
 function tick(){{el.textContent='⏱️ '+{_l1}+' '+fmt(left);el.style.background=left<=60?'#ffd9d9':'#e2f0f7';el.style.color=left<=60?'#a00':'#232e34';
   if(left<=0){{auto();return;}}left--;setTimeout(tick,1000);}}
 tick();
@@ -4238,17 +4238,17 @@ def _ws_form(au, aid, n, ws, widget, ctct_files):
     """Phần làm bài theo mẫu: phiếu đề, thẻ nộp bài (1. tải tệp CTCT, 2. nhập số)."""
     st.markdown(pb.CSS + pb.sheet_html(ws, au.get("name", ""), au.get("cls", "")), unsafe_allow_html=True)
     with st.container(key=f"wscard_{aid}"):
-        st.markdown(f'<div class="ws-head">☁️ NỘP {html.escape(ws["title"])}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="ws-head">{pb.CLOUD}NỘP {html.escape(ws["title"])}</div>', unsafe_allow_html=True)
         step = 1
         if ws["up"]:
             st.markdown('<div class="ws-step"><b>1</b>Tải file công thức cấu tạo (CTCT)</div>', unsafe_allow_html=True)
-            ups = st.file_uploader("Ảnh JPG/PNG (tối đa 10 MB) hoặc PDF (tối đa 3 MB), được chọn nhiều tệp", type=["jpg", "jpeg", "png", "pdf"],
+            ups = st.file_uploader("Tệp CTCT", label_visibility="collapsed", type=["jpg", "jpeg", "png", "pdf"],
                                    accept_multiple_files=True, key=f"wsf_{aid}_{n}")
             ctct_files += [("", f) for f in ups or []]
             step = 2
         st.markdown(f'<div class="ws-step"><b>{step}</b>Nhập {html.escape(ws["ans_name"].lower())}</div>', unsafe_allow_html=True)
         with st.container(key=f"wsrows_{aid}"):
-            st.markdown(f'<div class="ws-th"><div>Chất / nội dung</div><div>{html.escape(ws["ans_name"])}</div></div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="ws-th"><div>{"Chất" if all(pb.formula(x) for x in pb.labels(ws)) else "Nội dung"}</div><div>{html.escape(ws["ans_name"])}</div></div>', unsafe_allow_html=True)
             for i, lab in enumerate(pb.labels(ws)):
                 c1, c2 = st.columns(2, vertical_alignment="center")
                 c1.markdown(f"{i + 1}.&nbsp;&nbsp; {lab}", unsafe_allow_html=True)
@@ -4420,7 +4420,7 @@ def answer_sheet_ui(a, atts=(), side=None):
         with st.form(f"sheet_{aid}_{n}", border=False):
             _ws_form(au, aid, n, ws, widget, ctct_files)
             with st.container(key=f"wsgo_{aid}"):
-                go = st.form_submit_button("📨 Nộp bài", type="primary")
+                go = st.form_submit_button("NỘP BÀI", type="primary")
             go_left = st.form_submit_button(tx("Rời khỏi bài thi", "Left the exam")) if is_test else False
     elif micro:
         r_ = _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o_m, aid, n, is_test, a.get("title", ""))
