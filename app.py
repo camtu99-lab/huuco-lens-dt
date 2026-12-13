@@ -3892,24 +3892,29 @@ _EXAM2_CSS = """<style>
 
 _UNI_CSS = """<style>
 /* Khung làm bài thống nhất: thẻ nền trắng, chữ tối, mọi dạng câu */
-[data-testid="stForm"]:has(.exm-mark){background:#FFFFFF!important;border:1px solid #E2E8F0!important;border-radius:12px!important;padding:18px 20px!important;color:#1E293B!important}
-[data-testid="stForm"]:has(.exm-mark) :is(p,li,label,h1,h2,h3,h4,h5,h6,b,strong,td,th,small,
-  [data-testid="stMarkdownContainer"],[data-testid="stWidgetLabel"],[data-testid="stCaptionContainer"],[data-baseweb="radio"] div,.stRadio label span){color:#1E293B!important;opacity:1!important}
-[data-testid="stForm"]:has(.exm-mark) [data-testid="stCaptionContainer"] *{color:#475569!important}
-[data-testid="stForm"]:has(.exm-mark) :is(input,textarea),
-[data-testid="stForm"]:has(.exm-mark) :is([data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"]>div){background:#FFFFFF!important;color:#1E293B!important;-webkit-text-fill-color:#1E293B!important;border-color:#CBD5E1!important}
-[data-testid="stForm"]:has(.exm-mark) :is(input,textarea)::placeholder{color:#94A3B8!important;-webkit-text-fill-color:#94A3B8!important}
-[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderDropzone"]{background:#EFF6FF!important;border:2px dashed #3B82F6!important;border-radius:12px!important;color:#1E293B!important}
-[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderDropzone"] :is(span,small,div,p){color:#334155!important}
-[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderDropzone"] button{background:#2563EB!important;color:#FFFFFF!important;border:0!important;border-radius:10px!important;box-shadow:none!important}
-[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderDropzone"] button *{color:#FFFFFF!important}
-[data-testid="stForm"]:has(.exm-mark) [data-testid="stFileUploaderFile"] *{color:#1E293B!important}
-[data-testid="stForm"]:has(.exm-mark) [data-testid="stBaseButton-secondaryFormSubmit"],[data-testid="stForm"]:has(.exm-mark) [data-testid="stBaseButton-primaryFormSubmit"]{color:#fff!important}
-[data-testid="stForm"]:has(.exm-mark) [data-testid="stBaseButton-primaryFormSubmit"] *{color:#fff!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark){background:#FFFFFF!important;border:1px solid #E2E8F0!important;border-radius:12px!important;padding:18px 20px!important;color:#1E293B!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) :is(p,li,label,h1,h2,h3,h4,h5,h6,b,strong,td,th,small,
+  [data-testid="stMarkdownContainer"],[data-testid="stWidgetLabel"],[data-testid="stCaptionContainer"],[data-baseweb="radio"] div,.stRadio label span):not(.eh *):not(.exm-head *):not(.exm-step *){color:#1E293B!important;opacity:1!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) [data-testid="stCaptionContainer"] *{color:#475569!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) .eh .eh-t{color:#fff!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) .eh .eh-sub,div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) .eh .eh-pal b{color:#d6e4f5!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) .eh .eh-pill,div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) .eh .eh-pill b{color:#0b5394!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) .eh{color:#fff}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) :is(input,textarea),
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) :is([data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"]>div){background:#FFFFFF!important;color:#1E293B!important;-webkit-text-fill-color:#1E293B!important;border-color:#CBD5E1!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) :is(input,textarea)::placeholder{color:#94A3B8!important;-webkit-text-fill-color:#94A3B8!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) [data-testid="stFileUploaderDropzone"]{background:#EFF6FF!important;border:2px dashed #3B82F6!important;border-radius:12px!important;color:#1E293B!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) [data-testid="stFileUploaderDropzone"] :is(span,small,div,p){color:#334155!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) [data-testid="stFileUploaderDropzone"] button{background:#2563EB!important;color:#FFFFFF!important;border:0!important;border-radius:10px!important;box-shadow:none!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) [data-testid="stFileUploaderDropzone"] button *{color:#FFFFFF!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) [data-testid="stFileUploaderFile"] *{color:#1E293B!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) [data-testid="stBaseButton-secondaryFormSubmit"],div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) [data-testid="stBaseButton-primaryFormSubmit"]{color:#fff!important}
+div[data-testid="stForm"]:has(.exm-mark):has(.exm-mark) [data-testid="stBaseButton-primaryFormSubmit"] *{color:#fff!important}
 .exm-head{display:flex;align-items:center;gap:14px;background:#E0F2FE;border-radius:10px;padding:10px 18px;margin:0 0 12px;color:#0F172A!important;font-weight:800;font-size:1.25rem;text-transform:uppercase;letter-spacing:.01em}
 .exm-head svg{flex:none;width:44px;height:32px}
 .exm-head *{color:#0F172A!important}
 .exm-step{display:flex;align-items:center;gap:12px;color:#0F172A!important;font-weight:700;font-size:1.1rem;margin:14px 0 8px}
+.exm-step span,.exm-step{color:#0F172A!important}
 .exm-step b{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.8em;height:1.8em;border-radius:50%;background:#3B82F6;color:#fff!important;font-size:.95em}
 .exm-th{display:grid;gap:12px;background:#E0F2FE;border:1px solid #BAE6FD;border-radius:10px 10px 0 0;padding:8px 12px;font-weight:700;color:#0F172A}
 .exm-cell{color:#0F172A!important;font-weight:700;font-size:1.02rem}
