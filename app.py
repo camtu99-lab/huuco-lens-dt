@@ -3739,7 +3739,7 @@ def save_essay_key_images(aid, cfg):
     return n
 
 
-def sheet_editor_ui(prefix, detected=None, existing=None, aid=None, match_items=None):
+def sheet_editor_ui(prefix, detected=None, existing=None, aid=None, match_items=None, table_need=0):
     """Nhập cấu trúc và đáp án phiếu trả lời: phần I chọn 1 đáp án, phần II đúng/sai, phần III trả lời ngắn. Trả về cấu hình (dict)."""
     ex = existing or {}
     d = detected or {}
@@ -3785,7 +3785,12 @@ def sheet_editor_ui(prefix, detected=None, existing=None, aid=None, match_items=
     c1, c2, c3, c4 = st.columns(4)
     n_mc = int(c1.number_input(tx("Phần I: số câu (chọn 1 đáp án)", "Part I: questions (single choice)"), 0, 60, len(ex["mc"]) if ex else (d.get("mc") if detected is not None else 18), key=f"{prefix}_nmc"))
     n_tf = int(c2.number_input(tx("Phần II: số câu (đúng/sai)", "Part II: questions (true/false)"), 0, 20, len(ex["tf"]) if ex else (d.get("tf") if detected is not None else 4), key=f"{prefix}_ntf"))
-    n_sa = int(c3.number_input(tx("Phần III: số câu (trả lời ngắn)", "Part III: questions (short answer)"), 0, 40, len(ex["sa"]) if ex else (d.get("sa") if detected is not None else 6), key=f"{prefix}_nsa"))
+    n_sa = int(c3.number_input(tx("Phần III: số câu (trả lời ngắn)", "Part III: questions (short answer)"), 0, 40, len(ex["sa"]) if ex else (table_need or (d.get("sa") if detected is not None else 6)), key=f"{prefix}_nsa"))
+    if table_need and n_sa != table_need:
+        st.warning(tx(f"⚠️ Bảng trong đề có {table_need} ô học sinh phải gõ nhưng phiếu đang khai {n_sa} câu Phần III. "
+                      f"{'Chỉ ' + str(n_sa) + ' dòng đầu của bảng được chấm; các dòng còn lại không chấm.' if n_sa < table_need else 'Phiếu thừa câu so với bảng, học sinh sẽ không có ô để điền các câu thừa.'} "
+                      f"Hãy đặt Phần III = {table_need} để khớp bảng.",
+                      f"⚠️ The exam table has {table_need} cells to type but the sheet declares {n_sa} Part III answers. Set Part III = {table_need}."))
     n_tl = int(c4.number_input(tx("Phần IV: số câu tự luận", "Part IV: essay questions"), 0, cr.TL_MAX, len(ex.get("tl", [])) if ex else d.get("tl") or 0, key=f"{prefix}_ntl",
                                help=tx("Đề có tự luận thì học sinh có ô gõ bài làm ngay dưới câu hỏi. Đề không có tự luận thì để 0, không hiện gì. Tự luận do giáo viên chấm, không tự chấm.",
                                        "If the test has essay questions, students get a text box right under each one. Leave 0 if there are none. Essays are graded by the teacher.")))
@@ -4243,6 +4248,16 @@ def _blank_table(h):
     return {"cols": cols, "rows": out}
 
 
+def _table_need(blocks):
+    """Số ô học sinh phải GÕ trong các bảng có cột trống của đề (cột tải ảnh không tính): phiếu đáp án nên khai đúng số câu này."""
+    n = 0
+    for h in blocks or []:
+        bi = _blank_table(h)
+        if bi:
+            n += sum(1 for r in bi["rows"] for ci, _n, k in bi["cols"] if k == "typ" and r[2].get(ci))
+    return n
+
+
 _BLANK_LINE = re.compile(r"^[\s.…_·\-–]{6,}$")
 _HEAD_LINE = re.compile(r"(?i)\b(họ\s*(và)?\s*tên|lớp|trường|ngày|điểm|sbd|số\s*báo\s*danh|mã\s*đề|thời\s*gian|giáo\s*viên|nhận\s*xét|chữ\s*ký|học\s*sinh|name|class|date|score)\b")
 _BLANK_RUN = re.compile(r"(?:\.{3,}|…+|_{3,}|·{3,})")
@@ -4547,14 +4562,17 @@ def answer_sheet_ui(a, atts=(), side=None):
                             if f_:
                                 ctct_files.append((f"Dòng {stt} - {name}", f_))
                         elif k_sa < len(sa_ids):
+                            tb_rows[sa_ids[k_sa]] = stt
                             widget(("sa", sa_ids[k_sa]), bare=True)
                             k_sa += 1
                         else:
-                            v_ = st.text_input(name, key=f"ctn_{aid}_{n}_{r}_{ci}", max_chars=60, placeholder=name, label_visibility="collapsed")
+                            v_ = st.text_input(name, key=f"ctn_{aid}_{n}_{r}_{ci}", max_chars=60, placeholder=name + tx(" (không chấm)", " (not graded)"), label_visibility="collapsed",
+                                               help=tx("Phiếu đáp án của bài chưa khai dòng này nên ô này không bắt buộc và không tự chấm; bài vẫn được lưu để giáo viên xem.", "This row isn't in the answer sheet: optional, not auto-graded, but saved for your teacher."))
                             if v_.strip():
                                 ctct_texts.append((f"Dòng {stt} - {name}", v_.strip()))
 
     fill_ans, fill_state, match_ans = [], {"n": 0, "prev": ""}, {}
+    tb_rows = {}                                  # số câu Phần III -> số thứ tự dòng trong bảng đề (để báo thiếu đúng dòng)
 
     def show_blk(h):
         """Hiện một khối của đề; nếu là chỗ trống thì thay bằng ô nộp đúng dạng: dòng chấm -> ô gõ, câu vẽ -> tải ảnh, chỗ …… giữa câu -> ô gõ."""
@@ -4808,7 +4826,10 @@ def answer_sheet_ui(a, atts=(), side=None):
             miss["sa"] = []
         if (miss["mc"] or miss["tf"] or miss["sa"]) and not go_left and not forced and not (mins and t0 and time.time() >= t0 + mins * 60 - 3):
             st.error(tx("⚠️ Em chưa làm đủ các ô nên chưa nộp được. Còn thiếu: ", "⚠️ Some answers are still empty, so it can't be submitted yet. Missing: ")
-                     + cr.missing_text(miss, "vi" if i18n.lang() != "en" else "en"))
+                     + cr.missing_text({**miss, "sa": [q for q in miss["sa"] if (q - 1) not in tb_rows]}, "vi" if i18n.lang() != "en" else "en")
+                     + ((" · " if (miss["mc"] or miss["tf"] or [q for q in miss["sa"] if (q - 1) not in tb_rows]) else "")
+                        + tx("Bảng: dòng ", "Table: row ") + ", ".join(str(tb_rows[q - 1]) for q in miss["sa"] if (q - 1) in tb_rows)
+                        + tx(" (ô nhập chưa điền; các dòng khác của bảng không bắt buộc)", " (empty cells; other rows are optional)") if any((q - 1) in tb_rows for q in miss["sa"]) else ""))
             return
         if ws and ws["up"]:
             late = bool(mins and t0 and time.time() >= t0 + mins * 60 - 3)
@@ -9664,7 +9685,13 @@ def teacher_assign_ui():
                 _mi = _match_items(_docx_blocks_for_sheet(_f.getvalue()))
             except Exception:
                 _mi = []
-        sheet_cfg = sheet_editor_ui(f"ta_sh{st.session_state.get('_ta_n', 0)}", detected=struct, existing=prefill, match_items=_mi)
+        _tn = 0
+        for _f in [f for f in files or [] if cr.ext_of(f.name) == "docx"][:1]:
+            try:
+                _tn = _table_need(_docx_blocks_for_sheet(_f.getvalue()))
+            except Exception:
+                _tn = 0
+        sheet_cfg = sheet_editor_ui(f"ta_sh{st.session_state.get('_ta_n', 0)}", detected=struct, existing=prefill, match_items=_mi, table_need=_tn)
     with st.expander(tx("🛡️ Tùy chọn micro-quiz, chế độ tập trung, dấu vết tự học, khóa xóa lịch sử", "🛡️ Micro-quiz, focus mode, study trace, history lock")):
         new_opts = opts_editor_ui("ta_opt")
     if st.button(tx("Giao bài", "Assign"), type="primary", key="ta_go"):
@@ -9800,7 +9827,7 @@ def teacher_assign_ui():
             ex_sheet = None
         with st.expander(tx("📝 Phiếu trả lời" + (" (đã có)" if ex_sheet else " (chưa có)"), "📝 Answer sheet" + (" (set)" if ex_sheet else " (none)"))):
             _mi = _match_items(_exam_blocks(cur_auth(), atts) or [])
-            cfg = sheet_editor_ui(f"tsh_{a['id']}", existing=ex_sheet, aid=a["id"], match_items=_mi)
+            cfg = sheet_editor_ui(f"tsh_{a['id']}", existing=ex_sheet, aid=a["id"], match_items=_mi, table_need=_table_need(_exam_blocks(cur_auth(), atts) or []))
             if st.button(tx("💾 Lưu phiếu", "💾 Save sheet"), key=f"tsh_save_{a['id']}", type="primary"):
                 try:
                     cr.set_sheet(cur_auth(), a["id"], cfg)
