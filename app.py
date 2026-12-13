@@ -4785,7 +4785,8 @@ def answer_sheet_ui(a, atts=(), side=None):
                "tf": [[tf.get((i, j)) for j in range(len(items))] for i, items in enumerate(sh["tf"])],
                "sa": [sa.get(i, "") for i in range(len(sh["sa"]))],
                "tl": [tl.get(i, "") for i in range(len(sh.get("tl", [])))],
-               "match": [match_ans.get(i, "") for i in range(len(sh.get("match", [])))]}
+               "match": [match_ans.get(i, "") for i in range(len(sh.get("match", [])))],
+               "skip": [k_ for k_, h_ in (("mc", hide_mc), ("tf", hide_tf), ("sa", hide_sa)) if h_]}
         miss = cr.missing_parts(sh, ans)
         if hide_mc:
             miss["mc"] = []

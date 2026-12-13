@@ -1239,6 +1239,10 @@ def submit_sheet(auth, aid, ans, now, left=False):
         if time.time() > dl + GRACE:
             raise Denied("Đã hết giờ làm bài.")
         expired = time.time() >= dl - 3
+    skip = {k for k in (ans.get("skip") or []) if k in ("mc", "tf", "sa")}      # phần phiếu cũ không có trong đề (đề chỉ có ghép cột / điền khuyết…): không bắt làm, không chấm
+    cfg = {**cfg, **{k: [] for k in skip}}
+    for k in skip:
+        clean[k] = []
     miss = missing_parts(cfg, clean)
     if (miss["mc"] or miss["tf"] or miss["sa"]) and not expired and not left:        # rời khỏi bài thi: nộp luôn phần đã làm
         raise Denied("Chưa làm đủ các ô, còn thiếu: " + missing_text(miss))
