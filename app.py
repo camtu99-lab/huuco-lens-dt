@@ -7075,7 +7075,22 @@ const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], 
 const rgba = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const rnd = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const SUBD = "₀₁₂₃₄₅₆₇₈₉";
-const sub = (s) => String(s || "").replace(/(?<=[A-Za-z\)])(\d+)/g, m => m.split("").map(d => SUBD[+d]).join("")).replace(/->/g, "→");
+const SUBM = "\uE000", SUBE = "\uE001";   // chỉ số dưới được đánh dấu rồi tự vẽ nhỏ và thấp hơn, không phụ thuộc phông có ký tự ₂ ₃ hay không
+const sub = (s) => String(s || "").replace(/(?<=[A-Za-z\)\]])(\d+)/g, SUBM + "$1" + SUBE).replace(/->/g, "→");
+(function () {
+  const ft = g.fillText.bind(g), mt = g.measureText.bind(g), px = () => +((/([\d.]+)px/.exec(g.font) || [0, 16])[1]);
+  const runs = (s) => String(s).split(/(\uE000[^\uE001]*\uE001)/).filter(Boolean).map(p => p[0] === SUBM ? { t: p.slice(1, -1), sub: true } : { t: p, sub: false });
+  const withSize = (f, k) => f.replace(/([\d.]+)px/, (m, n) => (+n * k).toFixed(1) + "px");
+  const width = (rs, f, sz) => { let w = 0; rs.forEach(r => { g.font = r.sub ? withSize(f, .7) : f; w += mt(r.t).width; }); g.font = f; return w; };
+  g.measureText = (s) => { s = String(s); if (s.indexOf(SUBM) < 0) return mt(s); const f = g.font, w = width(runs(s), f); return { width: w }; };
+  g.fillText = (s, x, y, mw) => {
+    s = String(s); if (s.indexOf(SUBM) < 0) return ft(s, x, y, mw);
+    const f = g.font, al = g.textAlign, sz = px(), rs = runs(s), w = width(rs, f);
+    let cx = al === "center" ? x - w / 2 : al === "right" ? x - w : x; g.textAlign = "left";
+    rs.forEach(r => { g.font = r.sub ? withSize(f, .7) : f; ft(r.t, cx, r.sub ? y + sz * .2 : y); cx += mt(r.t).width; });
+    g.font = f; g.textAlign = al;
+  };
+})();
 const ease = (p) => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
 
 // ---------- dụng cụ ----------
@@ -7767,7 +7782,7 @@ function render(t, ta) {
   VS.forEach((v, i) => {
     g.textAlign = "center"; g.fillStyle = NAVY; g.font = `bold 13px ${FONT}`; g.fillText(v.nhan || v.id, v.x, 417);
     const its = st.vs[i].items.slice(0, 3);
-    if (its.length && !(POSE && POSE.busyV === i)) labelBlock(its.map(s => sub(s).slice(0, 24)), v, st.vs[i]);
+    if (its.length && !(POSE && POSE.busyV === i)) labelBlock(its.map(s => sub(String(s).slice(0, 24))), v, st.vs[i]);
   });
   if (POSE) drawTeacherFront(POSE, ta);
   drawHud(t); if (steps[curStep(t)].end) drawEnd(t);
