@@ -30,6 +30,7 @@ import classroom as cr
 import history_store as hs
 import i18n
 import mophong
+import phieu_bang as pb
 from i18n import tx
 
 RDLogger.DisableLog("rdApp.*")
@@ -4156,6 +4157,105 @@ def _blank_table(h):
     return {"rows": labels, "up": ci is not None, "typ": ai is not None} if labels else None
 
 
+@st.cache_data(show_spinner=False, max_entries=20)
+def _worksheet(data):
+    return pb.parse(_html_blocks(_docx_body(data)))
+
+
+def _worksheet_of(au, atts, sh):
+    """Phiếu bảng của bài (nếu đề .docx là phiếu bảng và phiếu đáp án khớp đúng số dòng)."""
+    if not sh or sh["mc"] or sh["tf"] or sh.get("tl"):
+        return None
+    for m in atts:
+        if cr.ext_of(m["name"]) == "docx":
+            ck = f"_ws_{m['id']}"
+            if ck not in st.session_state:
+                try:
+                    st.session_state[ck] = _worksheet(cr.read_file(au, m["id"])[1])
+                except (OSError, cr.Denied):
+                    return None
+            ws = st.session_state[ck]
+            return ws if ws and ws["n"] == len(sh["sa"]) else None
+    return None
+
+
+_WS_KINDS = [("thơm|arom", "hợp chất thơm"), ("alkane|ankan", "ankan"), ("alkene|anken", "anken"), ("alkyne|ankin", "ankin"),
+             ("alcohol|ancol", "ancol"), ("aldehyde|anđehit", "anđehit"), ("ketone|xeton", "xeton"), ("ester|este", "este"),
+             ("amine|amin\\b", "amin"), ("acid|axit", "axit"), ("ether|\\bete\\b", "ete")]
+
+
+def _ws_suggest(label):
+    """Đáp án gợi ý cho câu đếm đồng phân: bộ máy liệt kê đếm (không dùng AI). Không chắc thì để trống."""
+    fkey = pb.formula(label)
+    kind = next((k for p, k in _WS_KINDS if re.search(r"\b(?:%s)" % p, _plain(label), re.I)), None)
+    if not fkey or not kind:
+        return ""
+    try:
+        res = iso_enumerate(fkey, True)
+        if not res["ok"]:
+            return ""
+        n = 0
+        for smi in res["smiles"]:
+            m = Chem.MolFromSmiles(smi)
+            if m and is_mono_open(m) and any(x.startswith(kind) for x in iso_labels(m)):
+                n += 1
+        return str(n) if n else ""
+    except Exception:
+        return ""
+
+
+def _ws_key_editor(ws, prefix):
+    """Giáo viên xem trước phiếu và duyệt đáp án từng dòng."""
+    st.success(tx(f"✅ Nhận ra phiếu dạng bảng ({ws['n']} dòng): học sinh sẽ làm trên giao diện như xem trước bên dưới.",
+                  f"✅ Table worksheet detected ({ws['n']} rows)."))
+    with st.expander(tx("👀 Xem trước phiếu", "👀 Preview")):
+        st.markdown(pb.CSS + pb.sheet_html(ws), unsafe_allow_html=True)
+    st.markdown("**" + tx("Đáp án từng dòng (gợi ý do máy đếm, thầy cô kiểm tra lại; để trống = không chấm)", "Answer key per row (check the suggestions; blank = not graded)") + "**")
+    cols, keys = st.columns(2), []
+    for i, lab in enumerate(pb.labels(ws)):
+        k = f"{prefix}_{i}_{abs(hash(lab)) % 10**6}"
+        if k not in st.session_state:
+            st.session_state[k] = _ws_suggest(lab)
+        keys.append(cols[i % 2].text_input(f"{i + 1}. {pb.formula(lab) and _plain(lab) or _plain(lab)[:60]}", key=k, max_chars=60))
+    show = st.checkbox(tx("Cho học sinh xem đáp án đúng sau khi nộp bài", "Show the key after submission"), value=False, key=f"{prefix}_show")
+    return {"mc": [], "tf": [], "sa": keys, "tl": [], "show_key": show}
+
+
+def _ws_review(au, aid, ws, last):
+    det, key = last["detail"].get("sa", []), cr.sheet_review(au, aid)
+    given = last["answers"].get("sa", [])
+    rows = ""
+    for i, lab in enumerate(pb.labels(ws)):
+        ok = det[i] if i < len(det) else None
+        mark = "" if ok is None else ("✅" if ok else "❌")
+        rows += f"<tr><td>{i + 1}</td><td>{lab}</td><td>{html.escape(given[i] if i < len(given) else '')} {mark}</td>"
+        rows += f"<td>{html.escape(key['sa'][i])}</td></tr>" if key else "</tr>"
+    head = f"<tr><th>STT</th><th>Chất / nội dung</th><th>Em trả lời</th>{'<th>Đáp án</th>' if key else ''}</tr>"
+    st.markdown(pb.CSS + f'<div class="ws-wrap"><table class="ws-t">{head}{rows}</table></div>', unsafe_allow_html=True)
+
+
+def _ws_form(au, aid, n, ws, widget, ctct_files):
+    """Phần làm bài theo mẫu: phiếu đề, thẻ nộp bài (1. tải tệp CTCT, 2. nhập số)."""
+    st.markdown(pb.CSS + pb.sheet_html(ws, au.get("name", ""), au.get("cls", "")), unsafe_allow_html=True)
+    with st.container(key=f"wscard_{aid}"):
+        st.markdown(f'<div class="ws-head">☁️ NỘP {html.escape(ws["title"])}</div>', unsafe_allow_html=True)
+        step = 1
+        if ws["up"]:
+            st.markdown('<div class="ws-step"><b>1</b>Tải file công thức cấu tạo (CTCT)</div>', unsafe_allow_html=True)
+            ups = st.file_uploader("Ảnh JPG/PNG (tối đa 10 MB) hoặc PDF (tối đa 3 MB), được chọn nhiều tệp", type=["jpg", "jpeg", "png", "pdf"],
+                                   accept_multiple_files=True, key=f"wsf_{aid}_{n}")
+            ctct_files += [("", f) for f in ups or []]
+            step = 2
+        st.markdown(f'<div class="ws-step"><b>{step}</b>Nhập {html.escape(ws["ans_name"].lower())}</div>', unsafe_allow_html=True)
+        with st.container(key=f"wsrows_{aid}"):
+            st.markdown(f'<div class="ws-th"><div>Chất / nội dung</div><div>{html.escape(ws["ans_name"])}</div></div>', unsafe_allow_html=True)
+            for i, lab in enumerate(pb.labels(ws)):
+                c1, c2 = st.columns(2, vertical_alignment="center")
+                c1.markdown(f"{i + 1}.&nbsp;&nbsp; {lab}", unsafe_allow_html=True)
+                with c2:
+                    widget(("sa", i))
+
+
 def answer_sheet_ui(a, atts=(), side=None):
     """Học sinh làm bài: các ô chọn A–D, Đúng/Sai, nhập đáp án nằm ngay trong đề (nếu ghép được), không thì dùng phiếu rời. Chấm tự động."""
     au = cur_auth()
@@ -4178,6 +4278,8 @@ def answer_sheet_ui(a, atts=(), side=None):
                     else tx(f"Lần nộp gần nhất ({last['ts']}): đã nộp, chờ giáo viên chấm · đã nộp {len(mine)} lần.", f"Latest attempt ({last['ts']}): submitted, waiting for your teacher · {len(mine)} attempt(s)."))
                    + (tx(" Phần tự luận do giáo viên chấm riêng.", " Essays are graded separately by your teacher.") if sh.get("tl") and last["max"] else ""))
         names = {"mc": tx("Phần I", "Part I"), "tf": tx("Phần II", "Part II"), "sa": tx("Phần III", "Part III")}
+        if not sh["mc"] and not sh["tf"] and not sh.get("tl") and any(cr.ext_of(m["name"]) == "docx" for m in atts) and _worksheet_of(au, atts, sh):
+            names["sa"] = tx("Dòng", "Row")
         bad = [f"{names[k]}: " + ", ".join(map(str, v)) for k, v in wrong.items() if v]
         if bad:
             st.caption(tx("Câu cần xem lại — ", "Review these — ") + " · ".join(bad))
@@ -4186,6 +4288,7 @@ def answer_sheet_ui(a, atts=(), side=None):
     guard = a.get("cat") == cr.TEST or _opts_of(aid)["focus"]        # bài kiểm tra, hoặc bài luyện tập giáo viên bật "chế độ tập trung"
     mc, tf, sa, tl = {}, {}, {}, {}
     ess_files = []
+    ws = _worksheet_of(au, atts, sh)
 
     def widget(w):
         k = w[0]
@@ -4205,6 +4308,8 @@ def answer_sheet_ui(a, atts=(), side=None):
                                        help=tx(f"Tối đa {cr.MAX_FILE // 1000} KB mỗi tệp (ảnh png/jpg sẽ tự nén). Tệp được gửi khi em bấm Nộp bài.",
                                                f"Up to {cr.MAX_FILE // 1000} KB per file (png/jpg photos are auto-compressed). Files are sent when you press Submit.")) or []:
                 ess_files.append((w[1], _f))
+        elif ws:
+            sa[w[1]] = st.text_input(f"Dòng {w[1] + 1}", key=f"ss_{aid}_{n}_{w[1]}", max_chars=60, placeholder="Nhập số…" if "số" in ws["ans_name"].lower() else "Nhập đáp án…", label_visibility="collapsed")
         else:
             sa[w[1]] = st.text_input(tx(f"Câu {w[1] + 1}", f"Q{w[1] + 1}") if side is not None else tx(f"✅ Câu {w[1] + 1}: đáp án", f"✅ Q{w[1] + 1}: answer"), key=f"ss_{aid}_{n}_{w[1]}", max_chars=60,
                                    placeholder=tx("Nhập đáp án của em", "Type your answer") if plan else None, label_visibility="collapsed" if plan else "visible")
@@ -4248,9 +4353,12 @@ def answer_sheet_ui(a, atts=(), side=None):
             for e_ in plan:
                 e_[1][:] = [w for w in e_[1] if not (w[0] == "sa" and w[1] in _used)]
     o_m = _opts_of(aid)
-    micro = bool(o_m["micro"]) and bool(plan)      # micro-quiz cần đề đã ghép được vào phiếu
+    micro = bool(o_m["micro"]) and bool(plan) and not ws      # micro-quiz cần đề đã ghép được vào phiếu
     if mine and not st.session_state.get(f"_redo_{aid}"):
-        _review_ui(a, sh, plan, mine[-1], cr.sheet_review(au, aid))
+        if ws:
+            _ws_review(au, aid, ws, mine[-1])
+        else:
+            _review_ui(a, sh, plan, mine[-1], cr.sheet_review(au, aid))
         if st.button(tx("🔁 Làm lại bài", "🔁 Retake"), key=f"redo_{aid}"):
             st.session_state[f"_redo_{aid}"] = True
             st.rerun()
@@ -4297,8 +4405,8 @@ def answer_sheet_ui(a, atts=(), side=None):
     if is_test:
         st.caption(tx("⚠️ Chế độ tập trung / kiểm tra: rời khỏi trang này (chuyển tab, thu nhỏ trình duyệt) là bài tự nộp.", "⚠️ Test: leaving this page (switching tabs, minimizing) submits it automatically."))
         if not micro:
-            _exam_guard(aid, use_blur=not sh.get("tl"))
-    if side is not None:                                     # đề nằm khung trái, cuộn riêng
+            _exam_guard(aid, use_blur=not sh.get("tl") and not ws)
+    if side is not None and not ws:                          # đề nằm khung trái, cuộn riêng
         with side:
             if micro:
                 st.info(tx("⚡ Micro-quiz: đề chỉ hiện từng câu một ở khung bên phải.", "⚡ Micro-quiz: the exam shows one question at a time on the right."))
@@ -4308,7 +4416,13 @@ def answer_sheet_ui(a, atts=(), side=None):
     go = go_left = forced = False
     if o_m["micro"] and not micro:
         st.caption(tx("ℹ️ Micro-quiz cần file đề .docx đính kèm và ghép được ô trả lời vào đề (hiện chưa ghép được), nên bài này hiển thị bình thường.", "ℹ️ Micro-quiz needs the attached .docx exam to be matched with the answer boxes (it is not), so this one is shown normally."))
-    if micro:
+    if ws:
+        with st.form(f"sheet_{aid}_{n}", border=False):
+            _ws_form(au, aid, n, ws, widget, ctct_files)
+            with st.container(key=f"wsgo_{aid}"):
+                go = st.form_submit_button("📨 Nộp bài", type="primary")
+            go_left = st.form_submit_button(tx("Rời khỏi bài thi", "Left the exam")) if is_test else False
+    elif micro:
         r_ = _micro_sheet_ui(sh, plan, widget, mc, tf, sa, tl, o_m, aid, n, is_test, a.get("title", ""))
         if not r_:
             return
@@ -4403,6 +4517,15 @@ def answer_sheet_ui(a, atts=(), side=None):
             st.error(tx("⚠️ Em chưa làm đủ các ô nên chưa nộp được. Còn thiếu: ", "⚠️ Some answers are still empty, so it can't be submitted yet. Missing: ")
                      + cr.missing_text(miss, "vi" if i18n.lang() != "en" else "en"))
             return
+        if ws and ws["up"]:
+            late = bool(mins and t0 and time.time() >= t0 + mins * 60 - 3)
+            if not ctct_files and not go_left and not late:
+                st.error("⚠️ Em chưa tải tệp công thức cấu tạo.")
+                return
+            big = [f.name for _, f in ctct_files if len(f.getvalue()) > (cr.MAX_FILE if cr.ext_of(f.name) == "pdf" else 10_000_000)]
+            if big or len(ctct_files) > cr.MAX_ATT:
+                st.error(f"⚠️ Tệp quá lớn (ảnh 10 MB, PDF 3 MB) hoặc quá {cr.MAX_ATT} tệp: " + ", ".join(big))
+                return
         try:
             g = cr.submit_sheet(au, aid, ans, _now().strftime("%Y-%m-%d %H:%M"), left=bool(go_left))
             bad_f = []
@@ -4413,7 +4536,7 @@ def answer_sheet_ui(a, atts=(), side=None):
                     bad_f.append(f"{f_.name}: {e}")
             for stt_, f_ in ctct_files[:cr.MAX_ATT]:
                 try:
-                    cr.add_file(au, aid, cr.SUBF, f"Dòng {stt_} - CTCT - {f_.name}", f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
+                    cr.add_file(au, aid, cr.SUBF, (f"Dòng {stt_} - " if stt_ else "") + f"CTCT - {f_.name}", f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
                 except (cr.Denied, OSError) as e:
                     bad_f.append(f"{f_.name}: {e}")
             st.session_state[f"_redo_{aid}"] = False
@@ -4469,6 +4592,14 @@ def sheet_results_ui(a):
         if qrows:
             st.markdown("**" + tx("Câu hay sai (sắp theo tỉ lệ sai)", "Most missed questions") + "**")
             st.dataframe(sorted(qrows, key=lambda r: -list(r.values())[2])[:12], use_container_width=True, hide_index=True)
+        if not sh.get("tl"):
+            try:
+                up_ = cr.list_files(cur_auth(), a["id"], kind=cr.SUBF)
+            except (OSError, cr.Denied):
+                up_ = []
+            if up_:
+                st.markdown("**📎 " + tx("Tệp học sinh đã nộp", "Files students uploaded") + "**")
+                file_rows_ui(up_, f"wsub_{a['id']}", show_student=True)
         if sh.get("tl"):
             st.markdown("**" + tx("✍️ Bài tự luận của học sinh (lần nộp gần nhất, giáo viên chấm)", "✍️ Students' essay answers (latest attempt, graded by you)") + "**")
             key_imgs = {}
@@ -5234,8 +5365,12 @@ def student_files_ui(a):
         if any(x["auto"] == cr.AUTO_SHEET for x in acts):          # chỉ hiện phiếu khi có hoạt động làm phiếu
             _sheet_with_exam(a, atts, _sheet_split_wanted(au, a, atts))
         return
-    split = bool(atts) and _sheet_split_wanted(au, a, atts)
-    if atts:
+    try:
+        is_ws = bool(_worksheet_of(au, atts, cr.get_sheet(au, a["id"])))
+    except (OSError, cr.Denied):
+        is_ws = False
+    split = bool(atts) and not is_ws and _sheet_split_wanted(au, a, atts)
+    if atts and not is_ws:
         st.markdown("#### " + (tx("📝 Làm bài kiểm tra", "📝 Take the test") if a.get("cat") == cr.TEST else tx("📝 Làm bài luyện tập", "📝 Practice task")))
         if not split and not _hide_exam_files(au, a, atts):
             file_rows_ui(atts, f"sa_{a['id']}", compact=True)
@@ -9179,7 +9314,10 @@ def teacher_assign_ui():
                                   value=True, key="ta_clean_marks",
                                   help=tx("Đề PDF có dấu khoanh, gạch, tích hoặc đáp án viết tay bằng bút màu sẽ được làm sạch. Nét bút đen/xám không phân biệt được nên vẫn còn; chữ đen của đề được giữ nguyên. File sạch là ảnh xám nên không chọn chữ để sao chép được.",
                                           "Coloured marks are erased; black/grey pen cannot be told from print and stays. The cleaned file is image-only."))
-    if use_sheet:
+    ws = next((w for w in (_worksheet(f.getvalue()) for f in files or [] if cr.ext_of(f.name) == "docx") if w), None)
+    if use_sheet and ws:
+        sheet_cfg = _ws_key_editor(ws, f"ta_ws{st.session_state.get('_ta_n', 0)}")
+    elif use_sheet:
         struct, key = merge_analyses(infos.values())
         prefill = cr.cfg_from_key(key, struct) if any(key.values()) or any(struct.values()) else None
         if not (prefill and any(prefill["mc"] + prefill["tf"] + prefill["sa"])):      # PDF ảnh có đáp án viết tay trên đề: nhờ AI đọc trước khi xóa nét
