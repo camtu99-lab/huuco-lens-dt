@@ -4111,16 +4111,28 @@ def _review_ui(a, sh, plan, last, key):
                 slot(w)
         return
     cols = st.columns(3)
-    for i in range(len(sh["mc"])):
+    for i in range(min(len(sh["mc"]), len(det.get("mc", [])))):          # phần bị ẩn lúc làm bài (phiếu cũ thừa) thì không liệt kê
         with cols[i % 3]:
             slot(("mc", i))
-    for i, items in enumerate(sh["tf"]):
+    for i, items in enumerate(sh["tf"][:len(det.get("tf", []))]):
         for j in range(len(items)):
             slot(("tf", i, j))
-    for i in range(len(sh["sa"])):
+    for i in range(min(len(sh["sa"]), len(det.get("sa", [])))):
         slot(("sa", i))
     for i in range(len(sh.get("tl", []))):
         slot(("tl", i))
+    mk = det.get("match") or []
+    if mk:
+        try:
+            names = [x[0] for x in _match_items(_exam_blocks(cur_auth(), cr.list_files(cur_auth(), a["id"], kind=cr.ATT)) or [])]
+        except Exception:
+            names = []
+        st.markdown("**" + tx("Ghép cột", "Matching") + "**")
+        for i, ok in enumerate(mk):
+            g = (ans.get("match") or [])[i] if i < len(ans.get("match") or []) else ""
+            nm = re.sub(r"^\s*\d+\s*[.)]\s*", "", names[i]) if i < len(names) else f"{i + 1}"
+            right = key["match"][i] if key and ok is False and i < len(key.get("match", [])) and key["match"][i] else ""
+            st.markdown(f"{'✅' if ok else '❌' if ok is False else '▫️'} {i + 1}. {nm} → **{g or '—'}**" + (f" · {tx('đáp án đúng', 'correct')}: **{right}**" if right else ""))
 
 
 def _exam_timer(aid, remaining, top="3.2rem"):

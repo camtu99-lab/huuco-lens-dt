@@ -1148,7 +1148,7 @@ def sheet_review(auth, aid):
         return None
     if not sheet_results(auth, aid, force=True):
         return None
-    return {"mc": cfg["mc"], "tf": cfg["tf"], "sa": cfg["sa"], "tl": cfg.get("tl", [])}
+    return {"mc": cfg["mc"], "tf": cfg["tf"], "sa": cfg["sa"], "tl": cfg.get("tl", []), "match": cfg.get("match", [])}
 
 
 def asg_minutes(aid):
