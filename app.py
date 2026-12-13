@@ -4123,38 +4123,79 @@ def _exam_viewer(au, atts):
         preview_ui(m, st.session_state[ck], flat=True)
 
 
-_TB_STRUCT = re.compile(r"cấu\s*tạo|ctct|công\s*thức|cấu\s*trúc|hình\s*vẽ|\bvẽ\b|structur", re.I)
-_TB_ANS = re.compile(r"\bsố\b|đáp\s*án|kết\s*quả|trả\s*lời|đồng\s*phân|answer", re.I)
+_TB_UP = re.compile(r"cấu\s*tạo|ctct|cấu\s*trúc|hình|\bvẽ\b|sơ\s*đồ|đồ\s*thị|ảnh|tệp|file|bài\s*làm|lời\s*giải|structur|draw|diagram", re.I)
+_TB_SKIP = re.compile(r"^\s*(stt|tt|số\s*tt|no\.?|#|câu|đề|đề\s*bài|bài\s*tập|nội\s*dung|yêu\s*cầu|chất|tên|hợp\s*chất|công\s*thức\s*phân\s*tử|cthh|cho\s*biết|question)\b", re.I)
+_DRAW_CUE = re.compile(r"\bvẽ\b|viết\s+(?:các\s+)?(?:công\s*thức\s*cấu\s*tạo|ctct)|công\s*thức\s*cấu\s*tạo\s*(?:của|các|thu\s*gọn)|sơ\s*đồ|dựng\s*hình|phác\s*họa|draw", re.I)
 
 
 def _blank_table(h):
-    """Nhận diện bảng đề có cột để học sinh điền: cột 'Công thức cấu tạo' (ô trống -> tải ảnh) và cột 'Số…/Đáp án' (ô trống -> nhập số).
-    Trả về {"rows": [nhãn từng dòng], "up": bool, "typ": bool} hoặc None."""
+    """Nhận diện bảng trong đề có cột để học sinh điền (mọi dạng bảng, mọi tiêu đề cột).
+    Cột trống nào có tiêu đề kiểu 'công thức cấu tạo / hình / sơ đồ / ảnh / bài làm' -> ô tải ảnh; các cột trống còn lại ('Số đồng phân', 'Đáp án', 'Kết quả', 'Tên gọi', …) -> ô nhập.
+    Trả về {"cols": [(chỉ số, tiêu đề, "up"|"typ")], "rows": [(nhãn, mô tả, {chỉ số: trống?})]} hoặc None."""
     if not h.lstrip().startswith("<table"):
         return None
-    rows = []
-    for tr in re.findall(r"<tr\b.*?</tr>", h, re.S | re.I):
-        rows.append(re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", tr, re.S | re.I))
+    rows = [re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", tr, re.S | re.I) for tr in re.findall(r"<tr\b.*?</tr>", h, re.S | re.I)]
+    rows = [r for r in rows if r]
     if len(rows) < 2:
         return None
     head = [_plain(c) for c in rows[0]]
-    ci = next((i for i, t in enumerate(head) if _TB_STRUCT.search(t) and not re.search(r"đề\s*bài|bài\s*tập", t, re.I)), None)
-    ai = next((i for i, t in enumerate(head) if i != ci and _TB_ANS.search(t) and not re.search(r"đề\s*bài", t, re.I)), None)
-    if ci is None and ai is None:
+    data = [r for r in rows[1:] if any(_plain(c) for c in r)]
+    if not data or not any(head):
         return None
-    labels = []
-    for r in rows[1:]:
-        if not any(_plain(c) for c in r):
+    cols = []
+    for ci, t in enumerate(head):
+        if _TB_SKIP.match(t) and not _TB_UP.search(t):
             continue
-        blank_c = ci is not None and ci < len(r) and not _plain(r[ci]) and "<img" not in r[ci]
-        blank_a = ai is not None and ai < len(r) and not _plain(r[ai])
-        if not (blank_c or blank_a):
-            return None if not labels else {"rows": labels, "up": ci is not None, "typ": ai is not None}
-        txt = [_plain(c) for k, c in enumerate(r) if k not in (ci, ai) and _plain(c)]
-        stt = txt[0] if txt and re.fullmatch(r"\d{1,3}[.)]?", txt[0]) else str(len(labels) + 1)
+        cells = [r[ci] if ci < len(r) else "" for r in data]
+        blanks = [not _plain(c) and "<img" not in c for c in cells]
+        if blanks and sum(blanks) >= max(1, (len(blanks) + 1) // 2) and t:
+            cols.append((ci, t, "up" if _TB_UP.search(t) else "typ"))
+    if not cols:
+        return None
+    ci_set = {c[0] for c in cols}
+    out = []
+    for r in data:
+        txt = [_plain(c) for k, c in enumerate(r) if k not in ci_set and _plain(c)]
+        stt = txt[0] if txt and re.fullmatch(r"\d{1,3}[.)]?", txt[0]) else str(len(out) + 1)
         body = next((t for t in txt if not re.fullmatch(r"\d{1,3}[.)]?", t)), "")
-        labels.append((stt.rstrip(".)"), (body[:70] + "…") if len(body) > 70 else body, blank_c, blank_a))
-    return {"rows": labels, "up": ci is not None, "typ": ai is not None} if labels else None
+        out.append((stt.rstrip(".)"), (body[:70] + "…") if len(body) > 70 else body,
+                    {ci: (ci >= len(r) or (not _plain(r[ci]) and "<img" not in r[ci])) for ci, _, _ in cols}))
+    return {"cols": cols, "rows": out}
+
+
+_BLANK_LINE = re.compile(r"^[\s.…_·\-–]{6,}$")
+_BLANK_RUN = re.compile(r"(?:\.{3,}|…+|_{3,}|·{3,})")
+
+
+def _blank_kind(h, prev=""):
+    """Nhận diện dạng chỗ trống trong một khối đề: 'line' (cả dòng chấm ……, học sinh điền bài làm), 'inline' (có chỗ ……  giữa câu),
+    'draw' (câu yêu cầu vẽ / viết công thức cấu tạo -> tải ảnh). Trả về (loại, số chỗ trống)."""
+    t = _plain(h)
+    if not t or h.lstrip().startswith("<table"):
+        return None, 0
+    if _BLANK_LINE.match(t):
+        return ("draw" if _DRAW_CUE.search(prev) else "line"), 1
+    runs = len(_BLANK_RUN.findall(t))
+    if runs:
+        return ("draw" if _DRAW_CUE.search(t) else "inline"), min(runs, 6)
+    return None, 0
+
+
+def exam_submit_kinds(blocks):
+    """Tóm tắt cho giáo viên: đề có bao nhiêu chỗ điền khuyết / câu vẽ / bảng trống để báo cách học sinh nộp."""
+    out = {"fill": 0, "draw": 0, "table": 0}
+    prev = ""
+    for h in blocks or []:
+        if _blank_table(h):
+            out["table"] += 1
+        k, c = _blank_kind(h, prev)
+        if k in ("line", "inline"):
+            out["fill"] += c
+        elif k == "draw":
+            out["draw"] += 1
+        if _plain(h) and not _BLANK_LINE.match(_plain(h)):
+            prev = _plain(h)
+    return out
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
@@ -4317,37 +4358,79 @@ def answer_sheet_ui(a, atts=(), side=None):
     ctct_files = []
 
     def table_grid(info, sa_ids):
-        """Mỗi dòng bảng: ô tải ảnh công thức cấu tạo + ô nhập số, tự khớp với các cột trống của đề."""
-        for r, (stt, body, bc, ba) in enumerate(info["rows"]):
-            c0, c1, c2 = st.columns([2.2, 3, 1.6] if info["up"] and info["typ"] else [2.2, 4.6])
-            with c0:
+        """Mỗi dòng bảng: mỗi cột trống thành một ô nộp đúng kiểu (tải ảnh hoặc nhập); ô nhập lấy theo thứ tự các ô trả lời ngắn của phiếu, thiếu thì lưu kèm bài (không chấm)."""
+        nc = len(info["cols"])
+        k_sa = 0
+        for r, (stt, body, blank) in enumerate(info["rows"]):
+            parts = st.columns([2.2] + [3 if k == "up" else 1.8 for _, _, k in info["cols"]])
+            with parts[0]:
                 st.markdown(f"**{tx('Dòng', 'Row')} {html.escape(stt)}**" + (f"  \n<small>{html.escape(body)}</small>" if body else ""), unsafe_allow_html=True)
-            if info["up"] and bc:
-                with c1:
-                    f_ = st.file_uploader(tx(f"📷 Ảnh công thức cấu tạo (dòng {stt})", f"📷 Structure photo (row {stt})"), type=["png", "jpg", "jpeg"],
-                                          key=f"ctf_{aid}_{n}_{r}", label_visibility="collapsed")
-                    if f_:
-                        st.image(f_, width=170)
-                        ctct_files.append((stt, f_))
-            if info["typ"] and ba:
-                with (c2 if info["up"] and info["typ"] else c1):
-                    if r < len(sa_ids):
-                        widget(("sa", sa_ids[r]))
+            for q, (ci, name, kind) in enumerate(info["cols"]):
+                if not blank.get(ci):
+                    continue
+                with parts[q + 1]:
+                    if kind == "up":
+                        f_ = st.file_uploader(f"📷 {name} (dòng {stt})", type=["png", "jpg", "jpeg"], key=f"ctf_{aid}_{n}_{r}_{ci}", label_visibility="collapsed",
+                                              help=tx(f"Tải ảnh: {name}", f"Upload: {name}"))
+                        if f_:
+                            st.image(f_, width=170)
+                            ctct_files.append((f"Dòng {stt} - {name}", f_))
+                    elif k_sa < len(sa_ids):
+                        widget(("sa", sa_ids[k_sa]))
+                        k_sa += 1
                     else:
-                        st.caption(tx("⚠️ Phiếu đáp án chưa khai ô cho dòng này (giáo viên thêm ở phần Phiếu đáp án).", "⚠️ The answer sheet has no box for this row yet."))
+                        v_ = st.text_input(name, key=f"ctn_{aid}_{n}_{r}_{ci}", max_chars=60, placeholder=name, label_visibility="collapsed")
+                        if v_.strip():
+                            ctct_texts.append((f"Dòng {stt} - {name}", v_.strip()))
+
+    ctct_texts = []
+
+    fill_ans, fill_state = [], {"n": 0, "prev": ""}
+
+    def show_blk(h):
+        """Hiện một khối của đề; nếu là chỗ trống thì thay bằng ô nộp đúng dạng: dòng chấm -> ô gõ, câu vẽ -> tải ảnh, chỗ …… giữa câu -> ô gõ."""
+        kind, cnt = _blank_kind(h, fill_state["prev"])
+        if kind is None:
+            if _plain(h) and not h.lstrip().startswith("<table"):
+                fill_state["prev"] = _plain(h)
+            _show_html(h)
+            return
+        prompt = fill_state["prev"]
+        if kind != "line" and kind != "draw" or not _BLANK_LINE.match(_plain(h)):
+            _show_html(h)
+            if kind == "inline":
+                fill_state["prev"] = _plain(h)
+            prompt = _plain(h)
+        for _ in range(cnt):
+            fill_state["n"] += 1
+            k_ = fill_state["n"]
+            lab = (re.match(r"\s*(?:Câu\s*)?(\d+)\s*[.:)]", prompt) or [None, str(k_)])[1]
+            if kind == "draw":
+                f_ = st.file_uploader(tx(f"📷 Tải ảnh bài vẽ / công thức (câu {lab})", f"📷 Upload your drawing (Q{lab})"), type=["png", "jpg", "jpeg"],
+                                      key=f"fbf_{aid}_{n}_{k_}", help=tx("Chụp hoặc scan bài vẽ tay rồi tải lên.", "Photo or scan of your drawing."))
+                if f_:
+                    st.image(f_, width=200)
+                    ctct_files.append((f"Câu {lab}", f_))
+            else:
+                v_ = st.text_input(tx(f"✍️ Điền vào chỗ trống (câu {lab})", f"✍️ Fill in the blank (Q{lab})"), key=f"fbt_{aid}_{n}_{k_}", max_chars=200,
+                                   label_visibility="collapsed" if kind == "line" else "visible",
+                                   placeholder=tx("Gõ phần em điền, ví dụ: C6H5NO2 + H2O", "Type what goes in the blank"))
+                if v_.strip():
+                    fill_ans.append((lab, v_.strip()))
+
+    ctct_texts = []
 
     blocks = _exam_blocks(au, atts)
     plan = exam_plan(blocks, sh) if blocks else None
     tb_info = {}
-    if plan:                                      # bảng có cột trống: gom các ô nhập số của phiếu về đúng dòng bảng
+    if plan:                                      # bảng có cột trống: gom các ô nhập của phiếu về đúng ô bảng
         _sa_all = [w[1] for _, ws_ in plan for w in ws_ if w[0] == "sa"]
         for pi_, (h_, _w) in enumerate(plan):
             _bi = _blank_table(h_) if h_ != _LEFT else None
-            if _bi and _bi["typ"]:
-                _take, _sa_all = _sa_all[:len(_bi["rows"])], _sa_all[len(_bi["rows"]):]
+            if _bi:
+                _need = sum(1 for _r in _bi["rows"] for ci_, _n, k_ in _bi["cols"] if k_ == "typ" and _r[2].get(ci_))
+                _take, _sa_all = _sa_all[:_need], _sa_all[_need:]
                 tb_info[pi_] = (_bi, _take)
-            elif _bi:
-                tb_info[pi_] = (_bi, [])
         _used = {i for _, t_ in tb_info.values() for i in t_}
         if _used:
             for e_ in plan:
@@ -4455,12 +4538,18 @@ def answer_sheet_ui(a, atts=(), side=None):
                             if h == _LEFT:
                                 st.markdown("**" + tx("Các câu còn lại trong phiếu (chưa gắn được vào đề)", "Other questions on the sheet (not matched to the exam)") + "**")
                             else:
-                                _show_html(h)
+                                show_blk(h)
                             _pi = next((k_ for k_, e_ in enumerate(plan) if e_[0] is h), None)
                             if _pi in tb_info:
                                 table_grid(*tb_info[_pi])
                             for w in ws:
                                 widget(w)
+                        if is_q and any(w[0] == "sa" for _, ws in items_ for w in ws) and _DRAW_CUE.search(" ".join(_plain(h) for h, _ in items_ if h != _LEFT)):
+                            _qf = st.file_uploader(tx("📷 Câu này yêu cầu vẽ/viết công thức: em có thể tải ảnh bài vẽ lên (không bắt buộc)", "📷 This question asks you to draw: you can upload a photo (optional)"),
+                                                   type=["png", "jpg", "jpeg"], key=f"qf_{aid}_{n}_{gi}")
+                            if _qf:
+                                st.image(_qf, width=170)
+                                ctct_files.append((f"Câu {next((w[1] + 1 for _, ws in items_ for w in ws if w[0] == 'sa'), gi + 1)}", _qf))
                         if is_q and not any(ws for _, ws in items_):
                             st.caption(tx("⚠️ Câu này chưa có ô trả lời vì phiếu đáp án của bài chưa khai câu này. Em báo giáo viên bổ sung (giáo viên: vào Giao bài, mục phiếu đáp án, tăng số câu).",
                                           "⚠️ This question has no answer box because the answer sheet doesn't include it yet. Ask your teacher to add it."))
@@ -4470,10 +4559,11 @@ def answer_sheet_ui(a, atts=(), side=None):
                     st.markdown(_EXAM_CSS, unsafe_allow_html=True)
                     _sa_free = list(range(len(sh["sa"])))
                     for h in blocks:
-                        _show_html(h)
+                        show_blk(h)
                         _bi = _blank_table(h)
                         if _bi:
-                            _take = _sa_free[:len(_bi["rows"])] if _bi["typ"] else []
+                            _need = sum(1 for _r in _bi["rows"] for ci_, _n, k_ in _bi["cols"] if k_ == "typ" and _r[2].get(ci_))
+                            _take = _sa_free[:_need]
                             _sa_free = _sa_free[len(_take):]
                             table_grid(_bi, _take)
                     _sa_skip = set(range(len(sh["sa"]))) - set(_sa_free)
@@ -4534,9 +4624,19 @@ def answer_sheet_ui(a, atts=(), side=None):
                     cr.add_file(au, aid, cr.SUBF, f"Câu {qi_ + 1} - {f_.name}", f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
                 except (cr.Denied, OSError) as e:
                     bad_f.append(f"{f_.name}: {e}")
+            if fill_ans:
+                try:
+                    cr.add_file(au, aid, cr.SUBF, "Bài điền khuyết.txt", "text/plain", "\n".join(f"Câu {l_}: {v_}" for l_, v_ in fill_ans).encode("utf-8"), _now().strftime("%Y-%m-%d %H:%M"))
+                except (cr.Denied, OSError) as e:
+                    bad_f.append(f"Bài điền khuyết: {e}")
+            for lab_, v_ in ctct_texts[:cr.MAX_ATT]:
+                try:
+                    cr.add_file(au, aid, cr.SUBF, f"{lab_}.txt", "text/plain", v_.encode("utf-8"), _now().strftime("%Y-%m-%d %H:%M"))
+                except (cr.Denied, OSError) as e:
+                    bad_f.append(f"{lab_}: {e}")
             for stt_, f_ in ctct_files[:cr.MAX_ATT]:
                 try:
-                    cr.add_file(au, aid, cr.SUBF, (f"Dòng {stt_} - " if stt_ else "") + f"CTCT - {f_.name}", f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
+                    cr.add_file(au, aid, cr.SUBF, (f"{stt_} - " if stt_ else "") + f"{f_.name}", f_.type, f_.getvalue(), _now().strftime("%Y-%m-%d %H:%M"))
                 except (cr.Denied, OSError) as e:
                     bad_f.append(f"{f_.name}: {e}")
             st.session_state[f"_redo_{aid}"] = False
@@ -9314,6 +9414,16 @@ def teacher_assign_ui():
                                   value=True, key="ta_clean_marks",
                                   help=tx("Đề PDF có dấu khoanh, gạch, tích hoặc đáp án viết tay bằng bút màu sẽ được làm sạch. Nét bút đen/xám không phân biệt được nên vẫn còn; chữ đen của đề được giữ nguyên. File sạch là ảnh xám nên không chọn chữ để sao chép được.",
                                           "Coloured marks are erased; black/grey pen cannot be told from print and stays. The cleaned file is image-only."))
+    for _f in [f for f in files or [] if cr.ext_of(f.name) == "docx"][:1]:          # báo cách học sinh sẽ nộp từng dạng câu trong đề
+        try:
+            _k = exam_submit_kinds(_html_blocks(_docx_body(_f.getvalue())))
+        except Exception:
+            _k = {}
+        _msg = [t for c, t in ((_k.get("fill"), tx(f"{_k.get('fill')} chỗ điền khuyết/dòng chấm → ô gõ", f"{_k.get('fill')} fill-in blank(s) → text box")),
+                               (_k.get("draw"), tx(f"{_k.get('draw')} câu vẽ/viết CTCT → ô tải ảnh", f"{_k.get('draw')} drawing question(s) → photo upload")),
+                               (_k.get("table"), tx(f"{_k.get('table')} bảng có ô trống → mỗi ô trống tự thành ô gõ hoặc tải ảnh", f"{_k.get('table')} table(s) with blanks → typed or photo cells"))) if c]
+        if _msg:
+            st.info(tx("🧩 App nhận diện trong đề: ", "🧩 Detected in the exam: ") + "; ".join(_msg) + tx(". Phần điền khuyết/vẽ được lưu kèm bài nộp để thầy cô xem và chấm.", ". These are saved with the submission for you to grade."))
     ws = next((w for w in (_worksheet(f.getvalue()) for f in files or [] if cr.ext_of(f.name) == "docx") if w), None)
     if use_sheet and ws:
         sheet_cfg = _ws_key_editor(ws, f"ta_ws{st.session_state.get('_ta_n', 0)}")
