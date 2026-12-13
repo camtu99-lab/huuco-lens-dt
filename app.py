@@ -7378,7 +7378,6 @@ def assistant_ui():
     voice_input("chat", chat=True)
     _pn = st.session_state.get("chat_img_n", 0)
     with st.expander("📷 Gửi ảnh bài làm viết tay để nhờ xem", expanded=bool(chat)):
-        st.caption("Ví dụ: sau khi được gợi ý, em viết phương trình CH₄ + O₂ → … ra giấy, chụp thẳng góc, đủ sáng, rồi gửi ở đây. Trợ lý sẽ chỉ ra bước nào đúng, bước nào cần sửa.")
         _how = st.radio("Cách gửi", ["🖼️ Tải ảnh lên", "📷 Chụp ảnh"], horizontal=True, key="chat_img_how", label_visibility="collapsed")
         if _how.startswith("🖼️"):
             _pf = st.file_uploader("Ảnh bài làm", type=["jpg", "jpeg", "png", "webp"], key=f"chat_img_up_{_pn}")
