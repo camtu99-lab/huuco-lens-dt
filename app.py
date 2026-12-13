@@ -7323,7 +7323,9 @@ def structure_ui():
 # ---------------- Trợ lý AI ----------------
 ASSIST_RULES = ("Bạn là trợ lý học Hóa học thân thiện cho học sinh Việt Nam (THCS và THPT), bám sát SGK Việt Nam. "
                 "Trả lời bằng tiếng Việt, ngắn gọn, rõ ràng; có phương trình, điều kiện, ví dụ khi cần. Dùng danh pháp theo SGK. "
-                "Nếu không chắc chắn thì nói rõ và khuyên đối chiếu SGK. Nếu câu hỏi không liên quan đến hóa học, nhẹ nhàng đưa cuộc trò chuyện về hóa học.")
+                "Nếu không chắc chắn thì nói rõ và khuyên đối chiếu SGK. Nếu câu hỏi không liên quan đến hóa học, nhẹ nhàng đưa cuộc trò chuyện về hóa học. "
+                "Khi học sinh gửi ẢNH BÀI LÀM VIẾT TAY: đọc kỹ từng dòng, nói rõ bước nào đúng, bước nào sai (hệ số, công thức, đơn vị, phép tính), "
+                "nếu chữ quá mờ hoặc không đọc được thì nhờ em chụp lại rõ hơn, thẳng góc, đủ sáng.")
 
 
 SOCRATIC_NOTE = (
@@ -7335,11 +7337,17 @@ SOCRATIC_NOTE = (
     "nhưng KHÔNG ghi sản phẩm hay hệ số; (3) kết thúc bằng một câu hỏi dẫn dắt để em tự làm bước kế tiếp, rồi chờ em trả lời. "
     "Khi em trả lời: nếu đúng thì khen và gợi ý bước tiếp theo, nếu sai thì chỉ ra chỗ nên xem lại bằng một gợi ý mới, vẫn chưa nói đáp án. "
     "Chỉ đưa lời giải đầy đủ khi em nói rõ muốn xem lời giải/đáp án (hoặc nói đã thử mà không làm được), hoặc em đã làm xong và nhờ kiểm tra bài làm. "
-    "Câu hỏi lý thuyết thuần túy (định nghĩa, tính chất, giải thích hiện tượng, danh pháp lý thuyết) thì vẫn trả lời bình thường.")
+    "Câu hỏi lý thuyết thuần túy (định nghĩa, tính chất, giải thích hiện tượng, danh pháp lý thuyết) thì vẫn trả lời bình thường. "
+    "SAU MỖI LẦN GỢI Ý, luôn thêm một dòng cuối mời em làm ra giấy rồi gửi ảnh để nhờ xem, theo mẫu: "
+    "'✍️ Em thử viết bài làm ra giấy, rồi chụp hoặc tải ảnh lên ở mục \"📷 Gửi ảnh bài làm\" bên dưới để mình xem giúp nhé.' "
+    "Khi em gửi ảnh bài làm: chỉ ra bước đúng, bước sai và gợi ý sửa; nếu bài làm đã đúng hoàn toàn thì khen và xác nhận; chưa viết sẵn đáp án đúng nếu bài còn sai, trừ khi em xin xem lời giải.")
 
 
 def chat_ai(history):
-    contents = [types.Content(role="user" if m["role"] == "user" else "model", parts=[types.Part.from_text(text=m["text"])]) for m in history]
+    _img_idx = [i for i, m in enumerate(history) if m.get("img")][-2:]          # chỉ gửi 2 ảnh gần nhất để đỡ tốn lượt
+    contents = [types.Content(role="user" if m["role"] == "user" else "model",
+                              parts=([types.Part.from_bytes(data=m["img"], mime_type="image/jpeg")] if i in _img_idx else []) + [types.Part.from_text(text=m["text"])])
+                for i, m in enumerate(history)]
     models = [MODEL]
     fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
     if fb and fb != MODEL:
@@ -7368,14 +7376,34 @@ def assistant_ui():
     st.toggle("Chế độ gợi ý từng bước (không đưa đáp án ngay)", value=True, key="socratic")
     box = st.container()  # tin nhắn nằm trên, ô nhập nằm dưới
     voice_input("chat", chat=True)
+    _pn = st.session_state.get("chat_img_n", 0)
+    with st.expander("📷 Gửi ảnh bài làm viết tay để nhờ xem", expanded=bool(chat)):
+        st.caption("Ví dụ: sau khi được gợi ý, em viết phương trình CH₄ + O₂ → … ra giấy, chụp thẳng góc, đủ sáng, rồi gửi ở đây. Trợ lý sẽ chỉ ra bước nào đúng, bước nào cần sửa.")
+        _how = st.radio("Cách gửi", ["🖼️ Tải ảnh lên", "📷 Chụp ảnh"], horizontal=True, key="chat_img_how", label_visibility="collapsed")
+        if _how.startswith("🖼️"):
+            _pf = st.file_uploader("Ảnh bài làm", type=["jpg", "jpeg", "png", "webp"], key=f"chat_img_up_{_pn}")
+        else:
+            _pf = st.camera_input("Chụp bài làm", key=f"chat_img_cam_{_pn}")
+        _pnote = st.text_input("Ghi chú cho trợ lý (không bắt buộc)", key=f"chat_img_note_{_pn}", max_chars=300, placeholder="Ví dụ: Em làm đúng chưa ạ?")
+        _psend = st.button("Gửi ảnh nhờ xem", key=f"chat_img_go_{_pn}", type="primary", disabled=_pf is None)
     q = st.session_state.pop("pending_chat", None) or st.chat_input("Hỏi bất cứ điều gì về hóa học…", key="chat_in")
+    _pimg = None
+    if _psend and _pf is not None and not q:
+        try:
+            _pimg = to_jpeg(_pf.getvalue(), 1600)
+            q = _pnote.strip() or "Em gửi ảnh bài làm viết tay, nhờ thầy/cô xem giúp em."
+            st.session_state.chat_img_n = _pn + 1
+        except Exception:
+            st.error("Không đọc được ảnh này, em thử ảnh khác (jpg/png) nhé.")
     if q:
-        chat.append({"role": "user", "text": q})
+        chat.append({"role": "user", "text": q, **({"img": _pimg} if _pimg else {})})
     with box:
         if not chat:
             st.markdown("Xin chào! Mình là trợ lý hóa học. Bạn cứ hỏi về công thức, phản ứng, danh pháp, đồng phân, cách làm bài tập... nhé.")
         for m in chat:
             with st.chat_message("user" if m["role"] == "user" else "assistant"):
+                if m.get("img"):
+                    st.image(m["img"], width=280)
                 st.markdown(m["text"])
         if q:
             with st.chat_message("assistant"):
