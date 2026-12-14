@@ -9062,14 +9062,6 @@ def _sim_ui(top):
         st.iframe(page, height=800)
     else:
         components.html(page, height=800)
-    _vn = st.session_state.get("voice_note")
-    if _vn:
-        st.caption("🔊 Giọng đọc: " + _vn)
-    if st.session_state.get("voice_missing"):
-        if st.button("🔁 Thử thu lại giọng Gemini tự nhiên", key="sim_revoice",
-                     help="Đoạn Gemini đã thu được giữ nguyên, chỉ thu nốt phần thiếu. Nếu Gemini báo hết hạn mức theo phút thì đợi 1–2 phút rồi bấm lại. Thu đủ thì cả phim đổi sang giọng Gemini."):
-            _sim_retry_voice()
-            st.rerun()
     with st.expander("⏱️ Chỉnh thời gian từng bước tùy ý"):
         with st.form("sim_time"):
             cur = custom or {}
