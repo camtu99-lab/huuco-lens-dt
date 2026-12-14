@@ -8949,25 +8949,73 @@ def _sim_set(txt):
     st.session_state.sim_q = txt
 
 
+def _mp3_seconds(data):
+    try:
+        from mutagen.mp3 import MP3
+        return float(MP3(io.BytesIO(data)).info.length)
+    except Exception:
+        return len(data) * 8 / 32000.0   # gTTS xuất khoảng 32 kbps
+
+
+def sim_attach_gtts(sc):
+    """Giọng dự phòng ĐỒNG NHẤT: thu toàn bộ lời dẫn bằng một giọng Google tiếng Việt (gTTS) cho mọi bước và màn kết luận.
+    Trả về (kịch bản, số đoạn thu được); chỉ có ý nghĩa khi thu đủ mọi đoạn."""
+    out, ok = {**sc, "buoc": [dict(x) for x in sc["buoc"]]}, 0
+    for x in out["buoc"]:
+        x.pop("am", None); x.pop("am_dur", None)
+    out.pop("am_ket", None); out.pop("am_ket_dur", None)
+    items = [(x, "am", sim_spoken(x["mo_ta"])) for x in out["buoc"] if x.get("mo_ta")]
+    items.append((out, "am_ket", sim_spoken("Kết luận. " + ". ".join(sc.get("hien_tuong", [])[:5]) + ". " + sc.get("giai_thich", ""))))
+    for tgt, key, text in items:
+        try:
+            b64 = tts_mp3(text, "vi")
+            tgt[key], tgt[key + "_dur"] = "data:audio/mpeg;base64," + b64, _mp3_seconds(base64.b64decode(b64)); ok += 1
+        except Exception:
+            break
+    return out, ok
+
+
+def _sim_voice(sc):
+    """Giọng đọc lời dẫn, luôn đồng nhất cả phim: ưu tiên Gemini (tự nhiên); thiếu đoạn nào thì cả phim dùng giọng Google tiếng Việt;
+    cuối cùng mới là giọng của trình duyệt. Lý do ghi vào voice_note."""
+    st.session_state.voice_missing = False
+    if over_quota():
+        return sc
+    with st.spinner("Đang thu giọng đọc tự nhiên…"):
+        sc2, ok = sim_attach_audio(sc)
+        need = sum(1 for x in sc["buoc"] if x.get("mo_ta")) + 1
+        err = st.session_state.get("tts_err", "")
+        why = (f"Gemini hết hạn mức giọng đọc theo ngày, thu được {ok}/{need} đoạn" if err == "QUOTA:day" else
+               f"Gemini giới hạn lượt gọi giọng đọc theo phút, thu được {ok}/{need} đoạn" if err == "QUOTA:min" else
+               f"Gemini hết hạn mức giọng đọc, thu được {ok}/{need} đoạn" if err.startswith("QUOTA") else
+               f"thu được {ok}/{need} đoạn. Lỗi: {err[:160]}" if err else f"thu được {ok}/{need} đoạn")
+        if ok >= need:
+            st.session_state.voice_note = "AI tự nhiên (Gemini)"
+            st.session_state.n += 1
+            return sc2
+        st.session_state.voice_missing = True   # còn cơ hội thu lại giọng Gemini sau
+        sc3, ok3 = sim_attach_gtts(sc)
+    if ok3 >= need:
+        st.session_state.voice_note = f"giọng Google tiếng Việt đồng nhất cho cả phim (Gemini chưa thu đủ: {why})"
+        return sc3
+    st.session_state.voice_note = f"trình duyệt ({why}; giọng Google cũng không gọi được)"
+    return sc
+
+
+def _sim_retry_voice():
+    sc = st.session_state.get("sim")
+    if sc:
+        st.session_state.sim = _sim_voice(sc)
+
+
 def _sim_finish(sc):
     """Lưu kịch bản vào phiên và tự thu giọng đọc AI cho lời dẫn."""
     for k in [k for k in st.session_state if str(k).startswith("sim_d_")]:
         del st.session_state[k]
     st.session_state.pop("voice_note", None)
+    st.session_state.voice_missing = False
     st.session_state.sim_custom = None
-    if not over_quota():   # giọng AI tự nhiên luôn bật; lỗi hoặc quá hạn thì trình duyệt đọc thay
-        with st.spinner("Đang thu giọng đọc tự nhiên…"):
-            sc2, ok = sim_attach_audio(sc)
-        need = sum(1 for x in sc["buoc"] if x.get("mo_ta")) + 1
-        err = st.session_state.get("tts_err", "")
-        st.session_state.voice_note = "AI tự nhiên" if ok >= need else "trình duyệt (" + (
-            f"Gemini hết hạn mức giọng đọc theo ngày, thu được {ok}/{need} đoạn" if err == "QUOTA:day" else
-            f"Gemini giới hạn lượt gọi giọng đọc theo phút, thu được {ok}/{need} đoạn" if err == "QUOTA:min" else
-            f"Gemini hết hạn mức giọng đọc, thu được {ok}/{need} đoạn" if err.startswith("QUOTA") else
-            f"thu được {ok}/{need} đoạn. Lỗi: {err[:160]}" if err else f"thu được {ok}/{need} đoạn") + ")"
-        if ok >= need:   # chỉ dùng giọng AI khi thu đủ mọi đoạn; thiếu đoạn nào thì cả phim dùng giọng trình duyệt cho đồng nhất (đoạn đã thu vẫn được lưu, lần tạo lại sau chỉ gọi nốt phần thiếu)
-            sc = sc2
-            st.session_state.n += 1
+    sc = _sim_voice(sc)
     if over_quota() and "voice_note" not in st.session_state:
         st.session_state.voice_note = "trình duyệt (hết số lượt của phiên này)"
     st.session_state.sim = sc
@@ -9014,6 +9062,14 @@ def _sim_ui(top):
         st.iframe(page, height=800)
     else:
         components.html(page, height=800)
+    _vn = st.session_state.get("voice_note")
+    if _vn:
+        st.caption("🔊 Giọng đọc: " + _vn)
+    if st.session_state.get("voice_missing"):
+        if st.button("🔁 Thử thu lại giọng Gemini tự nhiên", key="sim_revoice",
+                     help="Đoạn Gemini đã thu được giữ nguyên, chỉ thu nốt phần thiếu. Nếu Gemini báo hết hạn mức theo phút thì đợi 1–2 phút rồi bấm lại. Thu đủ thì cả phim đổi sang giọng Gemini."):
+            _sim_retry_voice()
+            st.rerun()
     with st.expander("⏱️ Chỉnh thời gian từng bước tùy ý"):
         with st.form("sim_time"):
             cur = custom or {}
