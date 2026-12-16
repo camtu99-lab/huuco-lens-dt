@@ -64,10 +64,15 @@ Khoảng cách <input id=r type=range min=200 max=400 value=240> Độ phân c�
 <canvas id=c width=800 height=330></canvas><p id=n></p>
 <p id=g></p>
 <script>const x=c.getContext('2d'),CU=__CU__,NA=CU?CU.a:'Phân tử A',NB=CU?CU.b:'Phân tử B';if(CU){m.value=CU.mode;a.value=CU.al;g.textContent=CU.note}
-function atom(X,rad,sh){const g=x.createRadialGradient(X+sh,165,5,X,165,rad);g.addColorStop(0,'#e8466a');g.addColorStop(1,'#2563eb55');x.fillStyle=g;x.beginPath();x.ellipse(X,165,rad+Math.abs(sh)/3,rad,0,0,7);x.fill();
-x.fillStyle='#f5b81f';x.beginPath();x.arc(X,165,9,0,7);x.fill();x.fillStyle='#fff';x.font='22px sans-serif';if(Math.abs(sh)>4){x.fillText(sh<0?'δ−':'δ+',X-rad,100);x.fillText(sh<0?'δ+':'δ−',X+rad-20,100)}}
-function draw(t){const d=+r.value,al=+a.value,rad=45+al*14,sA=m.value==1?-30:-30*Math.sin(t/700),sB=sA*al*Math.pow(240/d,3)/2;
-x.clearRect(0,0,800,330);atom(400-d/2-20,rad,sA);atom(400+d/2+20,rad,sB);x.fillStyle='#fff';x.font='16px sans-serif';x.textAlign='center';x.fillText(NA,380-d/2,300);x.fillText(NB,420+d/2,300);x.textAlign='left';
+function atom(X,rad,sh,perm,cl){const g=x.createRadialGradient(X+sh,165,5,X,165,rad);g.addColorStop(0,cl);g.addColorStop(1,'#2563eb55');x.fillStyle=g;x.beginPath();x.ellipse(X,165,rad+Math.abs(sh)/3,rad,0,0,7);x.fill();
+x.fillStyle='#f5b81f';x.beginPath();x.arc(X,165,9,0,7);x.fill();x.fillStyle='#fff';x.font='22px sans-serif';x.textAlign='center';
+if(Math.abs(sh)>4){const L=X-rad-8,Rr=X+rad+8;x.fillText(sh<0?'δ−':'δ+',L,170);x.fillText(sh<0?'δ+':'δ−',Rr,170);
+ if(perm){x.strokeStyle='#f5b81f';x.lineWidth=3;x.beginPath();x.moveTo(X-rad*.6,rad>0?165+rad+16:0);x.lineTo(X+rad*.6,165+rad+16);x.stroke();x.fillText('μ (vĩnh cửu)',X,165+rad+40)}}
+x.textAlign='left'}
+function draw(t){const d=+r.value,al=+a.value,deb=m.value==1,rA=deb?62:45+al*14,rB=45+al*14,
+sA=deb?-30:-30*Math.sin(t/700),sB=(deb?-sA:sA)*al*Math.pow(240/d,3)/2;
+x.clearRect(0,0,800,330);atom(400-d/2-20,rA,sA,deb,'#ff9a4d');atom(400+d/2+20,rB,sB,0,'#e8466a');
+x.fillStyle='#fff';x.font='16px sans-serif';x.textAlign='center';x.fillText(NA+(deb?' (phân tử có cực)':''),380-d/2,300);x.fillText(NB+(deb?' (bị cảm ứng)':''),420+d/2,300);x.textAlign='left';
 n.textContent='Lực hút tương đối so với mức ban đầu: '+(Math.pow(al/2,2)*Math.pow(240/d,6)).toFixed(2)+' lần (mô hình định tính, năng lượng tỉ lệ nghịch với r⁶).';requestAnimationFrame(draw)}
 requestAnimationFrame(draw);</script>"""
 
@@ -222,6 +227,8 @@ def orbital(smi):
             axes[:, 2] *= -1
         co, si = np.cos(0.5), np.sin(0.5)
         xyz = xyz @ axes @ np.array([[1, 0, 0], [0, co, si], [0, -si, co]]) * 2.4
+    if not diatomic:
+        sig["rs"] = 0.55  # cầu 1s nhỏ lại để còn nhìn thấy nguyên tử H
     if diatomic:
         for i in range(2):
             if sym[i] == "H":
@@ -282,7 +289,8 @@ Chỉ trả JSON: {"muc":[...],"ghi_chu":""}. Mỗi phần tử của "muc" thu�
  - Chất không tạo liên kết hydrogen vẫn trả mục này và nói rõ trong note.
 2) Xen phủ obitan σ, π: {"loai":"ob","ten":"công thức","smiles":"SMILES của đúng 1 phân tử cộng hóa trị","note":"số liên kết σ, π và kiểu xen phủ"}
 3) Tương tác lưỡng cực cảm ứng (van der Waals): {"loai":"dip","ten":"tên ngắn","a":"tên chất A","b":"tên chất B","kieu":"london" hoặc "debye","phan_cuc":số từ 1 đến 3 (độ phân cực hóa tương đối),"note":"giải thích"}
- - Với debye, A là phân tử có cực.
+ - Với debye, A là phân tử có cực (permanent dipole), B là phân tử không cực bị cảm ứng.
+ - BẮT BUỘC dùng "debye" khi một chất có cực (H2O, NH3, HCl, ethanol, axeton...) và chất kia không cực hoặc ít cực (CH4, Cl2, N2...), và đặt chất có cực làm A. Chỉ dùng "london" khi cả hai chất không cực.
 Mặc định tạo đủ cả 3 loại, mỗi loại ít nhất 1 mục (ví dụ "ethanol trong nước": hb ethanol–nước, ob ethanol, ob nước, dip giữa hai phân tử ethanol).
 Chỉ trả một loại khi người dùng nói rõ chỉ muốn loại đó (ví dụ "xen phủ", "liên kết hydrogen", "London"). Tối đa 6 mục.
 Note viết tiếng Việt, 2-3 câu. Liên kết ion, kim loại hoặc nội dung ngoài 3 loại trên: để "muc" rỗng và giải thích trong "ghi_chu"."""
