@@ -41,7 +41,7 @@ from i18n import tx
 
 RDLogger.DisableLog("rdApp.*")
 
-MODEL = st.secrets.get("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL = st.secrets.get("GEMINI_MODEL", "gemini-3.5-flash")
 MAX_PER_SESSION = int(st.secrets.get("MAX_PER_SESSION", 0) or 0)   # 0 = không giới hạn lượt gọi AI mỗi phiên
 MAX_PER_DAY = int(st.secrets.get("MAX_PER_DAY", 0) or 0)   # 0 = không giới hạn; tính theo từng học sinh có tên
 BENCH_MAX = int(st.secrets.get("BENCH_MAX", 30))
@@ -155,10 +155,10 @@ def get_client():
 
 
 def _model_chain():
-    """Danh sách mô hình thử lần lượt: chính -> dự phòng trong secrets -> gemini-2.5-flash-lite.
+    """Danh sách mô hình thử lần lượt: chính -> dự phòng trong secrets -> gemini-3.5-flash -> gemini-3.5-flash-lite.
     Mô hình nào bị 404 (không còn) thì bỏ qua, 503/429 thì thử lại rồi chuyển mô hình kế tiếp."""
     ms = [MODEL]
-    for x in (st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite"), "gemini-2.5-flash-lite"):
+    for x in (st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite"), "gemini-3.5-flash", "gemini-3.5-flash-lite"):
         if x and x not in ms:
             ms.append(x)
     return ms
