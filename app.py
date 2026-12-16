@@ -154,6 +154,22 @@ def get_client():
     return genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
 
 
+def _model_chain():
+    """Danh sách mô hình thử lần lượt: chính -> dự phòng trong secrets -> gemini-2.5-flash-lite.
+    Mô hình nào bị 404 (không còn) thì bỏ qua, 503/429 thì thử lại rồi chuyển mô hình kế tiếp."""
+    ms = [MODEL]
+    for x in (st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite"), "gemini-2.5-flash-lite"):
+        if x and x not in ms:
+            ms.append(x)
+    return ms
+
+
+def _backoff(i):
+    """Chờ tăng dần có ngẫu nhiên (2s, 4s, 8s...) để không dồn dập khi Gemini đang quá tải."""
+    import random
+    time.sleep(2 ** (i + 1) + random.random())
+
+
 def to_jpeg(file_bytes: bytes, max_side: int = 1400) -> bytes:
     img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
     img.thumbnail((max_side, max_side))
@@ -212,13 +228,10 @@ def ask_ai(contents, temperature=None, lang_note=True, cache=True):
 
 def _ask_ai_raw(contents, temperature=None):
     """Gọi Gemini, tự thử lại khi máy chủ quá tải (503) hoặc hết lượt tạm thời (429), rồi chuyển sang mô hình dự phòng."""
-    models = [MODEL]
-    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-    if fb and fb != MODEL:
-        models.append(fb)
+    models = _model_chain()
     last = None
     for m in models:
-        for i in range(3):
+        for i in range(3):   # mỗi mô hình thử tối đa 3 lần
             try:
                 resp = get_client().models.generate_content(
                     model=m,
@@ -232,12 +245,12 @@ def _ask_ai_raw(contents, temperature=None):
                 return json.loads(text[text.index("{"): text.rindex("}") + 1])
             except errors.ServerError as e:
                 last = e
-                time.sleep(2 * (i + 1))
+                _backoff(i)
             except errors.ClientError as e:
                 code = getattr(e, "code", None)
                 if code == 429:
                     last = e
-                    time.sleep(3 * (i + 1))
+                    _backoff(i)
                 elif code == 404:
                     last = e
                     break  # mô hình này không còn dùng được, chuyển sang mô hình tiếp theo
@@ -254,10 +267,7 @@ VOICE_PROMPT = ("Chép lại đúng lời nói trong đoạn ghi âm bằng ti�
 
 def voice_to_text(audio_bytes, mime="audio/wav"):
     """Chuyển giọng nói thành chữ bằng Gemini (thử lại khi quá tải, chuyển mô hình dự phòng)."""
-    models = [MODEL]
-    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-    if fb and fb != MODEL:
-        models.append(fb)
+    models = _model_chain()
     last = None
     for m in models:
         for i in range(2):
@@ -5593,7 +5603,7 @@ def activity_files_editor_ui(a, acts):
 
 
 def _gemini_json(prompt):
-    models = [MODEL] + ([st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")] if st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite") != MODEL else [])
+    models = _model_chain()
     for m in models:
         for i in range(2):
             try:
@@ -7176,7 +7186,10 @@ def show_top_error(top, msg, exc=None):
     with top:
         st.markdown(errbanner(msg), unsafe_allow_html=True)
         if exc is not None:
-            st.caption(f"Chi tiết kỹ thuật: {type(exc).__name__}: {str(exc)[:400]}")
+            _c = str(exc)
+            if "503" in _c or "UNAVAILABLE" in _c or "429" in _c or "RESOURCE_EXHAUSTED" in _c:
+                st.warning("Máy chủ Gemini đang quá tải hoặc hết lượt tạm thời (không phải lỗi do ảnh của bạn). Đợi khoảng 30-60 giây rồi bấm lại.")
+            st.caption(f"Chi tiết kỹ thuật: {type(exc).__name__}: {_c[:400]}")
 
 
 # ---------------- Lịch sử tra cứu của học sinh ----------------
@@ -7648,10 +7661,7 @@ def chat_ai(history):
     contents = [types.Content(role="user" if m["role"] == "user" else "model",
                               parts=([types.Part.from_bytes(data=m["img"], mime_type="image/jpeg")] if i in _img_idx else []) + [types.Part.from_text(text=m["text"])])
                 for i, m in enumerate(history)]
-    models = [MODEL]
-    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-    if fb and fb != MODEL:
-        models.append(fb)
+    models = _model_chain()
     last = None
     for m in models:
         for i in range(2):
@@ -9830,7 +9840,7 @@ def ai_draft_activities(files):
     if st.session_state.get("_ai_drafts", 0) >= 5:
         raise ValueError("Đã dùng 5 lần gợi ý AI trong phiên này. Hãy chỉnh tay hoặc tải lại trang.")
     st.session_state["_ai_drafts"] = st.session_state.get("_ai_drafts", 0) + 1
-    models = [MODEL] + ([st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")] if st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite") != MODEL else [])
+    models = _model_chain()
     last = None
     for m in models:
         for i in range(2):
