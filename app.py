@@ -2,7 +2,7 @@ import base64
 import copy
 import csv
 import hashlib
-from formula_input import formula_to_smiles, condensed_to_smiles, smiles_to_condensed
+from formula_input import formula_to_smiles, condensed_to_smiles, smiles_to_condensed, smiles_to_structural
 import hmac
 import html
 import io
@@ -773,10 +773,39 @@ def rx_balance_formulas(left, right):
     return {"ok": ok, "coefs": coefs}
 
 
+def rx_display_formula(sp):
+    """Công thức hiển thị của một chất trong phương trình cân bằng: chất hữu cơ viết theo công thức cấu tạo thu gọn
+    (C6H5-CH3, C6H5-COOK, CH3-CH2-OH...), không gom thành công thức phân tử. Chất vô cơ giữ nguyên (KMnO4, MnO2, KOH, H2O).
+    Chỉ dùng cấu tạo khi số nguyên tử khớp công thức phân tử đã đọc; không chắc thì giữ công thức cũ."""
+    cf = str(sp.get("cong_thuc") or "?")
+    try:
+        st_ = smiles_to_structural(sp.get("smiles") or "")
+        got, want = rx_parse_formula(cf), _species_atoms_charge(sp)
+    except Exception:
+        return cf
+    if not st_ or got is None or want is None or got[0] != want[0] or got[1] != want[1]:
+        return cf
+    return st_
+
+
 def rx_equation(left, right, coefs):
-    """Ghép phương trình từ công thức và hệ số (vế trái rồi vế phải)."""
-    side = lambda lst, cs: " + ".join((f"{k} " if k > 1 else "") + str(x.get("cong_thuc") or "?") for x, k in zip(lst, cs))
+    """Ghép phương trình từ công thức và hệ số (vế trái rồi vế phải). Chất hữu cơ viết theo công thức cấu tạo thu gọn."""
+    side = lambda lst, cs: " + ".join((f"{k} " if k > 1 else "") + rx_display_formula(x) for x, k in zip(lst, cs))
     return side(left, coefs[:len(left)]) + " -> " + side(right, coefs[len(left):])
+
+
+def rx_struct_text(text, left, right):
+    """Đổi các công thức phân tử trong một dòng phương trình (AI đề xuất) sang công thức cấu tạo thu gọn của từng chất."""
+    new = {}
+    for sp in list(left) + list(right):
+        old = str(sp.get("cong_thuc") or "")
+        d = rx_display_formula(sp)
+        if old and d != old:
+            new[old] = d
+    if not new or not text:
+        return text
+    pat = re.compile("(?<![A-Za-z=≡()\\[\\]-])(" + "|".join(map(re.escape, sorted(new, key=len, reverse=True))) + ")(?![A-Za-z0-9=≡()\\[\\]]|-(?!>))")
+    return pat.sub(lambda m: new[m.group(1)], re.sub(r"(^|\+\s*|->\s*|→\s*)(\d+)(?=[A-Z])", r"\1\2 ", str(text)))
 
 
 def redox_analysis(r):
@@ -872,9 +901,15 @@ def render_redox(r):
     a = redox_analysis(r)
     ox = r.get("oxi_hoa_khu") or {}
     ai_ox, ai_red = _as_list(ox.get("chat_oxi_hoa")), _as_list(ox.get("chat_khu"))
+    D = {}   # công thức phân tử -> công thức cấu tạo thu gọn (chất hữu cơ)
+    for sp in (r.get("chat_tham_gia") or []) + (r.get("san_pham") or []):
+        f0 = str(sp.get("cong_thuc") or "")
+        if f0:
+            D[f0] = rx_display_formula(sp)
+    show = lambda f: html.escape(_sub(D[f]) if D.get(f, f) != f else pretty(f))
     if a is None or not a["ok"]:
         if ox.get("la_oxi_hoa_khu") and (ai_ox or ai_red):   # số oxi hóa không kiểm chứng được: dùng kết luận của AI, ghi rõ
-            _redox_box([(html.escape(pretty(f)), "") for f in ai_ox], [(html.escape(pretty(f)), "") for f in ai_red])
+            _redox_box([(show(f), "") for f in ai_ox], [(show(f), "") for f in ai_red])
         elif a is not None:
             st.warning("Chưa xác định chắc số oxi hóa của: " + ", ".join(a["problems"]) + ". Hãy tự kiểm tra lại.")
         return
@@ -890,9 +925,9 @@ def render_redox(r):
             if t not in g[1]:
                 g[1].append(t)
         j = lambda v: ", ".join(_fmt_ox(x) for x in sorted(v))
-        return [(html.escape(pretty(f)), f"{html.escape(el)}: {j(a)} → {j(b)}") for (f, el), (a, b) in grp.items()]
+        return [(show(f), f"{html.escape(el)}: {j(a)} → {j(b)}") for (f, el), (a, b) in grp.items()]
     both = [f for f in dict.fromkeys(f for f, *_ in a["khu"]) if any(f == g for g, *_ in a["oxh"])]
-    note = (", ".join(pretty(f) for f in both) + " vừa là chất khử vừa là chất oxi hóa (tự oxi hóa – khử).") if both else ""
+    note = (", ".join(html.unescape(show(f)) for f in both) + " vừa là chất khử vừa là chất oxi hóa (tự oxi hóa – khử).") if both else ""
     _redox_box(fmt(a["oxh"]), fmt(a["khu"]), a["half"], note)
 
 
@@ -914,7 +949,7 @@ def render_balance(r, left, right):
         else:
             st.warning("Phương trình **chưa cân bằng**.")
             if r.get("phuong_trinh_can_bang"):
-                _balance_box(False, r["phuong_trinh_can_bang"], "Phương trình cân bằng (AI đề xuất)")
+                _balance_box(False, rx_struct_text(r["phuong_trinh_can_bang"], left, right), "Phương trình cân bằng (AI đề xuất)")
         return
     if re.search(r"[)\]]n\b|\bn[A-Z(]", " ".join(str(x.get("cong_thuc") or "") for x in left + right)):
         return   # có chỉ số n (polime, tinh bột...) nên không kiểm tra cân bằng được
@@ -922,13 +957,13 @@ def render_balance(r, left, right):
     br = atom_balance([(to_int(x.get("he_so")), x.get("smiles")) for x in right])
     if bl is not None and br is not None:
         if bl == br:
-            _balance_box(True, r.get("phuong_trinh") or "")
+            _balance_box(True, rx_struct_text(r.get("phuong_trinh") or "", left, right))
         else:
             st.warning("Phương trình **chưa cân bằng**.")
             if r.get("phuong_trinh_can_bang"):
-                _balance_box(False, r["phuong_trinh_can_bang"], "Phương trình cân bằng (AI đề xuất)")
+                _balance_box(False, rx_struct_text(r["phuong_trinh_can_bang"], left, right), "Phương trình cân bằng (AI đề xuất)")
     elif r.get("phuong_trinh_can_bang"):
-        _balance_box(False, r["phuong_trinh_can_bang"], "Phương trình cân bằng (AI đề xuất, chưa kiểm tra)")
+        _balance_box(False, rx_struct_text(r["phuong_trinh_can_bang"], left, right), "Phương trình cân bằng (AI đề xuất, chưa kiểm tra)")
 
 
 # ---------------- Phản ứng BẮT BUỘC có xúc tác mới xảy ra ----------------
