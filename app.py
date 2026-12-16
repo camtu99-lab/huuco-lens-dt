@@ -1144,8 +1144,6 @@ def render_reaction(r: dict, header: bool = True):
             if m is not None and m.GetNumHeavyAtoms() > 1:
                 mols.append(m)
                 legends.append(sp.get("cong_thuc") or "")
-    if rows:
-        hl_table(rows)
     if mols:
         try:   # sơ đồ phản ứng: chất tham gia -> sản phẩm, vòng benzen có số vị trí (1, 2, 4...) đúng như tên chất
             _sch = rxdraw.scheme_image(r, rx_display_formula)
@@ -1235,6 +1233,7 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .block-container [data-testid="stMarkdownContainer"] .rxbal.no small{color:#92400e!important;-webkit-text-fill-color:#92400e}
 .block-container [data-testid="stMarkdownContainer"] .rxbal .eq,.block-container [data-testid="stMarkdownContainer"] .rxbal .eq *{color:#0d2532!important;-webkit-text-fill-color:#0d2532}
 .block-container [data-testid="stMarkdownContainer"] .rxbal .eq .ar{color:#047857!important;-webkit-text-fill-color:#047857}
+.block-container [data-testid="stMarkdownContainer"] .rxeq .ar,.block-container [data-testid="stMarkdownContainer"] .rxlist .ar{color:#0b6e7f!important;-webkit-text-fill-color:#0b6e7f;opacity:1!important;font-weight:900;font-size:1.15em}
 .block-container [data-testid="stMarkdownContainer"] .rxredox{background:#fff;border:1px solid #fde2a1;border-radius:1.1rem;padding:.8rem 1rem;margin:.7rem 0}
 .block-container [data-testid="stMarkdownContainer"] .rxredhead{color:#92400e!important;-webkit-text-fill-color:#92400e}
 .block-container [data-testid="stMarkdownContainer"] .rxrole.ox small{color:#b42318!important;-webkit-text-fill-color:#b42318}
