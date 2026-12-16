@@ -192,77 +192,111 @@ def _text_w(draw, t, f):
 
 
 def _cell(sp, disp, W=230, H=200):
-    """Một chất: hình (hoặc chữ nếu là chất nhỏ/vô cơ), kèm hệ số, công thức cấu tạo và tên."""
-    img = Image.new("RGB", (W, H), "white")
-    dr = ImageDraw.Draw(img)
-    mi = mol_image(sp.get("smiles"), (W, 150)) if _drawable(sp.get("smiles")) else None
-    k = sp.get("he_so") or 1
+    """Một chất: hệ số lớn bên trái, hình (hoặc chữ nếu là chất nhỏ/vô cơ), công thức cấu tạo và tên bên dưới."""
     try:
-        k = int(k)
+        k = max(1, int(sp.get("he_so") or 1))
     except Exception:
         k = 1
+    kw = 40 if k > 1 else 0
+    img = Image.new("RGB", (W + kw, H), "white")
+    dr = ImageDraw.Draw(img)
+    mi = mol_image(sp.get("smiles"), (W, 150)) if _drawable(sp.get("smiles")) else None
     if mi is not None:
-        img.paste(mi, (0, 0))
+        img.paste(mi, (kw, 0))
     else:
         f = _font(30, True)
         t = subs(disp)
-        dr.text(((W - _text_w(dr, t, f)) // 2, 55), t, fill="#0d2532", font=f)
+        dr.text((kw + (W - _text_w(dr, t, f)) // 2, 55), t, fill="#0d2532", font=f)
     if k > 1:
-        dr.text((6, 4), str(k), fill="#b42318", font=_font(30, True))
+        dr.text((4, 52), str(k), fill="#0d2532", font=_font(40, True))
     y = 150
     for t, f, c in ((subs(disp), _font(15, True), "#0d2532"), (str(sp.get("ten") or ""), _font(12), "#46606b")):
         while t and _text_w(dr, t, f) > W - 6 and len(t) > 8:
             t = t[:-2]
         if t:
-            dr.text(((W - _text_w(dr, t, f)) // 2, y), t, fill=c, font=f)
+            dr.text((kw + (W - _text_w(dr, t, f)) // 2, y), t, fill=c, font=f)
         y += 22
     return img
 
 
-def _row(cells, W):
-    plus = _font(34, True)
-    gap = 34
-    n = len(cells)
-    w = sum(c.width for c in cells) + gap * (n - 1)
-    h = max(c.height for c in cells)
-    row = Image.new("RGB", (w, h), "white")
-    dr = ImageDraw.Draw(row)
+def _plus(h=200):
+    p = Image.new("RGB", (34, h), "white")
+    ImageDraw.Draw(p).text((6, 50), "+", fill="#0f9db3", font=_font(34, True))
+    return p
+
+
+def _hstack(parts, h=None):
+    h = h or max(p.height for p in parts)
+    w = sum(p.width for p in parts)
+    out = Image.new("RGB", (w, h), "white")
     x = 0
+    for p in parts:
+        out.paste(p, (x, (h - p.height) // 2 if p.height < h else 0))
+        x += p.width
+    return out
+
+
+def _side(cells):
+    parts = []
     for i, c in enumerate(cells):
-        row.paste(c, (x, 0))
-        x += c.width
-        if i < n - 1:
-            dr.text((x + gap // 2 - 10, 50), "+", fill="#0f9db3", font=plus)
-            x += gap
-    return row
+        if i:
+            parts.append(_plus(c.height))
+        parts.append(c)
+    return _hstack(parts)
+
+
+def _arrow_h(cond, w=170, h=200):
+    """Mũi tên nằm ngang, điều kiện: phần đầu ghi trên mũi tên, phần còn lại ghi dưới mũi tên."""
+    a = Image.new("RGB", (w, h), "white")
+    dr = ImageDraw.Draw(a)
+    y = 75
+    dr.line([(8, y), (w - 14, y)], fill="#163240", width=3)
+    dr.polygon([(w - 4, y), (w - 20, y - 8), (w - 20, y + 8)], fill="#163240")
+    parts = [p.strip() for p in re.split(r"[,;]", cond) if p.strip()]
+    f = _font(15, True)
+    above = parts[0] if parts else ""
+    below = ", ".join(parts[1:])
+    for t, yy in ((above, y - 26), (below, y + 8)):
+        t = subs(t)
+        while t and _text_w(dr, t, f) > w - 8 and len(t) > 4:
+            t = t[:-2]
+        if t:
+            dr.text(((w - _text_w(dr, t, f)) // 2, yy), t, fill="#163240", font=f)
+    return a
 
 
 def scheme_image(item, disp_fn, per_row=3, W=230):
-    """Sơ đồ: chất tham gia, mũi tên kèm điều kiện, sản phẩm; mỗi hình có số vị trí trên vòng benzen. None nếu không vẽ được."""
+    """Sơ đồ như SGK: [hệ số] chất tham gia --(điều kiện)--> sản phẩm, vòng benzen có số vị trí. Ít chất thì nằm trên một hàng ngang,
+    nhiều chất thì xuống dòng cho vừa màn hình điện thoại. None nếu không vẽ được."""
     left, right = item.get("chat_tham_gia") or [], item.get("san_pham") or []
     if not left or not right:
         return None
+    cond = str(item.get("dieu_kien") or "").split("(")[0].strip()[:70]
+    lc = [_cell(sp, disp_fn(sp), W) for sp in left]
+    rc = [_cell(sp, disp_fn(sp), W) for sp in right]
+    if len(left) + len(right) <= 3:
+        return _hstack([_side(lc), _arrow_h(cond), _side(rc)])
     rows = []
-    for lst in (left, right):
-        cells = [_cell(sp, disp_fn(sp), W) for sp in lst]
+    for cells in (lc, rc):
         for i in range(0, len(cells), per_row):
-            rows.append(_row(cells[i:i + per_row], W))
-        if lst is left:
-            cond = str(item.get("dieu_kien") or "").split("(")[0].strip()[:60]
-            a = Image.new("RGB", (W * per_row, 64), "white")
-            dr = ImageDraw.Draw(a)
-            cx = a.width // 2
-            dr.line([(cx, 4), (cx, 40)], fill="#0f9db3", width=4)
-            dr.polygon([(cx - 10, 36), (cx + 10, 36), (cx, 54)], fill="#0f9db3")
-            f = _font(15, True)
-            if cond:
-                dr.text((cx + 18, 20), subs(cond), fill="#163240", font=f)
-            rows.append(a)
+            rows.append(_side(cells[i:i + per_row]))
+        if cells is lc:
+            rows.append(_hstack([_arrow_h(cond)]).rotate(-90, expand=True).resize((64, 170)) if False else _arrow_v(cond, W * per_row))
     Wm = max(r.width for r in rows)
-    Hm = sum(r.height for r in rows) + 10 * len(rows)
-    out = Image.new("RGB", (Wm, Hm), "white")
+    out = Image.new("RGB", (Wm, sum(r.height for r in rows) + 10 * len(rows)), "white")
     y = 0
     for r in rows:
         out.paste(r, ((Wm - r.width) // 2, y))
         y += r.height + 10
     return out
+
+
+def _arrow_v(cond, W):
+    a = Image.new("RGB", (W, 64), "white")
+    dr = ImageDraw.Draw(a)
+    cx = W // 2
+    dr.line([(cx, 4), (cx, 40)], fill="#163240", width=3)
+    dr.polygon([(cx - 10, 36), (cx + 10, 36), (cx, 54)], fill="#163240")
+    if cond:
+        dr.text((cx + 18, 20), subs(cond), fill="#163240", font=_font(15, True))
+    return a

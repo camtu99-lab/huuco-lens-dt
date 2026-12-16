@@ -550,7 +550,7 @@ RX_COPY_RULE = ("QUY TẮC ĐỌC ẢNH: chép ĐÚNG phương trình đang có 
                 "phản ứng khác mà bạn nghĩ là hợp lý. Điều kiện trên/dưới mũi tên (nhiệt độ, xúc tác như C, Ni, Fe...) đưa vào dieu_kien. "
                 "Hình lục giác có vòng tròn hoặc ba liên kết đôi xen kẽ là benzen C6H6 (smiles c1ccccc1). Hệ số viết liền trước công thức (3HC≡CH) là he_so. "
                 "Ví dụ: ảnh '3HC≡CH --(600°C, C)--> vòng benzen' thì chat_tham_gia là axetilen he_so 3 (CH≡CH, C2H2), san_pham là benzen he_so 1, "
-                "dieu_kien '600°C, xúc tác C'; không được trả về phản ứng cộng H2. Nếu hai dòng trong ảnh là cùng một phản ứng viết theo hai cách "
+                "dieu_kien '600°C, xúc tác C'; không được trả về phản ứng cộng H2. Nếu ảnh chỉ có MỘT chất (không có mũi tên và sản phẩm) thì trả \"phan_ung\" là mảng rỗng và ghi vào luu_y_chung rằng ảnh chưa có phương trình; KHÔNG tự bịa chất tham gia hay sản phẩm (ví dụ không tự thêm H2). Nếu hai dòng trong ảnh là cùng một phản ứng viết theo hai cách "
                 "(công thức cấu tạo và công thức phân tử) thì chỉ ghi MỘT phần tử.\n")
 
 
