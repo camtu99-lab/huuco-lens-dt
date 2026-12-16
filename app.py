@@ -454,7 +454,7 @@ def render(r: dict, from_image: bool):
 
 
 # ---------------- Phản ứng hóa học ----------------
-RULES_RX = """Bạn là giáo viên Hóa học Việt Nam. Hãy đọc phương trình phản ứng (viết tay hoặc gõ) và phân loại theo cách của SGK Việt Nam (Hóa 8-12). Các loại thường gặp: phản ứng thế (thế halogen, thế nitro, thế brom vào phenol...), cộng (cộng H2, Br2, HX, H2O), tách (tách H2O, tách HX, tách H2), trùng hợp, trùng ngưng, oxi hóa hoàn toàn (đốt cháy), oxi hóa không hoàn toàn, oxi hóa - khử, hóa hợp, phân hủy, trao đổi, trung hòa, este hóa, thủy phân, xà phòng hóa, tráng bạc, lên men, quang hợp, cracking, đề hiđro hóa, hiđro hóa. Một phản ứng có thể thuộc nhiều loại cùng lúc; hãy nêu loại chính trước. Chỉ ghi thêm loại \"oxi hóa - khử\" cho phản ứng mà SGK Việt Nam coi là oxi hóa - khử (đốt cháy, kim loại với axit/muối, KMnO4, K2Cr2O7, tráng bạc, oxi hóa ancol/anđehit, nhiệt phân tạo đơn chất, phản ứng có chất khử/chất oxi hóa mạnh...). KHÔNG ghi \"oxi hóa - khử\" cho phản ứng thế halogen, nitro hóa, este hóa, cộng HX/X2/H2O, tách H2O/HX, thủy phân, trùng hợp dù số oxi hóa của cacbon có thay đổi. Đọc kỹ hệ số và điều kiện (nhiệt độ, xúc tác, áp suất). QUY TẮC TÁCH SẢN PHẨM VÀ TÌNH HUỐNG (rất quan trọng, áp dụng cho MỌI phương trình hữu cơ và vô cơ): 
+RULES_RX = """Bạn là giáo viên Hóa học Việt Nam. Hãy đọc phương trình phản ứng (viết tay hoặc gõ) và phân loại theo cách của SGK Việt Nam (Hóa 8-12). Các loại thường gặp: phản ứng thế (thế halogen, thế nitro, thế brom vào phenol...), cộng (cộng H2, Br2, HX, H2O), tách (tách H2O, tách HX, tách H2), trùng hợp, trùng ngưng, trime hóa (3 axetilen → benzen), đime hóa, oxi hóa hoàn toàn (đốt cháy), oxi hóa không hoàn toàn, oxi hóa - khử, hóa hợp, phân hủy, trao đổi, trung hòa, este hóa, thủy phân, xà phòng hóa, tráng bạc, lên men, quang hợp, cracking, đề hiđro hóa, hiđro hóa. Một phản ứng có thể thuộc nhiều loại cùng lúc; hãy nêu loại chính trước. Chỉ ghi thêm loại \"oxi hóa - khử\" cho phản ứng mà SGK Việt Nam coi là oxi hóa - khử (đốt cháy, kim loại với axit/muối, KMnO4, K2Cr2O7, tráng bạc, oxi hóa ancol/anđehit, nhiệt phân tạo đơn chất, phản ứng có chất khử/chất oxi hóa mạnh...). KHÔNG ghi \"oxi hóa - khử\" cho phản ứng thế halogen, nitro hóa, este hóa, cộng HX/X2/H2O, tách H2O/HX, thủy phân, trùng hợp dù số oxi hóa của cacbon có thay đổi. Đọc kỹ hệ số và điều kiện (nhiệt độ, xúc tác, áp suất). QUY TẮC TÁCH SẢN PHẨM VÀ TÌNH HUỐNG (rất quan trọng, áp dụng cho MỌI phương trình hữu cơ và vô cơ): 
 (1) Nếu một phản ứng cho nhiều sản phẩm đồng phân vị trí thì MỖI sản phẩm là MỘT phần tử riêng của "phan_ung" (cùng chất tham gia và điều kiện), ghi san_pham_loai là "chính" hoặc "phụ" và ty_le nếu SGK có số liệu. Các trường hợp thường gặp: thế vào vòng benzen khi đã có nhóm đẩy electron (-CH3, -C2H5, -OH, -NH2, -OCH3, halogen) cho ortho và para, nhóm hút electron (-NO2, -COOH, -CHO, -SO3H) cho meta; cộng HX/H2O vào anken bất đối xứng theo quy tắc Mac-côp-nhi-côp (chính/phụ); tách HX/H2O theo quy tắc Zai-xép (chính/phụ); thế halogen vào ankan có nhiều vị trí thế. Ví dụ toluen + Br2 có bột Fe: o-bromtoluen (khoảng 41%) và p-bromtoluen (khoảng 59%), mỗi chất một phương trình có HBr; không ghi duy nhất một đồng phân và không ghi công thức mơ hồ như C6H4BrCH3. Chỉ ghi ty_le khi chắc chắn theo SGK hoặc số liệu quen thuộc, không bịa số.
 (2) Nếu người dùng GÕ chất tham gia mà KHÔNG ghi điều kiện, và sản phẩm phụ thuộc điều kiện thì trả về TẤT CẢ tình huống thường gặp trong SGK, mỗi tình huống là phần tử riêng có dieu_kien rõ ràng và tinh_huong ngắn (ví dụ "Có bột Fe" hoặc "Chiếu sáng, đun nóng"), tình huống phổ biến nhất đặt trước, và ghi vào luu_y rằng đề chưa nêu điều kiện. Ví dụ: toluen + Br2 gồm (a) bột Fe, t°: thế vào vòng ở vị trí o và p, (b) ánh sáng hoặc đun nóng: thế ở nhóm -CH3 tạo benzyl bromua C6H5CH2Br; toluen + HNO3 đặc (H2SO4 đặc, t°) cho o- và p-nitrotoluen, nitro hóa tiếp cho 2,4,6-trinitrotoluen (TNT); benzen + Cl2 (Fe) cho clobenzen, còn (ánh sáng) cho hexacloxiclohexan; phenol + dung dịch Br2 cho 2,4,6-tribromphenol; etanol + H2SO4 đặc (140°C cho đietyl ete, 170°C cho etilen); ankan + Cl2 (ánh sáng). 
 (3) Nếu người dùng ĐÃ ghi điều kiện thì chỉ làm đúng điều kiện đó (vẫn tách đồng phân theo (1)). Nếu đầu vào là ảnh thì chỉ phân tích những phương trình có trong ảnh, không thêm tình huống không có trong ảnh. Nếu phản ứng chỉ có một sản phẩm và một điều kiện thì chỉ một phần tử như bình thường. Với muối/bazơ vô cơ dùng SMILES dạng ion, ví dụ NaOH là [Na+].[OH-], HCl là Cl, H2O là O, O2 là O=O, H2 là [H][H]."""
@@ -1012,10 +1012,23 @@ def _nf(sp):
     return re.sub(r"\s+|\((?:l|g|s|aq|k|r)\)", "", str((sp or {}).get("cong_thuc") or ""))
 
 
+def _nfs(sp):
+    """Các cách ghi công thức của một chất để so khớp quy tắc: công thức đã ghi và công thức phân tử tính từ SMILES
+    (cong_thuc có thể đã được đổi sang dạng cấu tạo như CH≡CH nên không còn là C2H2)."""
+    out = {_nf(sp)}
+    try:
+        m = Chem.MolFromSmiles((sp or {}).get("smiles") or "")
+        if m is not None:
+            out.add(rdMolDescriptors.CalcMolFormula(m))
+    except Exception:
+        pass
+    return out
+
+
 class _RxCtx:
     def __init__(self, r):
         L, R = r.get("chat_tham_gia") or [], r.get("san_pham") or []
-        self.Rf, self.Pf = {_nf(x) for x in L}, {_nf(x) for x in R}
+        self.Rf, self.Pf = set().union(*(_nfs(x) for x in L)), set().union(*(_nfs(x) for x in R))
         self.Rm = [m for m in (Chem.MolFromSmiles(x.get("smiles") or "") for x in L) if m is not None]
         self.Pm = [m for m in (Chem.MolFromSmiles(x.get("smiles") or "") for x in R) if m is not None]
         self.cond = (str(r.get("dieu_kien") or "") + " " + " ".join(str(t) for t in (r.get("loai_phan_ung") or []))).lower()
@@ -1273,7 +1286,8 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 
 def _eq_html(s):
     """Phương trình dạng chữ -> HTML: chỉ số dưới, mũi tên đẹp."""
-    t = html.escape(_sub(str(s or "")))
+    s = re.sub(r"(?<=[A-Za-z0-9\)])#(?=[A-Za-z\(])", "≡", str(s or ""))   # HC#CH (ký hiệu SMILES) -> HC≡CH
+    t = html.escape(_sub(s))
     for a in ("&lt;-&gt;", "&lt;=&gt;"):
         t = t.replace(a, '<span class="ar">⇌</span>')
     for a in ("--&gt;", "-&gt;", "=&gt;"):
