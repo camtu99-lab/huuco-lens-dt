@@ -32,6 +32,7 @@ from rdkit.Chem import Descriptors, Draw, rdMolDescriptors
 from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
 
 import classroom as cr
+import rxdraw
 import history_store as hs
 import i18n
 import mophong
@@ -495,6 +496,10 @@ Nếu không có phương trình phản ứng nào hoặc không đọc được
 def fix_structures(res):
     """Viết lại công thức chất hữu cơ mạch hở theo đúng SMILES (hình vẽ), để công thức, phương trình và hình luôn khớp nhau."""
     for r in reactions_of(res):
+        try:
+            rxdraw.fix_positions(r)   # SMILES phải đúng vị trí o-/m-/p- ghi trong tên chất
+        except Exception:
+            pass
         new = {}
         for sp in (r.get("chat_tham_gia") or []) + (r.get("san_pham") or []):
             old, smi = str(sp.get("cong_thuc") or ""), sp.get("smiles") or ""
@@ -1107,6 +1112,10 @@ def render_catalyst_reference():
 
 def render_reaction(r: dict, header: bool = True):
     left, right = r.get("chat_tham_gia") or [], r.get("san_pham") or []
+    try:
+        rxdraw.fix_positions(r)   # kết quả cũ trong lịch sử cũng được sửa vị trí khi hiển thị
+    except Exception:
+        pass
     if header:   # header=False: phương trình và loại phản ứng đã được vẽ ở thẻ bên ngoài
         if r.get("phuong_trinh"):
             st.markdown("**Phương trình đọc được**")
@@ -1133,10 +1142,16 @@ def render_reaction(r: dict, header: bool = True):
     if rows:
         hl_table(rows)
     if mols:
-        try:
-            st.image(Draw.MolsToGridImage(mols, molsPerRow=3, subImgSize=(260, 190), legends=legends))
+        try:   # sơ đồ phản ứng: chất tham gia -> sản phẩm, vòng benzen có số vị trí (1, 2, 4...) đúng như tên chất
+            _sch = rxdraw.scheme_image(r, rx_display_formula)
+            if _sch is None:
+                raise ValueError("no scheme")
+            st.image(_sch)
         except Exception:
-            pass
+            try:
+                st.image(Draw.MolsToGridImage(mols, molsPerRow=3, subImgSize=(260, 190), legends=legends))
+            except Exception:
+                pass
 
     if left and right:
         render_balance(r, left, right)
