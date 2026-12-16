@@ -529,12 +529,37 @@ def fix_structures(res):
     return res
 
 
+def upscale_small(img_bytes, target=1600):
+    """Ảnh nhỏ/mờ (chụp màn hình, cắt từ tài liệu) được phóng to và thêm viền trắng để AI đọc đúng chữ, chỉ số và điều kiện trên mũi tên."""
+    try:
+        img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        if max(img.size) < target:
+            k = min(4.0, target / max(img.size))
+            img = img.resize((int(img.width * k), int(img.height * k)), Image.LANCZOS)
+        pad = max(24, max(img.size) // 40)
+        canvas = Image.new("RGB", (img.width + 2 * pad, img.height + 2 * pad), "white")
+        canvas.paste(img, (pad, pad))
+        buf = io.BytesIO()
+        canvas.save(buf, "PNG")
+        return buf.getvalue()
+    except Exception:
+        return img_bytes
+
+
+RX_COPY_RULE = ("QUY TẮC ĐỌC ẢNH: chép ĐÚNG phương trình đang có trong ảnh (chất, hệ số, điều kiện ghi trên và dưới mũi tên), tuyệt đối không thay bằng "
+                "phản ứng khác mà bạn nghĩ là hợp lý. Điều kiện trên/dưới mũi tên (nhiệt độ, xúc tác như C, Ni, Fe...) đưa vào dieu_kien. "
+                "Hình lục giác có vòng tròn hoặc ba liên kết đôi xen kẽ là benzen C6H6 (smiles c1ccccc1). Hệ số viết liền trước công thức (3HC≡CH) là he_so. "
+                "Ví dụ: ảnh '3HC≡CH --(600°C, C)--> vòng benzen' thì chat_tham_gia là axetilen he_so 3 (CH≡CH, C2H2), san_pham là benzen he_so 1, "
+                "dieu_kien '600°C, xúc tác C'; không được trả về phản ứng cộng H2. Nếu hai dòng trong ảnh là cùng một phản ứng viết theo hai cách "
+                "(công thức cấu tạo và công thức phân tử) thì chỉ ghi MỘT phần tử.\n")
+
+
 def analyze_reaction(img_bytes, text):
     head = RULES_RX + "\n\n"
     if img_bytes:
-        prompt = head + "Đây là ảnh có một hoặc nhiều phương trình phản ứng hóa học. Hãy xử lý đầy đủ tất cả.\n" + RFMT
+        prompt = head + RX_COPY_RULE + "Đây là ảnh có một hoặc nhiều phương trình phản ứng hóa học. Hãy xử lý đầy đủ tất cả.\n" + RFMT
         # ảnh nhiều phương trình có chữ nhỏ hơn nên giữ độ phân giải cao hơn
-        res = ask_ai([types.Part.from_bytes(data=to_jpeg(img_bytes, 2400), mime_type="image/jpeg"), prompt])
+        res = ask_ai([types.Part.from_bytes(data=to_jpeg(upscale_small(img_bytes), 2400), mime_type="image/jpeg"), prompt], temperature=0)
     else:
         res = ask_ai([head + f"Phương trình người dùng GÕ (áp dụng đầy đủ quy tắc tách sản phẩm và tình huống): {text}\n" + RFMT])
     res["_v"] = RX_BUILD
@@ -1093,9 +1118,11 @@ def catalyst_info(r):
 
 def _short_sentence(t, limit=230):
     """Giữ câu đầu tiên, gọn: kết quả cũ dài dòng cũng chỉ hiện một câu."""
-    t = re.sub(r"\s+", " ", str(t or "")).strip()
+    t = re.sub(r"\s+", " ", str(t or "")).strip().split(" | ")[0].strip()
     if not t:
         return ""
+    if t[-1] not in ".!?…":
+        t += "."
     m = re.match(r"(.+?[.!?])(?:\s|$)", t)
     s = m.group(1) if m else t
     return s if len(s) <= limit else s[:limit].rsplit(" ", 1)[0] + "…"
