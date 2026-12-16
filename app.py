@@ -554,9 +554,34 @@ RX_COPY_RULE = ("QUY TẮC ĐỌC ẢNH: chép ĐÚNG phương trình đang có 
                 "(công thức cấu tạo và công thức phân tử) thì chỉ ghi MỘT phần tử.\n")
 
 
+RX_PRECHECK = ("Nhìn ảnh và trả về MỘT đối tượng JSON, không lời dẫn: "
+               '{"co_mui_ten":true nếu trong ảnh có ít nhất một mũi tên phản ứng (→, ⟶, ⇌, đường kẻ có đầu mũi tên) nối chất tham gia với sản phẩm, ngược lại false,'
+               '"co_dau_cong":true nếu có dấu + giữa các chất, ngược lại false,'
+               '"cong_thuc_doc_duoc":"chép nguyên văn những gì thấy trong ảnh"}. '
+               "Chỉ mô tả đúng cái nhìn thấy, không suy luận, không thêm chất nào.")
+
+
+def image_has_reaction(img_bytes):
+    """Kiểm tra cứng trước khi phân tích: ảnh chỉ có MỘT công thức (ví dụ chỉ HC≡CH) thì không có phương trình, tránh AI tự bịa thêm H2 và sản phẩm."""
+    try:
+        chk = ask_ai([types.Part.from_bytes(data=to_jpeg(upscale_small(img_bytes), 1600), mime_type="image/jpeg"), RX_PRECHECK],
+                     temperature=0, lang_note=False)
+        if isinstance(chk, dict) and chk.get("co_mui_ten") is False and chk.get("co_dau_cong") is False:
+            return False, str(chk.get("cong_thuc_doc_duoc") or "").strip()
+    except Exception:
+        pass
+    return True, ""
+
+
 def analyze_reaction(img_bytes, text):
     head = RULES_RX + "\n\n"
     if img_bytes:
+        ok, seen = image_has_reaction(img_bytes)
+        if not ok:
+            return {"phan_ung": [], "de_bai": [], "_v": RX_BUILD,
+                    "luu_y_chung": ["Ảnh chỉ có một công thức" + (f" ({seen})" if seen else "") +
+                                    ", chưa có mũi tên và sản phẩm nên chưa có phương trình để phân tích. "
+                                    "Hãy chụp đủ cả phương trình (chất tham gia → sản phẩm), hoặc gõ phương trình vào ô nhập."]}
         prompt = head + RX_COPY_RULE + "Đây là ảnh có một hoặc nhiều phương trình phản ứng hóa học. Hãy xử lý đầy đủ tất cả.\n" + RFMT
         # ảnh nhiều phương trình có chữ nhỏ hơn nên giữ độ phân giải cao hơn
         res = ask_ai([types.Part.from_bytes(data=to_jpeg(upscale_small(img_bytes), 2400), mime_type="image/jpeg"), prompt], temperature=0)
@@ -573,7 +598,7 @@ def analyze_reaction(img_bytes, text):
     return res
 
 
-RX_BUILD = "2026-12-16 · tách sản phẩm và tình huống v5"   # hiện trên màn hình để biết app đang chạy bản nào
+RX_BUILD = "2026-12-16 · tách sản phẩm và tình huống v6"   # hiện trên màn hình để biết app đang chạy bản nào
 
 
 RULES_SOLVE = """Bạn là giáo viên Hóa học Việt Nam. Hãy giải từng câu hỏi dưới đây theo chương trình SGK Việt Nam (Hóa 8-12), chỉ dựa vào các câu hỏi và các phương trình đã được phân tích (số oxi hóa, chất oxi hóa, chất khử đã được máy kiểm chứng). Giải thích và kết luận của từng phản ứng phải khớp với dữ kiện đã phân tích, không được mâu thuẫn với chúng.
@@ -1395,6 +1420,8 @@ def render_reactions(res):
         return
     if not items:
         st.warning("Không tìm thấy phương trình phản ứng nào trong dữ liệu đầu vào.")
+        for g in general:
+            st.info(str(g))
     for i, it in enumerate(items, 1):
         with st.container(key=f"rxcard_{i}"):
             _rx_card_head(i, n, it)
