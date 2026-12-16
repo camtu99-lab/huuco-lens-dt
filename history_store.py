@@ -42,6 +42,11 @@ _WS = None               # (bảng "lookups", bảng "visits")
 _WSMAP = {}              # tên trang tính -> trang tính (lấy cả danh sách bằng một lần gọi API, không gọi lại cho từng bảng)
 _CACHE = {"t": 0.0, "look": None, "vis": None}
 _TTL = 45                # giây giữ bản đọc trong bộ nhớ để không gọi API mỗi lần chạy lại trang
+_PEND = {"look": [], "vis": []}   # dòng mới chưa ghi lên Google Sheets: gom lại, ghi một lần mỗi vài giây (đỡ vượt hạn mức 60 lượt ghi/phút khi đông người)
+_FLUSH_EVERY = 8           # giây
+_flush_timer = None
+_BACKOFF_UNTIL = 0.0       # đang bị Google giới hạn: dùng bản nhớ sẵn, chưa gọi lại trước thời điểm này
+_FORCE_GAP = 8             # giây: hai lần "Tải lại" liên tiếp trong khoảng này dùng chung một lần đọc
 LOOK_HEAD = ["hoc_sinh", "ngay", "gio", "loai", "noi_dung", "du_lieu_tra_lai"]
 VIS_HEAD = ["hoc_sinh", "thoi_diem"]
 
@@ -131,33 +136,85 @@ def _sheets():
         raise OSError(last_error)
 
 
-def _s_rows(force=False):
-    """(các dòng lookups, các dòng visits) không gồm dòng tiêu đề, đọc kèm bộ nhớ đệm ngắn hạn."""
-    global last_error
+def _is_quota(e):
+    t = str(e)
+    return "429" in t or "Quota" in t or "quota" in t or "RATE_LIMIT" in t
+
+
+def _s_rows(force=False, write=False):
+    """(các dòng lookups, các dòng visits) không gồm dòng tiêu đề, đọc kèm bộ nhớ đệm ngắn hạn.
+    force: bỏ qua bộ nhớ (nhưng hai lần liên tiếp trong vài giây dùng chung một lần đọc). write=True: dữ liệu sắp được ghi đè nên bắt buộc đọc mới, không dùng bản cũ."""
+    global last_error, _BACKOFF_UNTIL
     with _LOCK:
-        if not force and _CACHE["look"] is not None and time.time() - _CACHE["t"] < _TTL:
-            return _CACHE["look"], _CACHE["vis"]
+        now = time.time()
+        have = _CACHE["look"] is not None
+        if have and not write:
+            if now - _CACHE["t"] < _TTL and not (force and now - _CACHE["t"] > _FORCE_GAP):
+                return _CACHE["look"], _CACHE["vis"]
+            if now < _BACKOFF_UNTIL:                       # Google đang giới hạn: dùng bản nhớ sẵn
+                return _CACHE["look"], _CACHE["vis"]
+        if write and not _flush():                         # dòng chờ ghi phải lên bảng tính trước khi đọc lại để ghi đè
+            raise OSError(last_error or "Chưa ghi được dữ liệu đang chờ lên Google Sheets, thử lại sau ít phút.")
+        stale = (_CACHE["look"], _CACHE["vis"]) if have else None
         wl, wv = _sheets()
         try:
-            look = wl.get_all_values()[1:]
-            vis = wv.get_all_values()[1:]
-        except Exception as e:
-            last_error = _explain(e)
-            raise OSError(last_error)
+            look = _s_call(wl.get_all_values)[1:]
+            vis = _s_call(wv.get_all_values)[1:]
+        except OSError:
+            if stale is not None and not write:
+                _BACKOFF_UNTIL = time.time() + 20
+                return stale
+            raise
+        look, vis = look + list(_PEND["look"]), vis + list(_PEND["vis"])   # dòng mới chưa kịp ghi vẫn hiện
         _CACHE.update(t=time.time(), look=look, vis=vis)
         last_error = ""
         return look, vis
 
 
+def _flush():
+    """Ghi các dòng đang chờ lên Google Sheets bằng MỘT lệnh cho mỗi trang tính. Lỗi thì giữ lại và thử lại sau."""
+    global _flush_timer
+    with _LOCK:
+        _flush_timer = None
+        try:
+            for key, idx in (("look", 0), ("vis", 1)):
+                rows = list(_PEND[key])
+                if rows:
+                    ws = _sheets()[idx]
+                    _s_call(lambda: ws.append_rows(rows, value_input_option="RAW"))
+                    del _PEND[key][:len(rows)]
+        except OSError:
+            _schedule_flush(20)
+            return False
+        return True
+
+
+def _schedule_flush(delay=None):
+    global _flush_timer
+    with _LOCK:
+        if _flush_timer is None and (_PEND["look"] or _PEND["vis"]):
+            t = threading.Timer(delay or _FLUSH_EVERY, _flush)
+            t.daemon = True
+            _flush_timer = t
+            t.start()
+
+
 def _s_call(fn):
-    global last_error
-    try:
-        return fn()
-    except OSError:
-        raise
-    except Exception as e:
-        last_error = _explain(e)
-        raise OSError(last_error)
+    """Gọi Google Sheets; gặp giới hạn số lần gọi (429) thì đợi rồi thử lại tối đa 3 lần trước khi báo lỗi."""
+    global last_error, _BACKOFF_UNTIL
+    for wait in (1.5, 3.0, 6.0, None):
+        try:
+            return fn()
+        except OSError:
+            raise
+        except Exception as e:
+            if wait is not None and _is_quota(e):
+                time.sleep(wait)
+                continue
+            if _is_quota(e):
+                _BACKOFF_UNTIL = time.time() + 20
+            last_error = _explain(e)
+            raise OSError(last_error)
 
 
 def _row_item(r):
@@ -239,7 +296,7 @@ def save(name, items):
         return False
     if _CFG:
         with _LOCK:
-            look, _ = _s_rows(True)
+            look, _ = _s_rows(True, write=True)
             keep = [r for r in look if not (r and slug(r[0]) == sl)]
             _s_call(lambda: _s_rewrite(look=keep + [_item_row(name, e) for e in reversed(items)]))
         return True
@@ -265,8 +322,9 @@ def append(name, entry):
                         return False
                     break
             row = _item_row(name, entry)
-            _s_call(lambda: _sheets()[0].append_row(row, value_input_option="RAW"))
-            look.append(row)   # cập nhật bộ nhớ đệm ngay, không phải đọc lại
+            _PEND["look"].append(row)   # gom lại, ghi lên bảng tính sau vài giây
+            look.append(row)            # bộ nhớ đệm có ngay, không phải đọc lại
+            _schedule_flush()
         return True
     p = _path(name)
     with _LOCK:
@@ -290,7 +348,7 @@ def clear(name, kinds=None):
     ks = set(kinds) if kinds is not None else None
     if _CFG:
         with _LOCK:
-            look, _ = _s_rows(True)
+            look, _ = _s_rows(True, write=True)
             keep = [r for r in look if not (r and slug(r[0]) == sl and (ks is None or (r + [""] * 4)[3] in ks))]
             _s_call(lambda: _s_rewrite(look=keep))
         return
@@ -309,8 +367,9 @@ def touch(name, ts):
     if _CFG:
         with _LOCK:
             _, vis = _s_rows()
-            _s_call(lambda: _sheets()[1].append_row([name.strip(), ts], value_input_option="RAW"))
+            _PEND["vis"].append([name.strip(), ts])
             vis.append([name.strip(), ts])
+            _schedule_flush()
         return
     p = _path(name)
     with _LOCK:
@@ -422,7 +481,7 @@ def delete(name):
         return
     if _CFG:
         with _LOCK:
-            look, vis = _s_rows(True)
+            look, vis = _s_rows(True, write=True)
             _s_call(lambda: _s_rewrite(look=[r for r in look if not (r and slug(r[0]) == sl)],
                                        vis=[r for r in vis if not (r and slug(r[0]) == sl)]))
     else:

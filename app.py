@@ -448,7 +448,10 @@ def render(r: dict, from_image: bool):
 
 
 # ---------------- Phản ứng hóa học ----------------
-RULES_RX = """Bạn là giáo viên Hóa học Việt Nam. Hãy đọc phương trình phản ứng (viết tay hoặc gõ) và phân loại theo cách của SGK Việt Nam (Hóa 8-12). Các loại thường gặp: phản ứng thế (thế halogen, thế nitro, thế brom vào phenol...), cộng (cộng H2, Br2, HX, H2O), tách (tách H2O, tách HX, tách H2), trùng hợp, trùng ngưng, oxi hóa hoàn toàn (đốt cháy), oxi hóa không hoàn toàn, oxi hóa - khử, hóa hợp, phân hủy, trao đổi, trung hòa, este hóa, thủy phân, xà phòng hóa, tráng bạc, lên men, quang hợp, cracking, đề hiđro hóa, hiđro hóa. Một phản ứng có thể thuộc nhiều loại cùng lúc (ví dụ: cộng đồng thời là oxi hóa - khử); hãy nêu loại chính trước. Đọc kỹ hệ số và điều kiện (nhiệt độ, xúc tác, áp suất). Với muối/bazơ vô cơ dùng SMILES dạng ion, ví dụ NaOH là [Na+].[OH-], HCl là Cl, H2O là O, O2 là O=O, H2 là [H][H]."""
+RULES_RX = """Bạn là giáo viên Hóa học Việt Nam. Hãy đọc phương trình phản ứng (viết tay hoặc gõ) và phân loại theo cách của SGK Việt Nam (Hóa 8-12). Các loại thường gặp: phản ứng thế (thế halogen, thế nitro, thế brom vào phenol...), cộng (cộng H2, Br2, HX, H2O), tách (tách H2O, tách HX, tách H2), trùng hợp, trùng ngưng, oxi hóa hoàn toàn (đốt cháy), oxi hóa không hoàn toàn, oxi hóa - khử, hóa hợp, phân hủy, trao đổi, trung hòa, este hóa, thủy phân, xà phòng hóa, tráng bạc, lên men, quang hợp, cracking, đề hiđro hóa, hiđro hóa. Một phản ứng có thể thuộc nhiều loại cùng lúc; hãy nêu loại chính trước. Chỉ ghi thêm loại \"oxi hóa - khử\" cho phản ứng mà SGK Việt Nam coi là oxi hóa - khử (đốt cháy, kim loại với axit/muối, KMnO4, K2Cr2O7, tráng bạc, oxi hóa ancol/anđehit, nhiệt phân tạo đơn chất, phản ứng có chất khử/chất oxi hóa mạnh...). KHÔNG ghi \"oxi hóa - khử\" cho phản ứng thế halogen, nitro hóa, este hóa, cộng HX/X2/H2O, tách H2O/HX, thủy phân, trùng hợp dù số oxi hóa của cacbon có thay đổi. Đọc kỹ hệ số và điều kiện (nhiệt độ, xúc tác, áp suất). QUY TẮC TÁCH SẢN PHẨM VÀ TÌNH HUỐNG (rất quan trọng, áp dụng cho MỌI phương trình hữu cơ và vô cơ): 
+(1) Nếu một phản ứng cho nhiều sản phẩm đồng phân vị trí thì MỖI sản phẩm là MỘT phần tử riêng của "phan_ung" (cùng chất tham gia và điều kiện), ghi san_pham_loai là "chính" hoặc "phụ" và ty_le nếu SGK có số liệu. Các trường hợp thường gặp: thế vào vòng benzen khi đã có nhóm đẩy electron (-CH3, -C2H5, -OH, -NH2, -OCH3, halogen) cho ortho và para, nhóm hút electron (-NO2, -COOH, -CHO, -SO3H) cho meta; cộng HX/H2O vào anken bất đối xứng theo quy tắc Mac-côp-nhi-côp (chính/phụ); tách HX/H2O theo quy tắc Zai-xép (chính/phụ); thế halogen vào ankan có nhiều vị trí thế. Ví dụ toluen + Br2 có bột Fe: o-bromtoluen (khoảng 41%) và p-bromtoluen (khoảng 59%), mỗi chất một phương trình có HBr; không ghi duy nhất một đồng phân và không ghi công thức mơ hồ như C6H4BrCH3. Chỉ ghi ty_le khi chắc chắn theo SGK hoặc số liệu quen thuộc, không bịa số.
+(2) Nếu người dùng GÕ chất tham gia mà KHÔNG ghi điều kiện, và sản phẩm phụ thuộc điều kiện thì trả về TẤT CẢ tình huống thường gặp trong SGK, mỗi tình huống là phần tử riêng có dieu_kien rõ ràng và tinh_huong ngắn (ví dụ "Có bột Fe" hoặc "Chiếu sáng, đun nóng"), tình huống phổ biến nhất đặt trước, và ghi vào luu_y rằng đề chưa nêu điều kiện. Ví dụ: toluen + Br2 gồm (a) bột Fe, t°: thế vào vòng ở vị trí o và p, (b) ánh sáng hoặc đun nóng: thế ở nhóm -CH3 tạo benzyl bromua C6H5CH2Br; toluen + HNO3 đặc (H2SO4 đặc, t°) cho o- và p-nitrotoluen, nitro hóa tiếp cho 2,4,6-trinitrotoluen (TNT); benzen + Cl2 (Fe) cho clobenzen, còn (ánh sáng) cho hexacloxiclohexan; phenol + dung dịch Br2 cho 2,4,6-tribromphenol; etanol + H2SO4 đặc (140°C cho đietyl ete, 170°C cho etilen); ankan + Cl2 (ánh sáng). 
+(3) Nếu người dùng ĐÃ ghi điều kiện thì chỉ làm đúng điều kiện đó (vẫn tách đồng phân theo (1)). Nếu đầu vào là ảnh thì chỉ phân tích những phương trình có trong ảnh, không thêm tình huống không có trong ảnh. Nếu phản ứng chỉ có một sản phẩm và một điều kiện thì chỉ một phần tử như bình thường. Với muối/bazơ vô cơ dùng SMILES dạng ion, ví dụ NaOH là [Na+].[OH-], HCl là Cl, H2O là O, O2 là O=O, H2 là [H][H]."""
 
 RFMT = """Chỉ trả về MỘT đối tượng JSON, không markdown, không lời dẫn.
 QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản ứng có trong ảnh (kể cả khi ảnh gồm nhiều câu, nhiều bài tập hoặc một chuỗi phản ứng), theo thứ tự từ trên xuống dưới, từ trái sang phải. Mỗi phương trình là MỘT phần tử riêng trong "phan_ung". Tuyệt đối không bỏ sót, không gộp nhiều phương trình làm một và không chỉ chọn riêng một phương trình. Nếu ảnh chỉ có một phương trình thì "phan_ung" có đúng 1 phần tử.
@@ -457,6 +460,10 @@ QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản
 "chat_tham_gia":[{"he_so":số nguyên,"ten":"tên chất","cong_thuc":"công thức phân tử","smiles":"SMILES"}],
 "san_pham":[{"he_so":số nguyên,"ten":"","cong_thuc":"","smiles":""}],
 "dieu_kien":"nhiệt độ, xúc tác... hoặc rỗng",
+"tinh_huong":"tên ngắn của tình huống/điều kiện khi đề chưa nêu điều kiện hoặc phản ứng có nhiều hướng, ví dụ 'Có bột Fe' hoặc 'Chiếu sáng'; rỗng nếu chỉ có một cách xảy ra",
+"san_pham_loai":"chính, phụ, ortho, para, meta... khi phản ứng cho nhiều sản phẩm đồng phân; rỗng nếu chỉ một sản phẩm",
+"ty_le":"tỉ lệ phần trăm nếu SGK có số liệu, ví dụ 59%; rỗng nếu không chắc chắn",
+"xuc_tac":{"bat_buoc":true nếu theo SGK phản ứng KHÔNG xảy ra (hoặc gần như không xảy ra) khi thiếu xúc tác, ngược lại false,"chat":"xúc tác cần dùng, ví dụ Ni, H2SO4 đặc, Fe, enzim, MnO2, V2O5; rỗng nếu không có xúc tác","vai_tro":"1 câu: xúc tác làm gì và vì sao thiếu nó thì không phản ứng; rỗng nếu không bắt buộc"},
 "loai_phan_ung":["loại chính","loại phụ nếu có"],
 "giai_thich":"2-4 câu: dựa vào sự thay đổi nào của cấu tạo/nhóm chức/số oxi hóa mà kết luận loại phản ứng",
 "phuong_trinh_can_bang":"phương trình đã cân bằng đúng nếu ảnh chưa cân bằng hoặc sai, ngược lại để rỗng",
@@ -470,6 +477,7 @@ QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản
 "luu_y_chung":["chỉ ghi lỗi đọc ảnh như chữ mờ, bị cắt; TUYỆT ĐỐI không ghi đáp án, lời giải hay số lượng phương trình; để mảng rỗng nếu không có"]}
 "de_bai" là mảng rỗng nếu ảnh chỉ có phương trình mà không có câu hỏi hay yêu cầu nào; nếu ảnh có đề bài thì mỗi câu một phần tử.
 Mỗi phần tử của "phan_ung" có đầy đủ các trường như trên và được phân tích độc lập với các phần tử khác.
+Về xuc_tac: chỉ tính chất xúc tác thật sự (Ni, Pt, Pd, Fe, AlCl3, H2SO4 đặc làm xúc tác, H+, enzim, MnO2, V2O5, HgSO4...). Ánh sáng, nhiệt độ, áp suất, tia lửa điện và các chất phản ứng (AgNO3/NH3, Br2, KMnO4, NaOH...) KHÔNG phải xúc tác. Chỉ đặt bat_buoc true khi thiếu xúc tác thì phản ứng không xảy ra theo SGK.
 Về cong_thuc: viết công thức phân tử gọn, chỉ số là số thường (H2SO4, [Ag(NH3)2]OH, CH2OH(CHOH)4COONH4), ion ghi điện tích sau dấu mũ (Fe^3+, SO4^2-, NH4^+, OH^-, Ag^+); không ghi kèm tên, trạng thái hay chữ giải thích trong cong_thuc.
 Về chất hữu cơ: smiles phải đúng đồng phân với tên chất (1,2-đibrompropan là CC(Br)CBr, không phải 1,3). Trường ten chỉ ghi tên chất; điều chưa chắc ghi vào luu_y.
 Về chat_oxi_hoa và chat_khu: ghi đúng chuỗi cong_thuc của chất đó như trong chat_tham_gia.
@@ -518,7 +526,7 @@ def analyze_reaction(img_bytes, text):
         # ảnh nhiều phương trình có chữ nhỏ hơn nên giữ độ phân giải cao hơn
         res = ask_ai([types.Part.from_bytes(data=to_jpeg(img_bytes, 2400), mime_type="image/jpeg"), prompt])
     else:
-        res = ask_ai([head + f"Phương trình: {text}\n" + RFMT])
+        res = ask_ai([head + f"Phương trình người dùng GÕ (áp dụng đầy đủ quy tắc tách sản phẩm và tình huống): {text}\n" + RFMT])
     res["_v"] = RX_BUILD
     fix_structures(res)
     try:   # ảnh có đề bài: giải luôn các câu hỏi dựa trên dữ kiện đã phân tích; lỗi thì vẫn giữ phần phân tích phương trình
@@ -530,7 +538,7 @@ def analyze_reaction(img_bytes, text):
     return res
 
 
-RX_BUILD = "2026-12-10 · công thức cấu tạo v4"   # hiện trên màn hình để biết app đang chạy bản nào
+RX_BUILD = "2026-12-16 · tách sản phẩm và tình huống v5"   # hiện trên màn hình để biết app đang chạy bản nào
 
 
 RULES_SOLVE = """Bạn là giáo viên Hóa học Việt Nam. Hãy giải từng câu hỏi dưới đây theo chương trình SGK Việt Nam (Hóa 8-12), chỉ dựa vào các câu hỏi và các phương trình đã được phân tích (số oxi hóa, chất oxi hóa, chất khử đã được máy kiểm chứng). Giải thích và kết luận của từng phản ứng phải khớp với dữ kiện đã phân tích, không được mâu thuẫn với chúng.
@@ -923,6 +931,140 @@ def render_balance(r, left, right):
         _balance_box(False, r["phuong_trinh_can_bang"], "Phương trình cân bằng (AI đề xuất, chưa kiểm tra)")
 
 
+# ---------------- Phản ứng BẮT BUỘC có xúc tác mới xảy ra ----------------
+_CP = {k: Chem.MolFromSmarts(v) for k, v in {
+    "anken": "[CX3]=[CX3]", "ankin": "[CX2]#[CX2]", "arene": "c1ccccc1", "andehit": "[CX3H1](=O)[#6,#1]", "xeton": "[#6][CX3](=O)[#6]",
+    "axit": "[CX3](=O)[OX2H1]", "ancol": "[CX4][OX2H]", "este": "[#6][CX3](=O)[OX2][#6]", "ete": "[CX4][OX2][CX4]",
+    "phenol": "c[OX2H]", "anilin": "c[NX3H2]", "ankyl_halogenua": "[CX4][Cl,Br,I]"}.items()}
+
+
+def _nf(sp):
+    return re.sub(r"\s+|\((?:l|g|s|aq|k|r)\)", "", str((sp or {}).get("cong_thuc") or ""))
+
+
+class _RxCtx:
+    def __init__(self, r):
+        L, R = r.get("chat_tham_gia") or [], r.get("san_pham") or []
+        self.Rf, self.Pf = {_nf(x) for x in L}, {_nf(x) for x in R}
+        self.Rm = [m for m in (Chem.MolFromSmiles(x.get("smiles") or "") for x in L) if m is not None]
+        self.Pm = [m for m in (Chem.MolFromSmiles(x.get("smiles") or "") for x in R) if m is not None]
+        self.cond = (str(r.get("dieu_kien") or "") + " " + " ".join(str(t) for t in (r.get("loai_phan_ung") or []))).lower()
+    def r(self, *ks):
+        return any(m.HasSubstructMatch(_CP[k]) for m in self.Rm for k in ks)
+    def p(self, *ks):
+        return any(m.HasSubstructMatch(_CP[k]) for m in self.Pm for k in ks)
+    def R_(self, *fs):
+        return any(f in self.Rf for f in fs)
+    def P_(self, *fs):
+        return any(f in self.Pf for f in fs)
+    def light(self):
+        return bool(re.search(r"ánh sáng|\bas\b|askt|\buv\b|tử ngoại", self.cond))
+
+
+# (tên phản ứng, ví dụ, xúc tác, vai trò, điều kiện nhận ra)
+CATALYST_RULES = [
+    ("Cộng H2 (hiđro hóa) vào anken, ankin, aren, anđehit, xeton, chất béo không no", "CH2=CH2 + H2 → CH3-CH3", "Ni, t° (hoặc Pt, Pd)",
+     "Ni hấp phụ H2 và hợp chất không no trên bề mặt kim loại; không có Ni thì H2 không cộng vào liên kết bội ở nhiệt độ thường.",
+     lambda c: c.R_("H2") and c.r("anken", "ankin", "arene", "andehit", "xeton")),
+    ("Cộng H2O vào ankin (axetilen → anđehit axetic)", "CH≡CH + H2O → CH3CHO", "HgSO4, H2SO4, 80°C",
+     "Muối thủy ngân hoạt hóa liên kết ba để nước cộng vào.", lambda c: c.R_("H2O") and c.r("ankin")),
+    ("Cộng H2O vào anken (hiđrat hóa)", "CH2=CH2 + H2O → CH3CH2OH", "H⁺ (H2SO4 loãng hoặc H3PO4), t°",
+     "H⁺ cộng vào liên kết đôi tạo cacbocation rồi nước mới cộng vào; thiếu axit thì anken không phản ứng với nước.",
+     lambda c: c.R_("H2O") and c.r("anken") and not c.r("ankin") and c.p("ancol")),
+    ("Cộng HCl vào axetilen", "CH≡CH + HCl → CH2=CHCl", "HgCl2, 150–200°C", "Xúc tác thủy ngân giúp HCl cộng vào liên kết ba.",
+     lambda c: c.R_("HCl") and c.r("ankin")),
+    ("Thế Br2, Cl2 vào vòng benzen", "C6H6 + Br2 → C6H5Br + HBr", "Fe (bột), t°",
+     "Fe tạo FeBr3 (FeCl3) phân cực Br2 thành tác nhân mạnh; thiếu Fe thì benzen không phản ứng với brom khan.",
+     lambda c: c.r("arene") and (c.R_("Br2") or c.R_("Cl2")) and not c.r("phenol", "anilin") and not c.light()),
+    ("Nitro hóa benzen, toluen", "C6H6 + HNO3 → C6H5NO2 + H2O", "H2SO4 đặc, t°",
+     "H2SO4 đặc tạo ion NO2⁺ và hút nước; thiếu H2SO4 đặc thì HNO3 không nitro hóa được vòng benzen.",
+     lambda c: c.r("arene") and c.R_("HNO3") and not c.r("phenol", "anilin")),
+    ("Ankyl hóa benzen", "C6H6 + CH2=CH2 → C6H5C2H5", "AlCl3 (hoặc H3PO4), t°",
+     "Axit Lewis/axit proton tạo tác nhân cacbocation tấn công vòng benzen.",
+     lambda c: c.r("arene") and (c.r("anken") or c.r("ankyl_halogenua")) and not c.r("phenol", "anilin")),
+    ("Este hóa (axit cacboxylic + ancol)", "CH3COOH + C2H5OH ⇌ CH3COOC2H5 + H2O", "H2SO4 đặc, t°",
+     "H2SO4 đặc xúc tác và hút nước, làm cân bằng chuyển về phía tạo este; thiếu thì phản ứng rất chậm.",
+     lambda c: c.r("axit") and c.r("ancol") and c.p("este")),
+    ("Thủy phân este trong môi trường axit", "CH3COOC2H5 + H2O ⇌ CH3COOH + C2H5OH", "H2SO4 loãng (H⁺), t°",
+     "H⁺ hoạt hóa nhóm C=O; chỉ dùng nước thì rất chậm.",
+     lambda c: c.R_("H2O") and c.r("este") and not (c.R_("NaOH") or c.R_("KOH"))),
+    ("Thủy phân saccarozơ, tinh bột, xenlulozơ", "C12H22O11 + H2O → C6H12O6 + C6H12O6", "H⁺ (axit loãng), t° hoặc enzim",
+     "Axit hoặc enzim cắt liên kết glicozit; nước nguyên chất không thủy phân.",
+     lambda c: c.R_("H2O", "nH2O") and any(re.sub(r"[()n]", "", f) in ("C12H22O11", "C6H10O5") for f in c.Rf)),
+    ("Lên men glucozơ thành ancol etylic", "C6H12O6 → 2C2H5OH + 2CO2", "Enzim (men rượu), 30–35°C",
+     "Enzim của nấm men chuyển hóa glucozơ; không có men thì không xảy ra.", lambda c: c.R_("C6H12O6") and c.P_("CO2") and c.p("ancol")),
+    ("Lên men giấm (ancol etylic → axit axetic)", "C2H5OH + O2 → CH3COOH + H2O", "Enzim (men giấm), 25–30°C",
+     "Vi khuẩn giấm xúc tác oxi hóa ancol bằng oxi không khí.", lambda c: c.r("ancol") and c.R_("O2") and c.p("axit") and c.P_("H2O") and "men" in c.cond),
+    ("Oxi hóa anđehit bằng O2", "2CH3CHO + O2 → 2CH3COOH", "Mn²⁺, t°", "Muối mangan xúc tác oxi hóa nhóm -CHO bằng O2.",
+     lambda c: c.r("andehit") and c.R_("O2") and c.p("axit")),
+    ("Tách H2O từ ancol tạo anken", "C2H5OH → CH2=CH2 + H2O", "H2SO4 đặc, 170°C", "Axit đặc xúc tác tách nước nội phân tử.",
+     lambda c: c.r("ancol") and c.p("anken") and c.P_("H2O") and not c.R_("O2")),
+    ("Tách nước giữa hai phân tử ancol tạo ete", "2C2H5OH → C2H5OC2H5 + H2O", "H2SO4 đặc, 140°C", "Axit đặc xúc tác tách nước liên phân tử.",
+     lambda c: c.r("ancol") and c.p("ete") and c.P_("H2O")),
+    ("Đime hóa axetilen", "2CH≡CH → CH2=CH-C≡CH", "CuCl, NH4Cl, t°", "Phức đồng(I) xúc tác ghép hai phân tử axetilen.",
+     lambda c: c.R_("C2H2") and c.P_("C4H4")),
+    ("Trime hóa axetilen thành benzen", "3CH≡CH → C6H6", "Than hoạt tính, 600°C", "Bề mặt than hoạt tính xúc tác ghép ba phân tử.",
+     lambda c: c.R_("C2H2") and c.P_("C6H6")),
+    ("Trùng hợp", "nCH2=CH2 → (-CH2-CH2-)n", "Xúc tác (peoxit, TiCl4/Al(C2H5)3...), t°, p", "Chất khơi mào/xúc tác mở liên kết đôi để các phân tử nối thành mạch.",
+     lambda c: "trùng hợp" in c.cond),
+    ("Tổng hợp amoniac (Haber)", "N2 + 3H2 ⇌ 2NH3", "Fe, t° ≈ 450°C, p cao", "Liên kết ba N≡N rất bền, thiếu Fe thì không phản ứng đáng kể.",
+     lambda c: c.R_("N2") and c.R_("H2") and c.P_("NH3")),
+    ("Oxi hóa SO2 thành SO3 (sản xuất H2SO4)", "2SO2 + O2 ⇌ 2SO3", "V2O5, 450°C", "V2O5 giúp O2 oxi hóa SO2; thiếu thì quá chậm.",
+     lambda c: c.R_("SO2") and c.R_("O2") and c.P_("SO3")),
+    ("Oxi hóa NH3 thành NO (sản xuất HNO3)", "4NH3 + 5O2 → 4NO + 6H2O", "Pt, 850–900°C", "Không có Pt thì NH3 cháy tạo N2 chứ không tạo NO.",
+     lambda c: c.R_("NH3") and c.R_("O2") and c.P_("NO")),
+    ("Nhiệt phân KClO3 điều chế O2", "2KClO3 → 2KCl + 3O2", "MnO2, t°", "MnO2 hạ nhiệt độ phân hủy; không có MnO2 thì phải đun rất nóng mới phân hủy.",
+     lambda c: c.R_("KClO3") and c.P_("O2")),
+    ("Phân hủy H2O2", "2H2O2 → 2H2O + O2", "MnO2 (hoặc enzim catalaza)", "H2O2 phân hủy rất chậm nếu không có xúc tác.",
+     lambda c: c.R_("H2O2") and c.P_("O2")),
+    ("Metan tác dụng với hơi nước", "CH4 + H2O → CO + 3H2", "Ni, t° cao", "Ni hoạt hóa CH4 và H2O để tạo khí tổng hợp.",
+     lambda c: c.R_("CH4") and c.R_("H2O") and c.P_("CO", "CO2") and c.P_("H2")),
+    ("Điều chế metan từ natri axetat", "CH3COONa + NaOH → CH4 + Na2CO3", "CaO, t° (vôi tôi xút)", "CaO giữ ẩm cho NaOH và làm hỗn hợp không chảy rữa khi nung.",
+     lambda c: c.R_("CH3COONa") and c.R_("NaOH") and c.P_("CH4")),
+    ("Điều chế metanol từ CO và H2", "CO + 2H2 → CH3OH", "ZnO, Cr2O3 (hoặc Cu), 400°C, p cao", "Chất xúc tác oxit kim loại cần cho phản ứng tổng hợp.",
+     lambda c: c.R_("CO") and c.R_("H2") and c.P_("CH3OH")),
+    ("Oxi hóa etilen thành anđehit axetic", "2CH2=CH2 + O2 → 2CH3CHO", "PdCl2, CuCl2, t°", "Hệ Pd(II)/Cu(II) oxi hóa etilen (quá trình Wacker).",
+     lambda c: c.R_("C2H4") and c.R_("O2") and c.r("andehit")),
+]
+
+
+def catalyst_info(r):
+    """Phản ứng này có BẮT BUỘC xúc tác không: ưu tiên bảng quy tắc của app, nếu không khớp thì dùng nhận định của AI. Trả về dict hoặc None."""
+    try:
+        c = _RxCtx(r)
+        for ten, vd, xt, vt, test in CATALYST_RULES:
+            try:
+                if test(c):
+                    return {"chat": xt, "vai_tro": vt, "ten": ten, "nguon": "app"}
+            except Exception:
+                continue
+    except Exception:
+        pass
+    ai = r.get("xuc_tac") if isinstance(r.get("xuc_tac"), dict) else None
+    if ai and ai.get("bat_buoc") is True and str(ai.get("chat") or "").strip():
+        return {"chat": str(ai["chat"]).strip(), "vai_tro": str(ai.get("vai_tro") or "").strip(), "ten": "", "nguon": "ai"}
+    return None
+
+
+def _catalyst_box(r):
+    ci = catalyst_info(r)
+    if not ci:
+        return
+    msg = f"⚠️ **Bắt buộc có xúc tác mới phản ứng:** {ci['chat']}"
+    if ci["vai_tro"]:
+        msg += "\n\n" + ci["vai_tro"]
+    msg += "\n\nNếu thiếu xúc tác, phản ứng không xảy ra hoặc xảy ra quá chậm để quan sát."
+    if ci["nguon"] == "ai":
+        msg += " (AI nhận định, hãy đối chiếu SGK.)"
+    st.warning(msg)
+
+
+def render_catalyst_reference():
+    with st.expander("📚 Những phản ứng bắt buộc có xúc tác mới xảy ra"):
+        st.caption("Tổng hợp theo chương trình Hóa 8-12. Ánh sáng, nhiệt độ, áp suất không phải là xúc tác.")
+        hl_table([{"Phản ứng": ten, "Ví dụ": vd, "Xúc tác bắt buộc": xt} for ten, vd, xt, _vt, _t in CATALYST_RULES], hide_index=True, width="stretch")
+
+
 def render_reaction(r: dict, header: bool = True):
     left, right = r.get("chat_tham_gia") or [], r.get("san_pham") or []
     if header:   # header=False: phương trình và loại phản ứng đã được vẽ ở thẻ bên ngoài
@@ -936,6 +1078,7 @@ def render_reaction(r: dict, header: bool = True):
         st.markdown("**Vì sao:** " + r["giai_thich"])
     if r.get("dieu_kien"):
         st.markdown("**Điều kiện:** " + r["dieu_kien"])
+    _catalyst_box(r)
 
     rows, mols, legends = [], [], []
     for role, lst in (("Tham gia", left), ("Sản phẩm", right)):
@@ -1058,6 +1201,11 @@ def _rx_card_head(i, n, it):
              + (f'<em>{html.escape(str(it["nhan"]))}</em>' if it.get("nhan") else "") + '</div></div>']
     if it.get("phuong_trinh"):
         parts.append(f'<div class="rxeq">{_eq_html(it["phuong_trinh"])}</div>')
+    _sit = [str(it[k]).strip() for k in ("tinh_huong", "san_pham_loai") if str(it.get(k) or "").strip()]
+    if str(it.get("ty_le") or "").strip():
+        _sit.append("≈ " + str(it["ty_le"]).strip().lstrip("≈ ~"))
+    if _sit:
+        parts.append('<div class="rxpills">' + "".join(f'<span class="p3">{html.escape(x)}</span>' for x in _sit) + "</div>")
     types_ = [str(x) for x in (it.get("loai_phan_ung") or []) if x]
     if types_:
         parts.append('<div class="rxpills">' + "".join(
@@ -1186,11 +1334,14 @@ def reaction_ui():
                         _lbl = (_items[0].get('phuong_trinh') if _items else None) or txt or 'Phương trình'
                         if len(_items) > 1:
                             _lbl = f"{_lbl[:45]} (+{len(_items) - 1} phương trình)"
+                        if img:
+                            _stash_photo(img)
                         log_result(_lbl[:60], 'Phản ứng')
                         st.session_state.n += 1
                     except Exception as e:
                         st.session_state.rx = None
                         show_top_error(top, "Có lỗi khi phân tích, hãy thử lại hoặc chụp rõ hơn.", e)
+        render_catalyst_reference()
     with PR:
         if st.session_state.get("rx"):
             render_reactions(st.session_state.rx)
@@ -2355,6 +2506,8 @@ def equipment_ui():
                 with st.spinner("Đang phân tích…"):
                     try:
                         st.session_state.eq = analyze_equipment(img, txt)
+                        if img:
+                            _stash_photo(img)
                         log_result(txt or ', '.join(str(t.get('ten', '')) for t in ((st.session_state.eq or {}).get('dung_cu') or [])[:2]) or 'Dụng cụ', 'Dụng cụ')
                         st.session_state.n += 1
                     except Exception as e:
@@ -4168,13 +4321,17 @@ def _exam_guard(aid, use_blur=True, label_text=None):
  function btn(){{return [...D.querySelectorAll('button')].find(b=>b.innerText.trim().includes(LBL));}}
  function hide(){{const b=btn();if(b){{const w=b.closest('[data-testid="stFormSubmitButton"]')||b.parentElement;w.style.display='none';}}}}
  hide();setInterval(hide,700);
- function leave(){{if(fired)return;fired=true;const b=btn();if(!b)return;
+ P.__examGrace=P.__examGrace||0;
+ function grace(ms){{P.__examGrace=Date.now()+ms;}}
+ function leave(){{if(fired)return;if(Date.now()<P.__examGrace)return;fired=true;const b=btn();if(!b)return;
    try{{if(D.activeElement)D.activeElement.blur();}}catch(e){{}}
    setTimeout(()=>b.click(),300);}}
- if(P.__examGuard){{D.removeEventListener('visibilitychange',P.__examGuard.v);P.removeEventListener('blur',P.__examGuard.b);}}
+ if(P.__examGuard){{D.removeEventListener('visibilitychange',P.__examGuard.v);P.removeEventListener('blur',P.__examGuard.b);D.removeEventListener('click',P.__examGuard.k,true);P.removeEventListener('focus',P.__examGuard.f);}}
+ const k=(e)=>{{try{{if(e.target&&e.target.closest&&e.target.closest('[data-testid="stFileUploader"],[data-testid="stFileUploaderDropzone"],[data-testid="stCameraInput"]'))grace(90000);}}catch(_){{}}}};
+ const f=()=>{{if(Date.now()<P.__examGrace)grace(4000);}};
  const v=()=>{{if(D.hidden)leave();}};
  const b=()=>{{if({str(bool(use_blur)).lower()})setTimeout(()=>{{if(!D.hasFocus())leave();}},500);}};
- D.addEventListener('visibilitychange',v);P.addEventListener('blur',b);P.__examGuard={{v,b}};
+ D.addEventListener('visibilitychange',v);P.addEventListener('blur',b);D.addEventListener('click',k,true);P.addEventListener('focus',f);P.__examGuard={{v,b,k,f}};
 }})();
 </script>""", height=0)
 
@@ -6329,6 +6486,7 @@ def _mm_photo_inputs(top):
                     note = raw.get("ghi_chu")
                     st.session_state.mm = {"title": title, "branches": branches, "smiles": "", "rev": int(time.time() * 1000),
                                            "note": note if note and str(note).lower() != "null" else "", "photo": img}
+                    _stash_photo(img)
                     log_result(title, "Sơ đồ")
                     st.session_state.n += 1
             except Exception as e:
@@ -6967,7 +7125,19 @@ def _snap_clean(o):
     return str(o)
 
 
-def log_result(label, kind, data=None):
+def _stash_photo(img):
+    """Nhớ bản thu nhỏ của ảnh học sinh vừa tra cứu để lưu kèm lượt tra (giáo viên xem lại được hình)."""
+    try:
+        im = Image.open(io.BytesIO(img)).convert("RGB")
+        im.thumbnail((480, 480))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=60)
+        st.session_state["_photo_thumb"] = base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        st.session_state.pop("_photo_thumb", None)
+
+
+def log_result(label, kind, data=None, extra=None):
     """Ghi lượt tra cứu kèm kết quả đã có trong phiên (hoặc `data`), để lần sau mở lại xem ngay."""
     label = (label or "").strip()
     if not label:
@@ -6981,7 +7151,11 @@ def log_result(label, kind, data=None):
     try:
         if data is None:
             data = {k: st.session_state.get(k) for k in SNAP_KEYS.get(kind, ())}
-        blob = json.dumps(_snap_clean(data), ensure_ascii=False)
+        data = dict(data)
+        _thumb = st.session_state.pop("_photo_thumb", None)
+        if _thumb:
+            data["thumb"] = _thumb
+        blob = json.dumps(_snap_clean(data), ensure_ascii=False) if any(v for v in data.values()) else None
     except Exception:
         blob = None
     if blob:
@@ -6992,7 +7166,8 @@ def log_result(label, kind, data=None):
                 cr.save_result(cur_auth(), who, rid, blob)
             except OSError:
                 pass   # Sheets/ổ đĩa tạm lỗi: vẫn xem lại được trong phiên này
-    add_history(label, kind, {"rid": rid} if blob else None)
+    payload = {**({"rid": rid} if blob else {}), **(extra or {})}
+    add_history(label, kind, payload or None)
 
 
 def load_result(h):
@@ -7224,7 +7399,11 @@ def _log_result():
     if smi:
         mol, num = chem_numbers(smi)
         if num:
-            add_history(num["formula"], "Công thức", {"smi": smi})
+            if st.session_state.get("_photo_thumb"):
+                log_result(num["formula"], "Công thức", {}, extra={"smi": smi})   # lưu cả ảnh học sinh đưa lên
+            else:
+                add_history(num["formula"], "Công thức", {"smi": smi})
+    st.session_state.pop("_photo_thumb", None)
 
 
 def _run_structure(top, img_bytes=None, smi=None):
@@ -7236,11 +7415,13 @@ def _run_structure(top, img_bytes=None, smi=None):
             if img_bytes:
                 st.session_state.res = (analyze_image_strict(img_bytes), True)
                 st.session_state.n += 1
+                _stash_photo(img_bytes)
             elif parse_student(smi)[0] is None:
                 st.session_state.res = ({"smiles": smi}, False)  # SMILES sai: chấm lỗi ngay, không gọi AI
             else:
                 st.session_state.res = (analyze_smiles(smi), False)
                 st.session_state.n += 1
+                st.session_state.pop("_photo_thumb", None)
             _log_result()
         except Exception as e:
             st.session_state.res = None
@@ -8676,15 +8857,6 @@ def _tts_wav(text, model, voice):
     return "data:audio/wav;base64," + base64.b64encode(buf.getvalue()).decode(), len(data) / 2 / 24000
 
 
-def _quota_hint():
-    k = st.session_state.get("tts_err", "")
-    if k.endswith("day"):
-        return "Đây là hạn mức theo NGÀY nên chờ vài phút không hết: dùng lại vào ngày mới, hoặc bật thanh toán / đổi sang khóa API của dự án khác trong Google AI Studio."
-    if k.endswith("min"):
-        return "Đây là giới hạn theo phút: đợi khoảng 1 đến 2 phút rồi bấm Tạo mô phỏng lại, đoạn đã thu sẽ không tốn lại."
-    return "Chưa rõ là hạn mức phút hay ngày. Nếu đợi vài phút vẫn lỗi thì nhiều khả năng là hạn mức ngày: dùng lại vào ngày mới, hoặc bật thanh toán / đổi khóa API khác."
-
-
 def _tts_retry(text, model, voice, t0):
     """Gọi _tts_wav; gặp 429 (quá giới hạn lượt gọi theo phút) thì đợi theo gợi ý của Gemini rồi thử lại một lần.
     Đoạn đã thu thành công được lưu cache nên lần tạo lại sau không tốn thêm lượt."""
@@ -8704,14 +8876,13 @@ def _tts_retry(text, model, voice, t0):
 
 
 def sim_attach_audio(sc):
-    """Thu giọng đọc cho từng bước và màn kết luận (tuần tự như bản đầu). Bước nào lỗi thì trình duyệt đọc thay.
-    Trả về (kịch bản, số đoạn thu được). Lỗi cuối cùng được ghi vào st.session_state.tts_err."""
+    """Thu giọng Gemini cho từng bước và màn kết luận (tuần tự). Trả về (kịch bản, số đoạn thu được).
+    Đoạn đã thu được lưu cache nên tạo lại sau chỉ gọi nốt phần thiếu."""
     import time
     cfg, voice = st.secrets.get("GEMINI_TTS_MODEL", ""), st.secrets.get("GEMINI_TTS_VOICE", "Kore")
     models = [cfg] if cfg else ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"]   # mỗi model có hạn mức riêng; dùng model đầu tiên chạy được cho cả phim
-    chosen, last_q = None, False
-    out, ok, t0, quota = {**sc, "buoc": [dict(s) for s in sc["buoc"]]}, 0, time.time(), False
-    st.session_state.tts_err = ""
+    chosen, quota = None, False
+    out, ok, t0 = {**sc, "buoc": [dict(s) for s in sc["buoc"]]}, 0, time.time()
     items = [(s, "am", sim_spoken(s["mo_ta"])) for s in out["buoc"] if s.get("mo_ta")]
     for s in out["buoc"]:
         s.pop("am", None); s.pop("am_dur", None)
@@ -8726,16 +8897,11 @@ def sim_attach_audio(sc):
                 tgt[key], tgt[key + "_dur"] = _tts_retry(text, m, voice, t0); ok += 1; chosen = m; got = True
                 break
             except Exception as e:
-                full = str(e); st.session_state.tts_err = f"{type(e).__name__}: {full}"[:300]
-                if "429" in full or "RESOURCE_EXHAUSTED" in full:
-                    last_q = "day" if "PerDay" in full else "min" if "PerMinute" in full else "?"
-                    if chosen:
-                        quota = last_q
+                full = str(e)
+                if chosen and ("429" in full or "RESOURCE_EXHAUSTED" in full):
+                    quota = True
         if not got and not chosen:
-            quota = last_q   # thử hết các model đều lỗi: nếu do hạn mức thì báo hạn mức, còn lỗi khác thì hiện lỗi thật
-            break
-    if quota:
-        st.session_state.tts_err = "QUOTA:" + quota
+            break   # thử hết các model đều lỗi: dừng, phần còn lại do giọng dự phòng đảm nhận
     return out, ok
 
 
@@ -8977,47 +9143,25 @@ def sim_attach_gtts(sc):
 
 def _sim_voice(sc):
     """Giọng đọc lời dẫn, luôn đồng nhất cả phim: ưu tiên Gemini (tự nhiên); thiếu đoạn nào thì cả phim dùng giọng Google tiếng Việt;
-    cuối cùng mới là giọng của trình duyệt. Lý do ghi vào voice_note."""
-    st.session_state.voice_missing = False
+    cuối cùng mới là giọng của trình duyệt (khi không có tệp giọng nào)."""
     if over_quota():
         return sc
+    need = sum(1 for x in sc["buoc"] if x.get("mo_ta")) + 1
     with st.spinner("Đang thu giọng đọc tự nhiên…"):
         sc2, ok = sim_attach_audio(sc)
-        need = sum(1 for x in sc["buoc"] if x.get("mo_ta")) + 1
-        err = st.session_state.get("tts_err", "")
-        why = (f"Gemini hết hạn mức giọng đọc theo ngày, thu được {ok}/{need} đoạn" if err == "QUOTA:day" else
-               f"Gemini giới hạn lượt gọi giọng đọc theo phút, thu được {ok}/{need} đoạn" if err == "QUOTA:min" else
-               f"Gemini hết hạn mức giọng đọc, thu được {ok}/{need} đoạn" if err.startswith("QUOTA") else
-               f"thu được {ok}/{need} đoạn. Lỗi: {err[:160]}" if err else f"thu được {ok}/{need} đoạn")
         if ok >= need:
-            st.session_state.voice_note = "AI tự nhiên (Gemini)"
             st.session_state.n += 1
             return sc2
-        st.session_state.voice_missing = True   # còn cơ hội thu lại giọng Gemini sau
         sc3, ok3 = sim_attach_gtts(sc)
-    if ok3 >= need:
-        st.session_state.voice_note = f"giọng Google tiếng Việt đồng nhất cho cả phim (Gemini chưa thu đủ: {why})"
-        return sc3
-    st.session_state.voice_note = f"trình duyệt ({why}; giọng Google cũng không gọi được)"
-    return sc
-
-
-def _sim_retry_voice():
-    sc = st.session_state.get("sim")
-    if sc:
-        st.session_state.sim = _sim_voice(sc)
+    return sc3 if ok3 >= need else sc
 
 
 def _sim_finish(sc):
     """Lưu kịch bản vào phiên và tự thu giọng đọc AI cho lời dẫn."""
     for k in [k for k in st.session_state if str(k).startswith("sim_d_")]:
         del st.session_state[k]
-    st.session_state.pop("voice_note", None)
-    st.session_state.voice_missing = False
     st.session_state.sim_custom = None
     sc = _sim_voice(sc)
-    if over_quota() and "voice_note" not in st.session_state:
-        st.session_state.voice_note = "trình duyệt (hết số lượt của phiên này)"
     st.session_state.sim = sc
     log_result(sc["ten"][:60], "Mô phỏng")
 
@@ -9225,8 +9369,11 @@ def rerun_hist(h):
 
 def open_saved(h):
     """Mở lại kết quả đã lưu của một lượt: nạp vào đúng tab, KHÔNG gọi AI."""
-    d = load_result(h)
     k = h.get("k")
+    if k == "Công thức":
+        rerun_hist(h)
+        return
+    d = load_result(h)
     if not d:
         st.session_state["_toast"] = tx("Kết quả của lượt này không còn lưu. Hãy tra lại.", "This result is no longer saved. Please look it up again.")
         rerun_hist(h)
@@ -9244,7 +9391,6 @@ def open_saved(h):
             del st.session_state[_k]
         st.session_state.sim = d.get("sim")
         st.session_state.sim_custom = None
-        st.session_state.voice_note = tx("trình duyệt (xem lại từ lịch sử)", "browser (replayed from history)")
     elif k == "Dụng cụ":
         st.session_state.eq_mode = "Nhận biết dụng cụ"
         st.session_state.eq = d.get("eq")
@@ -10239,6 +10385,51 @@ def teacher_ui():
             teacher_weak_ui()
 
 
+def _teacher_view_lookup(name, h):
+    """Giáo viên xem lại một lượt tra cứu như học sinh đã thấy: ảnh học sinh đưa lên, hình cấu tạo, kết quả đã lưu."""
+    p, k = h.get("p") or {}, h.get("k")
+    d = None
+    if p.get("rid"):
+        try:
+            d = json.loads(cr.read_result(cur_auth(), name, p["rid"]) or "null")
+        except (OSError, ValueError, cr.Denied):
+            d = None
+    if isinstance(d, dict) and d.get("thumb"):
+        try:
+            st.image(base64.b64decode(d["thumb"]), caption=tx("Ảnh học sinh chụp hoặc tải lên", "Photo the student took or uploaded"), width=360)
+        except Exception:
+            pass
+    if k == "Công thức":
+        smi = p.get("smi") or h.get("q", "")
+        try:
+            mol = Chem.MolFromSmiles(smi)
+        except Exception:
+            mol = None
+        if mol is not None:
+            st.image(Draw.MolToImage(mol, size=(360, 260)), caption=f'{h.get("q", "")}  ({smi})')
+        else:
+            st.caption(smi)
+        return
+    if not isinstance(d, dict):
+        st.info(tx("Lượt này không còn lưu kết quả để xem lại (học sinh đã xóa hoặc đây là lượt cũ).", "No saved result for this lookup (deleted, or an older entry)."))
+        return
+    try:
+        if k == "Hỏi đáp" and d.get("qa"):
+            qa = d["qa"]
+            st.markdown("**" + tx("Học sinh hỏi", "Student asked") + ":** " + str(qa[0]))
+            st.markdown("**" + tx("Trợ lý trả lời", "Assistant replied") + ":**\n\n" + str(qa[1] if len(qa) > 1 else ""))
+        elif k == "Phản ứng" and d.get("rx"):
+            render_reactions(d["rx"])
+        elif k == "Dụng cụ" and d.get("eq"):
+            render_equipment(d["eq"])
+        else:
+            with st.expander(tx("Dữ liệu kết quả đã lưu", "Saved result data")):
+                st.json({a: b for a, b in d.items() if a != "thumb"})
+    except Exception:
+        with st.expander(tx("Dữ liệu kết quả đã lưu", "Saved result data")):
+            st.json({a: b for a, b in d.items() if a != "thumb"})
+
+
 def teacher_students_ui():
     if st.button(tx("🔄 Tải lại dữ liệu", "🔄 Refresh data"), key="th_refresh"):
         st.session_state["_th_force"] = True
@@ -10287,6 +10478,12 @@ def teacher_students_ui():
     hl_table([{tx("Học sinh", "Student"): _nm, tx("Lớp", "Class"): _cl, tx("Ngày", "Date"): h.get("d", ""), tx("Giờ", "Time"): h.get("t", ""),
                    "Tab": tx(KIND_TAB.get(h.get("k"), "")), tx("Loại", "Type"): tx(h.get("k", "")), tx("Nội dung tra cứu", "Lookup"): h.get("q", "")} for h in shown],
                  hide_index=True, width="stretch")
+    _viewable = [h for h in shown if (h.get("p") or {}).get("rid") or (h.get("p") or {}).get("smi") or h.get("k") == "Công thức"]
+    if _viewable:
+        hl_head(tx("🖼️ Xem hình và kết quả của một lượt", "🖼️ View the picture and result of a lookup"))
+        _vi = st.selectbox(tx("Chọn lượt tra cứu", "Choose a lookup"), range(len(_viewable)), key="th_view",
+                           format_func=lambda i: f'{_viewable[i].get("d", "")} {_viewable[i].get("t", "")} · {tx(_viewable[i].get("k", ""))} · {str(_viewable[i].get("q", ""))[:50]}')
+        _teacher_view_lookup(r["name"], _viewable[_vi])
     with st.expander(tx("Các lần truy cập (mỗi lần học sinh đăng nhập)", "Visits (each time the student logged in)")):
         st.write(", ".join(r["visit_log"][:60]) or "-")
 
