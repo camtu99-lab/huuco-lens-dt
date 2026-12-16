@@ -2,7 +2,12 @@ import base64
 import copy
 import csv
 import hashlib
-from formula_input import formula_to_smiles, condensed_to_smiles, smiles_to_condensed, smiles_to_structural
+from formula_input import formula_to_smiles, condensed_to_smiles, smiles_to_condensed
+try:
+    from formula_input import smiles_to_structural
+except ImportError:   # formula_input.py cũ chưa được cập nhật: vẫn chạy, chỉ không đổi sang công thức cấu tạo
+    def smiles_to_structural(smi):
+        return None
 import hmac
 import html
 import io
