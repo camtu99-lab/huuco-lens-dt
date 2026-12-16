@@ -471,7 +471,7 @@ QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản
 "ty_le":"tỉ lệ phần trăm nếu SGK có số liệu, ví dụ 59%; rỗng nếu không chắc chắn",
 "xuc_tac":{"bat_buoc":true nếu theo SGK phản ứng KHÔNG xảy ra (hoặc gần như không xảy ra) khi thiếu xúc tác, ngược lại false,"chat":"xúc tác cần dùng, ví dụ Ni, H2SO4 đặc, Fe, enzim, MnO2, V2O5; rỗng nếu không có xúc tác","vai_tro":"1 câu: xúc tác làm gì và vì sao thiếu nó thì không phản ứng; rỗng nếu không bắt buộc"},
 "loai_phan_ung":["loại chính","loại phụ nếu có"],
-"giai_thich":"2-4 câu: dựa vào sự thay đổi nào của cấu tạo/nhóm chức/số oxi hóa mà kết luận loại phản ứng",
+"giai_thich":"ĐÚNG MỘT câu ngắn (tối đa 30 từ) theo mẫu: Nếu cho A phản ứng với B trong điều kiện C thì thu được D (nêu sản phẩm chính hoặc vị trí thế/cộng nếu có). Ví dụ: Nếu cho toluen phản ứng với brom trong điều kiện có bột sắt thì thu được hỗn hợp sản phẩm thế brom chủ yếu vào vị trí para và ortho. Không giải thích dài, không ghi lại phương trình, không lặp lại loại phản ứng",
 "phuong_trinh_can_bang":"phương trình đã cân bằng đúng nếu ảnh chưa cân bằng hoặc sai, ngược lại để rỗng",
 "oxi_hoa_khu":{"la_oxi_hoa_khu":true nếu có nguyên tố thay đổi số oxi hóa, ngược lại false,
  "chat_oxi_hoa":["công thức chất oxi hóa (chất nhận electron, chứa nguyên tố bị khử); mảng rỗng nếu không phải phản ứng oxi hóa - khử"],
@@ -1091,17 +1091,21 @@ def catalyst_info(r):
     return None
 
 
+def _short_sentence(t, limit=230):
+    """Giữ câu đầu tiên, gọn: kết quả cũ dài dòng cũng chỉ hiện một câu."""
+    t = re.sub(r"\s+", " ", str(t or "")).strip()
+    if not t:
+        return ""
+    m = re.match(r"(.+?[.!?])(?:\s|$)", t)
+    s = m.group(1) if m else t
+    return s if len(s) <= limit else s[:limit].rsplit(" ", 1)[0] + "…"
+
+
 def _catalyst_box(r):
     ci = catalyst_info(r)
     if not ci:
         return
-    msg = f"⚠️ **Bắt buộc có xúc tác mới phản ứng:** {ci['chat']}"
-    if ci["vai_tro"]:
-        msg += "\n\n" + ci["vai_tro"]
-    msg += "\n\nNếu thiếu xúc tác, phản ứng không xảy ra hoặc xảy ra quá chậm để quan sát."
-    if ci["nguon"] == "ai":
-        msg += " (AI nhận định, hãy đối chiếu SGK.)"
-    st.warning(msg)
+    st.warning(f"⚠️ **Bắt buộc có xúc tác:** {ci['chat']}")
 
 
 def render_catalyst_reference():
@@ -1123,9 +1127,10 @@ def render_reaction(r: dict, header: bool = True):
         types_ = r.get("loai_phan_ung") or []
         if types_:
             st.success("**Loại phản ứng:** " + " · ".join(types_))
-    if r.get("giai_thich"):
-        st.markdown("**Vì sao:** " + r["giai_thich"])
-    if r.get("dieu_kien"):
+    gt = _short_sentence(r.get("giai_thich"))
+    if gt:
+        st.markdown(gt)
+    elif r.get("dieu_kien"):
         st.markdown("**Điều kiện:** " + r["dieu_kien"])
     _catalyst_box(r)
 
@@ -1261,7 +1266,7 @@ def _rx_card_head(i, n, it):
         _sit.append("≈ " + str(it["ty_le"]).strip().lstrip("≈ ~"))
     if _sit:
         parts.append('<div class="rxpills">' + "".join(f'<span class="p3">{html.escape(x)}</span>' for x in _sit) + "</div>")
-    types_ = [str(x) for x in (it.get("loai_phan_ung") or []) if x]
+    types_ = [str(x) for x in (it.get("loai_phan_ung") or []) if x][:1]   # chỉ hiện loại chính cho gọn
     if types_:
         parts.append('<div class="rxpills">' + "".join(
             f'<span class="p{min(k, 4)}">{"Loại phản ứng: " if k == 0 else ""}{html.escape(x)}</span>' for k, x in enumerate(types_)) + "</div>")
