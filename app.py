@@ -3,6 +3,11 @@ import copy
 import csv
 import hashlib
 from formula_input import formula_to_smiles, condensed_to_smiles, smiles_to_condensed
+try:
+    from formula_input import smiles_to_structural
+except ImportError:   # formula_input.py cũ chưa được cập nhật: vẫn chạy, chỉ không đổi sang công thức cấu tạo
+    def smiles_to_structural(smi):
+        return None
 import hmac
 import html
 import io
@@ -27,6 +32,7 @@ from rdkit.Chem import Descriptors, Draw, rdMolDescriptors
 from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
 
 import classroom as cr
+import rxdraw
 import history_store as hs
 import i18n
 import mophong
@@ -35,7 +41,7 @@ from i18n import tx
 
 RDLogger.DisableLog("rdApp.*")
 
-MODEL = st.secrets.get("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL = st.secrets.get("GEMINI_MODEL", "gemini-3.5-flash")
 MAX_PER_SESSION = int(st.secrets.get("MAX_PER_SESSION", 0) or 0)   # 0 = không giới hạn lượt gọi AI mỗi phiên
 MAX_PER_DAY = int(st.secrets.get("MAX_PER_DAY", 0) or 0)   # 0 = không giới hạn; tính theo từng học sinh có tên
 BENCH_MAX = int(st.secrets.get("BENCH_MAX", 30))
@@ -148,6 +154,22 @@ def get_client():
     return genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
 
 
+def _model_chain():
+    """Danh sách mô hình thử lần lượt: chính -> dự phòng trong secrets -> gemini-3.5-flash -> gemini-3.5-flash-lite.
+    Mô hình nào bị 404 (không còn) thì bỏ qua, 503/429 thì thử lại rồi chuyển mô hình kế tiếp."""
+    ms = [MODEL]
+    for x in (st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite"), "gemini-3.5-flash", "gemini-3.5-flash-lite"):
+        if x and x not in ms:
+            ms.append(x)
+    return ms
+
+
+def _backoff(i):
+    """Chờ tăng dần có ngẫu nhiên (2s, 4s, 8s...) để không dồn dập khi Gemini đang quá tải."""
+    import random
+    time.sleep(2 ** (i + 1) + random.random())
+
+
 def to_jpeg(file_bytes: bytes, max_side: int = 1400) -> bytes:
     img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
     img.thumbnail((max_side, max_side))
@@ -206,13 +228,10 @@ def ask_ai(contents, temperature=None, lang_note=True, cache=True):
 
 def _ask_ai_raw(contents, temperature=None):
     """Gọi Gemini, tự thử lại khi máy chủ quá tải (503) hoặc hết lượt tạm thời (429), rồi chuyển sang mô hình dự phòng."""
-    models = [MODEL]
-    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-    if fb and fb != MODEL:
-        models.append(fb)
+    models = _model_chain()
     last = None
     for m in models:
-        for i in range(3):
+        for i in range(3):   # mỗi mô hình thử tối đa 3 lần
             try:
                 resp = get_client().models.generate_content(
                     model=m,
@@ -226,12 +245,12 @@ def _ask_ai_raw(contents, temperature=None):
                 return json.loads(text[text.index("{"): text.rindex("}") + 1])
             except errors.ServerError as e:
                 last = e
-                time.sleep(2 * (i + 1))
+                _backoff(i)
             except errors.ClientError as e:
                 code = getattr(e, "code", None)
                 if code == 429:
                     last = e
-                    time.sleep(3 * (i + 1))
+                    _backoff(i)
                 elif code == 404:
                     last = e
                     break  # mô hình này không còn dùng được, chuyển sang mô hình tiếp theo
@@ -248,10 +267,7 @@ VOICE_PROMPT = ("Chép lại đúng lời nói trong đoạn ghi âm bằng ti�
 
 def voice_to_text(audio_bytes, mime="audio/wav"):
     """Chuyển giọng nói thành chữ bằng Gemini (thử lại khi quá tải, chuyển mô hình dự phòng)."""
-    models = [MODEL]
-    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-    if fb and fb != MODEL:
-        models.append(fb)
+    models = _model_chain()
     last = None
     for m in models:
         for i in range(2):
@@ -448,7 +464,7 @@ def render(r: dict, from_image: bool):
 
 
 # ---------------- Phản ứng hóa học ----------------
-RULES_RX = """Bạn là giáo viên Hóa học Việt Nam. Hãy đọc phương trình phản ứng (viết tay hoặc gõ) và phân loại theo cách của SGK Việt Nam (Hóa 8-12). Các loại thường gặp: phản ứng thế (thế halogen, thế nitro, thế brom vào phenol...), cộng (cộng H2, Br2, HX, H2O), tách (tách H2O, tách HX, tách H2), trùng hợp, trùng ngưng, oxi hóa hoàn toàn (đốt cháy), oxi hóa không hoàn toàn, oxi hóa - khử, hóa hợp, phân hủy, trao đổi, trung hòa, este hóa, thủy phân, xà phòng hóa, tráng bạc, lên men, quang hợp, cracking, đề hiđro hóa, hiđro hóa. Một phản ứng có thể thuộc nhiều loại cùng lúc; hãy nêu loại chính trước. Chỉ ghi thêm loại \"oxi hóa - khử\" cho phản ứng mà SGK Việt Nam coi là oxi hóa - khử (đốt cháy, kim loại với axit/muối, KMnO4, K2Cr2O7, tráng bạc, oxi hóa ancol/anđehit, nhiệt phân tạo đơn chất, phản ứng có chất khử/chất oxi hóa mạnh...). KHÔNG ghi \"oxi hóa - khử\" cho phản ứng thế halogen, nitro hóa, este hóa, cộng HX/X2/H2O, tách H2O/HX, thủy phân, trùng hợp dù số oxi hóa của cacbon có thay đổi. Đọc kỹ hệ số và điều kiện (nhiệt độ, xúc tác, áp suất). QUY TẮC TÁCH SẢN PHẨM VÀ TÌNH HUỐNG (rất quan trọng, áp dụng cho MỌI phương trình hữu cơ và vô cơ): 
+RULES_RX = """Bạn là giáo viên Hóa học Việt Nam. Hãy đọc phương trình phản ứng (viết tay hoặc gõ) và phân loại theo cách của SGK Việt Nam (Hóa 8-12). Các loại thường gặp: phản ứng thế (thế halogen, thế nitro, thế brom vào phenol...), cộng (cộng H2, Br2, HX, H2O), tách (tách H2O, tách HX, tách H2), trùng hợp, trùng ngưng, trime hóa (3 axetilen → benzen), đime hóa, oxi hóa hoàn toàn (đốt cháy), oxi hóa không hoàn toàn, oxi hóa - khử, hóa hợp, phân hủy, trao đổi, trung hòa, este hóa, thủy phân, xà phòng hóa, tráng bạc, lên men, quang hợp, cracking, đề hiđro hóa, hiđro hóa. Một phản ứng có thể thuộc nhiều loại cùng lúc; hãy nêu loại chính trước. Chỉ ghi thêm loại \"oxi hóa - khử\" cho phản ứng mà SGK Việt Nam coi là oxi hóa - khử (đốt cháy, kim loại với axit/muối, KMnO4, K2Cr2O7, tráng bạc, oxi hóa ancol/anđehit, nhiệt phân tạo đơn chất, phản ứng có chất khử/chất oxi hóa mạnh...). KHÔNG ghi \"oxi hóa - khử\" cho phản ứng thế halogen, nitro hóa, este hóa, cộng HX/X2/H2O, tách H2O/HX, thủy phân, trùng hợp dù số oxi hóa của cacbon có thay đổi. Đọc kỹ hệ số và điều kiện (nhiệt độ, xúc tác, áp suất). QUY TẮC TÁCH SẢN PHẨM VÀ TÌNH HUỐNG (rất quan trọng, áp dụng cho MỌI phương trình hữu cơ và vô cơ): 
 (1) Nếu một phản ứng cho nhiều sản phẩm đồng phân vị trí thì MỖI sản phẩm là MỘT phần tử riêng của "phan_ung" (cùng chất tham gia và điều kiện), ghi san_pham_loai là "chính" hoặc "phụ" và ty_le nếu SGK có số liệu. Các trường hợp thường gặp: thế vào vòng benzen khi đã có nhóm đẩy electron (-CH3, -C2H5, -OH, -NH2, -OCH3, halogen) cho ortho và para, nhóm hút electron (-NO2, -COOH, -CHO, -SO3H) cho meta; cộng HX/H2O vào anken bất đối xứng theo quy tắc Mac-côp-nhi-côp (chính/phụ); tách HX/H2O theo quy tắc Zai-xép (chính/phụ); thế halogen vào ankan có nhiều vị trí thế. Ví dụ toluen + Br2 có bột Fe: o-bromtoluen (khoảng 41%) và p-bromtoluen (khoảng 59%), mỗi chất một phương trình có HBr; không ghi duy nhất một đồng phân và không ghi công thức mơ hồ như C6H4BrCH3. Chỉ ghi ty_le khi chắc chắn theo SGK hoặc số liệu quen thuộc, không bịa số.
 (2) Nếu người dùng GÕ chất tham gia mà KHÔNG ghi điều kiện, và sản phẩm phụ thuộc điều kiện thì trả về TẤT CẢ tình huống thường gặp trong SGK, mỗi tình huống là phần tử riêng có dieu_kien rõ ràng và tinh_huong ngắn (ví dụ "Có bột Fe" hoặc "Chiếu sáng, đun nóng"), tình huống phổ biến nhất đặt trước, và ghi vào luu_y rằng đề chưa nêu điều kiện. Ví dụ: toluen + Br2 gồm (a) bột Fe, t°: thế vào vòng ở vị trí o và p, (b) ánh sáng hoặc đun nóng: thế ở nhóm -CH3 tạo benzyl bromua C6H5CH2Br; toluen + HNO3 đặc (H2SO4 đặc, t°) cho o- và p-nitrotoluen, nitro hóa tiếp cho 2,4,6-trinitrotoluen (TNT); benzen + Cl2 (Fe) cho clobenzen, còn (ánh sáng) cho hexacloxiclohexan; phenol + dung dịch Br2 cho 2,4,6-tribromphenol; etanol + H2SO4 đặc (140°C cho đietyl ete, 170°C cho etilen); ankan + Cl2 (ánh sáng). 
 (3) Nếu người dùng ĐÃ ghi điều kiện thì chỉ làm đúng điều kiện đó (vẫn tách đồng phân theo (1)). Nếu đầu vào là ảnh thì chỉ phân tích những phương trình có trong ảnh, không thêm tình huống không có trong ảnh. Nếu phản ứng chỉ có một sản phẩm và một điều kiện thì chỉ một phần tử như bình thường. Với muối/bazơ vô cơ dùng SMILES dạng ion, ví dụ NaOH là [Na+].[OH-], HCl là Cl, H2O là O, O2 là O=O, H2 là [H][H]."""
@@ -465,7 +481,7 @@ QUAN TRỌNG: hãy đọc và phân tích TẤT CẢ các phương trình phản
 "ty_le":"tỉ lệ phần trăm nếu SGK có số liệu, ví dụ 59%; rỗng nếu không chắc chắn",
 "xuc_tac":{"bat_buoc":true nếu theo SGK phản ứng KHÔNG xảy ra (hoặc gần như không xảy ra) khi thiếu xúc tác, ngược lại false,"chat":"xúc tác cần dùng, ví dụ Ni, H2SO4 đặc, Fe, enzim, MnO2, V2O5; rỗng nếu không có xúc tác","vai_tro":"1 câu: xúc tác làm gì và vì sao thiếu nó thì không phản ứng; rỗng nếu không bắt buộc"},
 "loai_phan_ung":["loại chính","loại phụ nếu có"],
-"giai_thich":"2-4 câu: dựa vào sự thay đổi nào của cấu tạo/nhóm chức/số oxi hóa mà kết luận loại phản ứng",
+"giai_thich":"ĐÚNG MỘT câu ngắn (tối đa 30 từ) theo mẫu: Nếu cho A phản ứng với B trong điều kiện C thì thu được D (nêu sản phẩm chính hoặc vị trí thế/cộng nếu có). Ví dụ: Nếu cho toluen phản ứng với brom trong điều kiện có bột sắt thì thu được hỗn hợp sản phẩm thế brom chủ yếu vào vị trí para và ortho. Không giải thích dài, không ghi lại phương trình, không lặp lại loại phản ứng",
 "phuong_trinh_can_bang":"phương trình đã cân bằng đúng nếu ảnh chưa cân bằng hoặc sai, ngược lại để rỗng",
 "oxi_hoa_khu":{"la_oxi_hoa_khu":true nếu có nguyên tố thay đổi số oxi hóa, ngược lại false,
  "chat_oxi_hoa":["công thức chất oxi hóa (chất nhận electron, chứa nguyên tố bị khử); mảng rỗng nếu không phải phản ứng oxi hóa - khử"],
@@ -490,6 +506,10 @@ Nếu không có phương trình phản ứng nào hoặc không đọc được
 def fix_structures(res):
     """Viết lại công thức chất hữu cơ mạch hở theo đúng SMILES (hình vẽ), để công thức, phương trình và hình luôn khớp nhau."""
     for r in reactions_of(res):
+        try:
+            rxdraw.fix_positions(r)   # SMILES phải đúng vị trí o-/m-/p- ghi trong tên chất
+        except Exception:
+            pass
         new = {}
         for sp in (r.get("chat_tham_gia") or []) + (r.get("san_pham") or []):
             old, smi = str(sp.get("cong_thuc") or ""), sp.get("smiles") or ""
@@ -519,12 +539,62 @@ def fix_structures(res):
     return res
 
 
+def upscale_small(img_bytes, target=1600):
+    """Ảnh nhỏ/mờ (chụp màn hình, cắt từ tài liệu) được phóng to và thêm viền trắng để AI đọc đúng chữ, chỉ số và điều kiện trên mũi tên."""
+    try:
+        img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        if max(img.size) < target:
+            k = min(4.0, target / max(img.size))
+            img = img.resize((int(img.width * k), int(img.height * k)), Image.LANCZOS)
+        pad = max(24, max(img.size) // 40)
+        canvas = Image.new("RGB", (img.width + 2 * pad, img.height + 2 * pad), "white")
+        canvas.paste(img, (pad, pad))
+        buf = io.BytesIO()
+        canvas.save(buf, "PNG")
+        return buf.getvalue()
+    except Exception:
+        return img_bytes
+
+
+RX_COPY_RULE = ("QUY TẮC ĐỌC ẢNH: chép ĐÚNG phương trình đang có trong ảnh (chất, hệ số, điều kiện ghi trên và dưới mũi tên), tuyệt đối không thay bằng "
+                "phản ứng khác mà bạn nghĩ là hợp lý. Điều kiện trên/dưới mũi tên (nhiệt độ, xúc tác như C, Ni, Fe...) đưa vào dieu_kien. "
+                "Hình lục giác có vòng tròn hoặc ba liên kết đôi xen kẽ là benzen C6H6 (smiles c1ccccc1). Hệ số viết liền trước công thức (3HC≡CH) là he_so. "
+                "Ví dụ: ảnh '3HC≡CH --(600°C, C)--> vòng benzen' thì chat_tham_gia là axetilen he_so 3 (CH≡CH, C2H2), san_pham là benzen he_so 1, "
+                "dieu_kien '600°C, xúc tác C'; không được trả về phản ứng cộng H2. Nếu ảnh có HAI chất trở lên nối bằng dấu + mà KHÔNG có mũi tên và sản phẩm (ví dụ 'toluen + Br2') thì hiểu đó là các chất tham gia của một phản ứng: giữ đúng các chất trong ảnh, tự xác định sản phẩm theo SGK và áp dụng quy tắc (2) khi đề không ghi điều kiện (trả về tất cả tình huống thường gặp), ghi vào luu_y rằng ảnh không có mũi tên và sản phẩm do app tự xác định. Nếu ảnh chỉ có MỘT chất (không có dấu + , mũi tên và sản phẩm) thì trả \"phan_ung\" là mảng rỗng và ghi vào luu_y_chung rằng ảnh chưa có phương trình; KHÔNG tự bịa chất tham gia hay sản phẩm (ví dụ không tự thêm H2). Nếu hai dòng trong ảnh là cùng một phản ứng viết theo hai cách "
+                "(công thức cấu tạo và công thức phân tử) thì chỉ ghi MỘT phần tử.\n")
+
+
+RX_PRECHECK = ("Nhìn ảnh và trả về MỘT đối tượng JSON, không lời dẫn: "
+               '{"co_mui_ten":true nếu trong ảnh có ít nhất một mũi tên phản ứng (→, ⟶, ⇌, đường kẻ có đầu mũi tên) nối chất tham gia với sản phẩm, ngược lại false,'
+               '"co_dau_cong":true nếu có dấu + giữa các chất, ngược lại false,'
+               '"cong_thuc_doc_duoc":"chép nguyên văn những gì thấy trong ảnh"}. '
+               "Chỉ mô tả đúng cái nhìn thấy, không suy luận, không thêm chất nào.")
+
+
+def image_has_reaction(img_bytes):
+    """Kiểm tra cứng trước khi phân tích: ảnh chỉ có MỘT công thức (ví dụ chỉ HC≡CH) thì không có phương trình, tránh AI tự bịa thêm H2 và sản phẩm."""
+    try:
+        chk = ask_ai([types.Part.from_bytes(data=to_jpeg(upscale_small(img_bytes), 1600), mime_type="image/jpeg"), RX_PRECHECK],
+                     temperature=0, lang_note=False)
+        if isinstance(chk, dict) and chk.get("co_mui_ten") is False and chk.get("co_dau_cong") is False:
+            return False, str(chk.get("cong_thuc_doc_duoc") or "").strip()
+    except Exception:
+        pass
+    return True, ""
+
+
 def analyze_reaction(img_bytes, text):
     head = RULES_RX + "\n\n"
     if img_bytes:
-        prompt = head + "Đây là ảnh có một hoặc nhiều phương trình phản ứng hóa học. Hãy xử lý đầy đủ tất cả.\n" + RFMT
+        ok, seen = image_has_reaction(img_bytes)
+        if not ok:
+            return {"phan_ung": [], "de_bai": [], "_v": RX_BUILD,
+                    "luu_y_chung": ["Ảnh chỉ có một công thức" + (f" ({seen})" if seen else "") +
+                                    ", chưa có mũi tên và sản phẩm nên chưa có phương trình để phân tích. "
+                                    "Hãy chụp đủ cả phương trình (chất tham gia → sản phẩm), hoặc gõ phương trình vào ô nhập."]}
+        prompt = head + RX_COPY_RULE + "Đây là ảnh có một hoặc nhiều phương trình phản ứng hóa học. Hãy xử lý đầy đủ tất cả.\n" + RFMT
         # ảnh nhiều phương trình có chữ nhỏ hơn nên giữ độ phân giải cao hơn
-        res = ask_ai([types.Part.from_bytes(data=to_jpeg(img_bytes, 2400), mime_type="image/jpeg"), prompt])
+        res = ask_ai([types.Part.from_bytes(data=to_jpeg(upscale_small(img_bytes), 2400), mime_type="image/jpeg"), prompt], temperature=0)
     else:
         res = ask_ai([head + f"Phương trình người dùng GÕ (áp dụng đầy đủ quy tắc tách sản phẩm và tình huống): {text}\n" + RFMT])
     res["_v"] = RX_BUILD
@@ -538,7 +608,7 @@ def analyze_reaction(img_bytes, text):
     return res
 
 
-RX_BUILD = "2026-12-16 · tách sản phẩm và tình huống v5"   # hiện trên màn hình để biết app đang chạy bản nào
+RX_BUILD = "2026-12-16 · tách sản phẩm và tình huống v6"   # hiện trên màn hình để biết app đang chạy bản nào
 
 
 RULES_SOLVE = """Bạn là giáo viên Hóa học Việt Nam. Hãy giải từng câu hỏi dưới đây theo chương trình SGK Việt Nam (Hóa 8-12), chỉ dựa vào các câu hỏi và các phương trình đã được phân tích (số oxi hóa, chất oxi hóa, chất khử đã được máy kiểm chứng). Giải thích và kết luận của từng phản ứng phải khớp với dữ kiện đã phân tích, không được mâu thuẫn với chúng.
@@ -773,10 +843,39 @@ def rx_balance_formulas(left, right):
     return {"ok": ok, "coefs": coefs}
 
 
+def rx_display_formula(sp):
+    """Công thức hiển thị của một chất trong phương trình cân bằng: chất hữu cơ viết theo công thức cấu tạo thu gọn
+    (C6H5-CH3, C6H5-COOK, CH3-CH2-OH...), không gom thành công thức phân tử. Chất vô cơ giữ nguyên (KMnO4, MnO2, KOH, H2O).
+    Chỉ dùng cấu tạo khi số nguyên tử khớp công thức phân tử đã đọc; không chắc thì giữ công thức cũ."""
+    cf = str(sp.get("cong_thuc") or "?")
+    try:
+        st_ = smiles_to_structural(sp.get("smiles") or "")
+        got, want = rx_parse_formula(cf), _species_atoms_charge(sp)
+    except Exception:
+        return cf
+    if not st_ or got is None or want is None or got[0] != want[0] or got[1] != want[1]:
+        return cf
+    return st_
+
+
 def rx_equation(left, right, coefs):
-    """Ghép phương trình từ công thức và hệ số (vế trái rồi vế phải)."""
-    side = lambda lst, cs: " + ".join((f"{k} " if k > 1 else "") + str(x.get("cong_thuc") or "?") for x, k in zip(lst, cs))
+    """Ghép phương trình từ công thức và hệ số (vế trái rồi vế phải). Chất hữu cơ viết theo công thức cấu tạo thu gọn."""
+    side = lambda lst, cs: " + ".join((f"{k} " if k > 1 else "") + rx_display_formula(x) for x, k in zip(lst, cs))
     return side(left, coefs[:len(left)]) + " -> " + side(right, coefs[len(left):])
+
+
+def rx_struct_text(text, left, right):
+    """Đổi các công thức phân tử trong một dòng phương trình (AI đề xuất) sang công thức cấu tạo thu gọn của từng chất."""
+    new = {}
+    for sp in list(left) + list(right):
+        old = str(sp.get("cong_thuc") or "")
+        d = rx_display_formula(sp)
+        if old and d != old:
+            new[old] = d
+    if not new or not text:
+        return text
+    pat = re.compile("(?<![A-Za-z=≡()\\[\\]-])(" + "|".join(map(re.escape, sorted(new, key=len, reverse=True))) + ")(?![A-Za-z0-9=≡()\\[\\]]|-(?!>))")
+    return pat.sub(lambda m: new[m.group(1)], re.sub(r"(^|\+\s*|->\s*|→\s*)(\d+)(?=[A-Z])", r"\1\2 ", str(text)))
 
 
 def redox_analysis(r):
@@ -872,9 +971,15 @@ def render_redox(r):
     a = redox_analysis(r)
     ox = r.get("oxi_hoa_khu") or {}
     ai_ox, ai_red = _as_list(ox.get("chat_oxi_hoa")), _as_list(ox.get("chat_khu"))
+    D = {}   # công thức phân tử -> công thức cấu tạo thu gọn (chất hữu cơ)
+    for sp in (r.get("chat_tham_gia") or []) + (r.get("san_pham") or []):
+        f0 = str(sp.get("cong_thuc") or "")
+        if f0:
+            D[f0] = rx_display_formula(sp)
+    show = lambda f: html.escape(_sub(D[f]) if D.get(f, f) != f else pretty(f))
     if a is None or not a["ok"]:
         if ox.get("la_oxi_hoa_khu") and (ai_ox or ai_red):   # số oxi hóa không kiểm chứng được: dùng kết luận của AI, ghi rõ
-            _redox_box([(html.escape(pretty(f)), "") for f in ai_ox], [(html.escape(pretty(f)), "") for f in ai_red])
+            _redox_box([(show(f), "") for f in ai_ox], [(show(f), "") for f in ai_red])
         elif a is not None:
             st.warning("Chưa xác định chắc số oxi hóa của: " + ", ".join(a["problems"]) + ". Hãy tự kiểm tra lại.")
         return
@@ -890,9 +995,9 @@ def render_redox(r):
             if t not in g[1]:
                 g[1].append(t)
         j = lambda v: ", ".join(_fmt_ox(x) for x in sorted(v))
-        return [(html.escape(pretty(f)), f"{html.escape(el)}: {j(a)} → {j(b)}") for (f, el), (a, b) in grp.items()]
+        return [(show(f), f"{html.escape(el)}: {j(a)} → {j(b)}") for (f, el), (a, b) in grp.items()]
     both = [f for f in dict.fromkeys(f for f, *_ in a["khu"]) if any(f == g for g, *_ in a["oxh"])]
-    note = (", ".join(pretty(f) for f in both) + " vừa là chất khử vừa là chất oxi hóa (tự oxi hóa – khử).") if both else ""
+    note = (", ".join(html.unescape(show(f)) for f in both) + " vừa là chất khử vừa là chất oxi hóa (tự oxi hóa – khử).") if both else ""
     _redox_box(fmt(a["oxh"]), fmt(a["khu"]), a["half"], note)
 
 
@@ -914,7 +1019,7 @@ def render_balance(r, left, right):
         else:
             st.warning("Phương trình **chưa cân bằng**.")
             if r.get("phuong_trinh_can_bang"):
-                _balance_box(False, r["phuong_trinh_can_bang"], "Phương trình cân bằng (AI đề xuất)")
+                _balance_box(False, rx_struct_text(r["phuong_trinh_can_bang"], left, right), "Phương trình cân bằng (AI đề xuất)")
         return
     if re.search(r"[)\]]n\b|\bn[A-Z(]", " ".join(str(x.get("cong_thuc") or "") for x in left + right)):
         return   # có chỉ số n (polime, tinh bột...) nên không kiểm tra cân bằng được
@@ -922,13 +1027,13 @@ def render_balance(r, left, right):
     br = atom_balance([(to_int(x.get("he_so")), x.get("smiles")) for x in right])
     if bl is not None and br is not None:
         if bl == br:
-            _balance_box(True, r.get("phuong_trinh") or "")
+            _balance_box(True, rx_struct_text(r.get("phuong_trinh") or "", left, right))
         else:
             st.warning("Phương trình **chưa cân bằng**.")
             if r.get("phuong_trinh_can_bang"):
-                _balance_box(False, r["phuong_trinh_can_bang"], "Phương trình cân bằng (AI đề xuất)")
+                _balance_box(False, rx_struct_text(r["phuong_trinh_can_bang"], left, right), "Phương trình cân bằng (AI đề xuất)")
     elif r.get("phuong_trinh_can_bang"):
-        _balance_box(False, r["phuong_trinh_can_bang"], "Phương trình cân bằng (AI đề xuất, chưa kiểm tra)")
+        _balance_box(False, rx_struct_text(r["phuong_trinh_can_bang"], left, right), "Phương trình cân bằng (AI đề xuất, chưa kiểm tra)")
 
 
 # ---------------- Phản ứng BẮT BUỘC có xúc tác mới xảy ra ----------------
@@ -942,10 +1047,23 @@ def _nf(sp):
     return re.sub(r"\s+|\((?:l|g|s|aq|k|r)\)", "", str((sp or {}).get("cong_thuc") or ""))
 
 
+def _nfs(sp):
+    """Các cách ghi công thức của một chất để so khớp quy tắc: công thức đã ghi và công thức phân tử tính từ SMILES
+    (cong_thuc có thể đã được đổi sang dạng cấu tạo như CH≡CH nên không còn là C2H2)."""
+    out = {_nf(sp)}
+    try:
+        m = Chem.MolFromSmiles((sp or {}).get("smiles") or "")
+        if m is not None:
+            out.add(rdMolDescriptors.CalcMolFormula(m))
+    except Exception:
+        pass
+    return out
+
+
 class _RxCtx:
     def __init__(self, r):
         L, R = r.get("chat_tham_gia") or [], r.get("san_pham") or []
-        self.Rf, self.Pf = {_nf(x) for x in L}, {_nf(x) for x in R}
+        self.Rf, self.Pf = set().union(*(_nfs(x) for x in L)), set().union(*(_nfs(x) for x in R))
         self.Rm = [m for m in (Chem.MolFromSmiles(x.get("smiles") or "") for x in L) if m is not None]
         self.Pm = [m for m in (Chem.MolFromSmiles(x.get("smiles") or "") for x in R) if m is not None]
         self.cond = (str(r.get("dieu_kien") or "") + " " + " ".join(str(t) for t in (r.get("loai_phan_ung") or []))).lower()
@@ -1046,17 +1164,23 @@ def catalyst_info(r):
     return None
 
 
+def _short_sentence(t, limit=230):
+    """Giữ câu đầu tiên, gọn: kết quả cũ dài dòng cũng chỉ hiện một câu."""
+    t = re.sub(r"\s+", " ", str(t or "")).strip().split(" | ")[0].strip()
+    if not t:
+        return ""
+    if t[-1] not in ".!?…":
+        t += "."
+    m = re.match(r"(.+?[.!?])(?:\s|$)", t)
+    s = m.group(1) if m else t
+    return s if len(s) <= limit else s[:limit].rsplit(" ", 1)[0] + "…"
+
+
 def _catalyst_box(r):
     ci = catalyst_info(r)
     if not ci:
         return
-    msg = f"⚠️ **Bắt buộc có xúc tác mới phản ứng:** {ci['chat']}"
-    if ci["vai_tro"]:
-        msg += "\n\n" + ci["vai_tro"]
-    msg += "\n\nNếu thiếu xúc tác, phản ứng không xảy ra hoặc xảy ra quá chậm để quan sát."
-    if ci["nguon"] == "ai":
-        msg += " (AI nhận định, hãy đối chiếu SGK.)"
-    st.warning(msg)
+    st.warning(f"⚠️ **Bắt buộc có xúc tác:** {ci['chat']}")
 
 
 def render_catalyst_reference():
@@ -1067,6 +1191,10 @@ def render_catalyst_reference():
 
 def render_reaction(r: dict, header: bool = True):
     left, right = r.get("chat_tham_gia") or [], r.get("san_pham") or []
+    try:
+        rxdraw.fix_positions(r)   # kết quả cũ trong lịch sử cũng được sửa vị trí khi hiển thị
+    except Exception:
+        pass
     if header:   # header=False: phương trình và loại phản ứng đã được vẽ ở thẻ bên ngoài
         if r.get("phuong_trinh"):
             st.markdown("**Phương trình đọc được**")
@@ -1074,9 +1202,10 @@ def render_reaction(r: dict, header: bool = True):
         types_ = r.get("loai_phan_ung") or []
         if types_:
             st.success("**Loại phản ứng:** " + " · ".join(types_))
-    if r.get("giai_thich"):
-        st.markdown("**Vì sao:** " + r["giai_thich"])
-    if r.get("dieu_kien"):
+    gt = _short_sentence(r.get("giai_thich"))
+    if gt:
+        st.markdown(gt)
+    elif r.get("dieu_kien"):
         st.markdown("**Điều kiện:** " + r["dieu_kien"])
     _catalyst_box(r)
 
@@ -1090,13 +1219,17 @@ def render_reaction(r: dict, header: bool = True):
             if m is not None and m.GetNumHeavyAtoms() > 1:
                 mols.append(m)
                 legends.append(sp.get("cong_thuc") or "")
-    if rows:
-        hl_table(rows)
     if mols:
-        try:
-            st.image(Draw.MolsToGridImage(mols, molsPerRow=3, subImgSize=(260, 190), legends=legends))
+        try:   # sơ đồ phản ứng: chất tham gia -> sản phẩm, vòng benzen có số vị trí (1, 2, 4...) đúng như tên chất
+            _sch = rxdraw.scheme_image(r, rx_display_formula)
+            if _sch is None:
+                raise ValueError("no scheme")
+            st.image(_sch)
         except Exception:
-            pass
+            try:
+                st.image(Draw.MolsToGridImage(mols, molsPerRow=3, subImgSize=(260, 190), legends=legends))
+            except Exception:
+                pass
 
     if left and right:
         render_balance(r, left, right)
@@ -1175,6 +1308,7 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 .block-container [data-testid="stMarkdownContainer"] .rxbal.no small{color:#92400e!important;-webkit-text-fill-color:#92400e}
 .block-container [data-testid="stMarkdownContainer"] .rxbal .eq,.block-container [data-testid="stMarkdownContainer"] .rxbal .eq *{color:#0d2532!important;-webkit-text-fill-color:#0d2532}
 .block-container [data-testid="stMarkdownContainer"] .rxbal .eq .ar{color:#047857!important;-webkit-text-fill-color:#047857}
+.block-container [data-testid="stMarkdownContainer"] .rxeq .ar,.block-container [data-testid="stMarkdownContainer"] .rxlist .ar{color:#0b6e7f!important;-webkit-text-fill-color:#0b6e7f;opacity:1!important;font-weight:900;font-size:1.15em}
 .block-container [data-testid="stMarkdownContainer"] .rxredox{background:#fff;border:1px solid #fde2a1;border-radius:1.1rem;padding:.8rem 1rem;margin:.7rem 0}
 .block-container [data-testid="stMarkdownContainer"] .rxredhead{color:#92400e!important;-webkit-text-fill-color:#92400e}
 .block-container [data-testid="stMarkdownContainer"] .rxrole.ox small{color:#b42318!important;-webkit-text-fill-color:#b42318}
@@ -1187,7 +1321,8 @@ background:radial-gradient(18rem 9rem at 95% 0%,rgba(25,195,255,.4),rgba(25,195,
 
 def _eq_html(s):
     """Phương trình dạng chữ -> HTML: chỉ số dưới, mũi tên đẹp."""
-    t = html.escape(_sub(str(s or "")))
+    s = re.sub(r"(?<=[A-Za-z0-9\)])#(?=[A-Za-z\(])", "≡", str(s or ""))   # HC#CH (ký hiệu SMILES) -> HC≡CH
+    t = html.escape(_sub(s))
     for a in ("&lt;-&gt;", "&lt;=&gt;"):
         t = t.replace(a, '<span class="ar">⇌</span>')
     for a in ("--&gt;", "-&gt;", "=&gt;"):
@@ -1206,7 +1341,7 @@ def _rx_card_head(i, n, it):
         _sit.append("≈ " + str(it["ty_le"]).strip().lstrip("≈ ~"))
     if _sit:
         parts.append('<div class="rxpills">' + "".join(f'<span class="p3">{html.escape(x)}</span>' for x in _sit) + "</div>")
-    types_ = [str(x) for x in (it.get("loai_phan_ung") or []) if x]
+    types_ = [str(x) for x in (it.get("loai_phan_ung") or []) if x][:1]   # chỉ hiện loại chính cho gọn
     if types_:
         parts.append('<div class="rxpills">' + "".join(
             f'<span class="p{min(k, 4)}">{"Loại phản ứng: " if k == 0 else ""}{html.escape(x)}</span>' for k, x in enumerate(types_)) + "</div>")
@@ -1279,8 +1414,6 @@ def render_reactions(res):
     else:
         if meta.get("loi_giai_loi"):
             st.warning("Không giải được đề bài trong ảnh: " + meta["loi_giai_loi"])
-        elif n > 1 and not sol:
-            st.caption("AI không nhận ra đề bài/câu hỏi trong ảnh nên chỉ phân tích từng phương trình (không có phần Lời giải).")
     if sol and items:   # đã có lời giải: hiện lời giải, rồi phương trình đã cân bằng và quá trình electron của từng phản ứng
         render_solution(sol)
         _qtxt = " ".join(str(q.get("yeu_cau") or "") for q in ((res or {}).get("de_bai") or []) if isinstance(q, dict)).lower()
@@ -1297,12 +1430,8 @@ def render_reactions(res):
         return
     if not items:
         st.warning("Không tìm thấy phương trình phản ứng nào trong dữ liệu đầu vào.")
-    if n > 1:
-        st.markdown(f'<div class="rxsum"><div class="big">{n}</div><div><b>Tìm thấy {n} phương trình trong ảnh</b>'
-                    f'<small>Mỗi phương trình được phân tích đầy đủ ở bên dưới</small></div></div>', unsafe_allow_html=True)
-        st.markdown('<div class="rxlist">' + "".join(
-            f'<div><i>{i}</i><span>{_eq_html(it.get("phuong_trinh") or it.get("nhan") or "")}</span></div>' for i, it in enumerate(items, 1)) + "</div>",
-            unsafe_allow_html=True)
+        for g in general:
+            st.info(str(g))
     for i, it in enumerate(items, 1):
         with st.container(key=f"rxcard_{i}"):
             _rx_card_head(i, n, it)
@@ -5474,7 +5603,7 @@ def activity_files_editor_ui(a, acts):
 
 
 def _gemini_json(prompt):
-    models = [MODEL] + ([st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")] if st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite") != MODEL else [])
+    models = _model_chain()
     for m in models:
         for i in range(2):
             try:
@@ -7057,7 +7186,10 @@ def show_top_error(top, msg, exc=None):
     with top:
         st.markdown(errbanner(msg), unsafe_allow_html=True)
         if exc is not None:
-            st.caption(f"Chi tiết kỹ thuật: {type(exc).__name__}: {str(exc)[:400]}")
+            _c = str(exc)
+            if "503" in _c or "UNAVAILABLE" in _c or "429" in _c or "RESOURCE_EXHAUSTED" in _c:
+                st.warning("Máy chủ Gemini đang quá tải hoặc hết lượt tạm thời (không phải lỗi do ảnh của bạn). Đợi khoảng 30-60 giây rồi bấm lại.")
+            st.caption(f"Chi tiết kỹ thuật: {type(exc).__name__}: {_c[:400]}")
 
 
 # ---------------- Lịch sử tra cứu của học sinh ----------------
@@ -7529,10 +7661,7 @@ def chat_ai(history):
     contents = [types.Content(role="user" if m["role"] == "user" else "model",
                               parts=([types.Part.from_bytes(data=m["img"], mime_type="image/jpeg")] if i in _img_idx else []) + [types.Part.from_text(text=m["text"])])
                 for i, m in enumerate(history)]
-    models = [MODEL]
-    fb = st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-    if fb and fb != MODEL:
-        models.append(fb)
+    models = _model_chain()
     last = None
     for m in models:
         for i in range(2):
@@ -9711,7 +9840,7 @@ def ai_draft_activities(files):
     if st.session_state.get("_ai_drafts", 0) >= 5:
         raise ValueError("Đã dùng 5 lần gợi ý AI trong phiên này. Hãy chỉnh tay hoặc tải lại trang.")
     st.session_state["_ai_drafts"] = st.session_state.get("_ai_drafts", 0) + 1
-    models = [MODEL] + ([st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")] if st.secrets.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite") != MODEL else [])
+    models = _model_chain()
     last = None
     for m in models:
         for i in range(2):
