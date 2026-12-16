@@ -1338,8 +1338,6 @@ def render_reactions(res):
     else:
         if meta.get("loi_giai_loi"):
             st.warning("Không giải được đề bài trong ảnh: " + meta["loi_giai_loi"])
-        elif n > 1 and not sol:
-            st.caption("AI không nhận ra đề bài/câu hỏi trong ảnh nên chỉ phân tích từng phương trình (không có phần Lời giải).")
     if sol and items:   # đã có lời giải: hiện lời giải, rồi phương trình đã cân bằng và quá trình electron của từng phản ứng
         render_solution(sol)
         _qtxt = " ".join(str(q.get("yeu_cau") or "") for q in ((res or {}).get("de_bai") or []) if isinstance(q, dict)).lower()
@@ -1356,9 +1354,6 @@ def render_reactions(res):
         return
     if not items:
         st.warning("Không tìm thấy phương trình phản ứng nào trong dữ liệu đầu vào.")
-    if n > 1:
-        st.markdown(f'<div class="rxsum"><div class="big">{n}</div><div><b>Tìm thấy {n} phương trình trong ảnh</b>'
-                    f'<small>Mỗi phương trình được phân tích đầy đủ ở bên dưới</small></div></div>', unsafe_allow_html=True)
     for i, it in enumerate(items, 1):
         with st.container(key=f"rxcard_{i}"):
             _rx_card_head(i, n, it)
