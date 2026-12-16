@@ -1360,9 +1360,6 @@ def render_reactions(res):
     if n > 1:
         st.markdown(f'<div class="rxsum"><div class="big">{n}</div><div><b>Tìm thấy {n} phương trình trong ảnh</b>'
                     f'<small>Mỗi phương trình được phân tích đầy đủ ở bên dưới</small></div></div>', unsafe_allow_html=True)
-        st.markdown('<div class="rxlist">' + "".join(
-            f'<div><i>{i}</i><span>{_eq_html(it.get("phuong_trinh") or it.get("nhan") or "")}</span></div>' for i, it in enumerate(items, 1)) + "</div>",
-            unsafe_allow_html=True)
     for i, it in enumerate(items, 1):
         with st.container(key=f"rxcard_{i}"):
             _rx_card_head(i, n, it)
