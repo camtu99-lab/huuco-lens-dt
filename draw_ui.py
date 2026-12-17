@@ -207,6 +207,25 @@ def _add_panel():
                 st.info(tx("Đã nạp vào trình vẽ ở thẻ “Vẽ bằng trình vẽ”. Chỉnh xong bấm “Lấy hình vừa vẽ”.", "Loaded into the drawing tab; edit, then press “Take drawing”."))
             else:
                 st.warning(tx("Chưa đọc được công thức.", "Could not read that formula."))
+        # Xem nhanh + tải PNG ngay, không cần thêm vào dòng
+        q_blk, q_note = None, ""
+        if txt.strip():
+            q_blk, q_note = sd.block_from_text(txt)
+        elif tpl != "—":
+            q_blk = sd.block_from_smiles(sd.TEMPLATES[tpl])
+        if q_blk:
+            try:
+                q_cfg = {"bond_cm": ss.get("dw_bond", 0.8), "font_pt": ss.get("dw_fpt", 13), "bw": ss.get("dw_bw", True),
+                         "clean": ss.get("dw_clean", False), "condense": ss.get("dw_cond", 1)}
+                q_img = sd.compose_line([{"k": "mol", "mol": q_blk}], q_cfg)
+                if q_img is not None:
+                    st.image(q_img, width=int(min(max(q_img.width * 0.3, 90), 520)))
+                    st.download_button("⬇️ " + tx("Tải ngay hình này (PNG)", "Download this image (PNG)"), sd.png_bytes(q_img),
+                                       file_name="cong_thuc.png", mime="image/png", key="dw_quickpng")
+            except Exception:
+                pass
+        elif txt.strip() and q_note:
+            st.warning(q_note)
         st.caption(tx("Gõ công thức thu gọn (CH3COOH, C6H5OH) hoặc SMILES. Hình sẽ được máy tự vẽ; muốn bố trí khác, mở trong trình vẽ để kéo, sửa.",
                       "Type a condensed formula or SMILES; it is drawn automatically. Open it in the drawing tool to change the layout."))
     with t3:
