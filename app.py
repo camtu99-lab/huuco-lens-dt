@@ -12169,7 +12169,7 @@ elif nav == "Mô phỏng liên kết":
     with st.container(key="panel"):
         mophong.sim_ui(ask_ai, voice_text_input)
 elif nav == DRAW:
-    page_banner("structure", DRAW, "Vẽ vòng benzen, mạch hữu cơ, phương trình phản ứng rồi xuất file Word.")
+    page_banner("structure", DRAW, "Gõ công thức, máy vẽ ra hình kiểu ChemDraw để tải về.")
     with st.container(key="panel"):
         draw_ui.page()
 elif nav == ASSIST:

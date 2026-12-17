@@ -250,7 +250,8 @@ def _add_panel():
                       "Tip: H2SO4 becomes H₂SO₄. Superscripts: Fe^3+, t^o."))
 
 
-def page():
+def _page_full():
+    """Bản đầy đủ cũ (trình vẽ JSME, dòng phản ứng, xuất Word). Hiện không dùng."""
     ss = _S()
     st.markdown("##### " + tx("Bước 1. Soạn dòng công thức / phương trình", "Step 1. Build a formula / reaction line"))
     # chọn dòng đang soạn (nút bấm, không dùng ô chọn để trạng thái luôn khớp)
@@ -329,3 +330,37 @@ def page():
             st.error(tx(f"Chưa tạo được file Word: {type(e).__name__}: {e}", f"Could not build the Word file: {type(e).__name__}: {e}"))
     else:
         st.button("📄 " + tx("Tải file Word (.docx)", "Download Word file (.docx)"), disabled=True, key="dw_docx_off")
+
+
+def page():
+    """Vẽ công thức: gõ công thức hoặc chọn chất mẫu -> hiện hình kiểu ChemDraw -> tải PNG."""
+    st.caption(tx("Gõ công thức thu gọn (CH3COOH, C6H5NO2, CH3-NH-C2H5) hoặc SMILES, hoặc chọn chất mẫu. Hình hiện ngay bên dưới để tải về.",
+                  "Type a condensed formula or SMILES, or pick a template. The image appears below, ready to download."))
+    c1, c2 = st.columns([1.3, 1])
+    txt = c1.text_input(tx("Gõ công thức hoặc SMILES", "Type a formula or SMILES"), key="dw_type", placeholder="C6H5CH3, CH3COOH, CH3-CH(OH)-CH3, Cc1ccccc1")
+    tpl = c2.selectbox(tx("Hoặc chọn chất mẫu", "Or pick a template"), ["—"] + list(sd.TEMPLATES), key="dw_tpl")
+    s1, s2, s3 = st.columns(3)
+    bond = s1.slider(tx("Độ dài liên kết (cm)", "Bond length (cm)"), 0.4, 1.4, 0.8, 0.05, key="dw_bond")
+    fpt = s2.slider(tx("Cỡ chữ (pt)", "Font size (pt)"), 9, 18, 13, 1, key="dw_fpt")
+    opts = [tx("Vẽ đủ (C(=O)O…)", "Full atoms"), tx("Gộp nhóm NO2 (kiểu ChemDraw)", "Condense NO2 (ChemDraw style)"), tx("Gộp NO2, COOH, CHO, SO3H…", "Condense NO2, COOH, CHO, SO3H…")]
+    cond = s3.selectbox(tx("Nhóm chức", "Functional groups"), range(3), index=1, format_func=lambda i: opts[i], key="dw_cond")
+    cfg = {"bond_cm": bond, "font_pt": fpt, "bw": True, "clean": False, "condense": cond}
+    blk, note = None, ""
+    if txt.strip():
+        blk, note = sd.block_from_text(txt)
+    elif tpl != "—":
+        blk = sd.block_from_smiles(sd.TEMPLATES[tpl])
+    else:
+        st.info(tx("Hãy gõ công thức hoặc chọn chất mẫu.", "Type a formula or choose a template."))
+        return
+    if not blk:
+        st.warning(note or tx("Chưa đọc được công thức này.", "Could not read that formula."))
+        return
+    img = sd.compose_line([{"k": "mol", "mol": blk}], cfg)
+    if img is None:
+        st.warning(tx("Chưa vẽ được hình này.", "Could not draw this."))
+        return
+    if note:
+        st.info(note)
+    st.image(img, width=int(min(max(img.width * 0.3, 90), 700)))
+    st.download_button("⬇️ " + tx("Tải hình (PNG)", "Download image (PNG)"), sd.png_bytes(img), file_name="cong_thuc.png", mime="image/png", key="dw_quickpng", type="primary")
