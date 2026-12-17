@@ -9702,6 +9702,15 @@ def my_history_ui():
                 f'<div style="font-size:2.2rem;font-weight:800;line-height:1.2;color:#fff">{html.escape(str(v))}</div>'
                 f'<div style="font-size:.9rem;color:#d5e9f3">{html.escape(str(sub))}</div></div>' for lab, v, c, sub in cards) + '</div>',
                 unsafe_allow_html=True)
+            n_look = sum(1 for h in items if h.get("k") != "Luyện tập")
+            n_pr = sum(1 for h in items if h.get("k") == "Luyện tập")
+            st.caption(tx(f"ℹ️ Thanh tiến độ chỉ tính bài làm ở tab **Luyện tập** (nộp bài và được chấm). Tra cứu ở các tab khác không tính vào đây. "
+                          f"Em đã tra cứu {n_look} lượt và nộp {n_pr} lượt luyện tập.",
+                          f"ℹ️ The bar only counts exercises submitted in the **Practice** tab. Lookups in other tabs are not counted. "
+                          f"You have {n_look} lookups and {n_pr} practice submissions."))
+            if pg["done"] == 0:
+                st.info(tx("Em chưa nộp bài luyện tập nào. Vào tab **Luyện tập**, chọn một đề rồi bấm **Nộp bài** để tiến độ bắt đầu tăng.",
+                           "You have not submitted any practice yet. Open the **Practice** tab, pick an exercise and press **Submit** to start your progress."))
     if who:
         practice_review_ui()
     if not items:
@@ -10340,7 +10349,7 @@ def teacher_weak_ui():
             if data:
                 hl_table(data, hide_index=True, width="stretch")
             else:
-                st.caption(tx("Chưa có mục nào bị sai.", "Nothing has been missed here yet."))
+                st.caption(tx("Chưa có mục nào bị sai ở bài luyện tập/bài giao (xem thêm mục ✏️ bên dưới cho tra cứu công thức bị lỗi).", "Nothing missed in practice/assignments yet (see ✏️ below for structure lookups with errors)."))
         top = [r for r in w["topic"] if r["wrong"] > 0][:8]
         if top:
             st.bar_chart({tx("Tỉ lệ sai %", "Wrong %"): {r["key"]: r["pct"] for r in top}})
@@ -10400,6 +10409,36 @@ def teacher_weak_ui():
                     st.rerun()
             elif not shots:
                 st.caption(tx("Không có lượt nào khớp bộ lọc.", "No attempts match the filter."))
+    # Lượt tra cứu ở tab Công thức cấu tạo mà hình/công thức học sinh đưa vào bị lỗi (vd. vẽ H nối đôi, C thừa hóa trị).
+    # Các lượt này không phải bài nộp chấm điểm nên trước đây không xuất hiện ở "Chỗ hay sai".
+    bad_lk = []
+    for r in summ:
+        try:
+            for h in cr.read_history(cur_auth(), r["name"]):
+                if h.get("k") != "Công thức":
+                    continue
+                smi_ = ((h.get("p") or {}).get("smi") or "").strip()
+                if not smi_:
+                    continue
+                _m, err_ = parse_student(smi_)
+                if _m is None:
+                    bad_lk.append({"name": r["name"], "d": h.get("d", ""), "t": h.get("t", ""), "q": h.get("q", ""), "smi": smi_, "err": err_})
+        except (OSError, cr.Denied):
+            continue
+    hl_head(tx("✏️ Tra cứu công thức bị lỗi (hình/công thức học sinh đưa vào sai)", "✏️ Structure lookups with errors (student's drawing/formula invalid)"), red=True)
+    if bad_lk:
+        bad_lk.sort(key=lambda x: (x["d"], x["t"]), reverse=True)
+        cnt = {}
+        for x in bad_lk:
+            cnt[x["name"]] = cnt.get(x["name"], 0) + 1
+        st.caption(tx(f"{len(bad_lk)} lượt của {len(cnt)} em. Đây là lượt tra cứu tự do ở tab Công thức cấu tạo, không phải bài nộp chấm điểm, nên không nằm trong các bảng ở trên.",
+                      f"{len(bad_lk)} lookups by {len(cnt)} students. These are free lookups in the Structure tab, not graded submissions, so they are not in the tables above."))
+        hl_table([{tx("Học sinh", "Student"): cr.split_student(x["name"])[0], tx("Lớp", "Class"): cr.split_student(x["name"])[1] or cls,
+                   tx("Ngày", "Date"): x["d"], tx("Giờ", "Time"): x["t"], tx("Công thức đọc được", "Parsed formula"): x["smi"],
+                   tx("Lỗi", "Error"): x["err"]} for x in bad_lk[:100]], hide_index=True, width="stretch")
+        st.caption(tx("Mở tab 🕘 Lịch sử tra cứu, chọn đúng em và đúng lượt để xem ảnh em đã chụp.", "Open the 🕘 Lookup history tab, pick the student and the lookup to see the photo."))
+    else:
+        st.caption(tx("Chưa có lượt tra cứu công thức nào bị lỗi.", "No structure lookups with errors yet."))
     hl_head(tx("🔍 Cả lớp tra cứu nhiều ở đâu", "🔍 What the class looks up most"))
     by = {}
     for r in summ:
