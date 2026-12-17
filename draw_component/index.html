@@ -20,7 +20,7 @@ button.pri{background:#00a7b5;border-color:#00a7b5;color:#fff}button.pri:hover{b
     <button id="clr" type="button">🗑 Xóa khung vẽ</button>
     <span id="m"></span>
   </div>
-  <div id="hint">Chọn công cụ ở cột trái (liên kết đơn/đôi/ba, nguyên tử, vòng 3–8 cạnh, <b>vòng benzen</b>), bấm vào khung để vẽ. Có thể vẽ nhiều chất trong một khung. Vẽ xong bấm <b>Lấy hình vừa vẽ</b>. Khung này chỉ để vẽ nhanh (chữ nguyên tử có màu); hình trong bài sẽ được vẽ lại theo kiểu ChemDraw (đen, nét thanh, nhóm NO<sub>2</sub>, COOH gộp gọn).</div>
+  <div id="hint">Chọn công cụ ở cột trái (liên kết đơn/đôi/ba, nguyên tử, vòng 3–8 cạnh, <b>vòng benzen</b>), bấm vào khung để vẽ. Có thể vẽ nhiều chất trong một khung. Vẽ xong bấm <b>Lấy hình vừa vẽ</b>. Khung này chỉ để vẽ nhanh (chữ nguyên tử có màu); ô <b>Xem trước</b> bên dưới là hình sẽ có trong bài (kiểu ChemDraw).</div>
 </div>
 <script>
 // Giao thức thành phần Streamlit viết tay (không cần npm)
@@ -32,12 +32,22 @@ function load(mol) {
   if (!app) { pending = mol; return; }
   try { if (mol) app.readMolFile(mol); else app.reset(); } catch (e) { $("m").textContent = "Không nạp được hình vào khung vẽ."; }
 }
+// Mỗi khi đổi hình vẽ, gửi bản nháp về Python để vẽ xem trước kiểu ChemDraw (chờ 0,5 giây sau nét vẽ cuối)
+let liveTimer = null;
+window.jsmeChanged = function () {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    if (!app) return;
+    let mol = "";
+    try { mol = app.molFile(); } catch (e) { return; }
+    const empty = !mol || !/\n\s*\d+\s+\d+/.test(mol) || /^\s*0\s+0/m.test(mol.split("\n")[3] || "");
+    send("setComponentValue", { value: { id: "live" + Date.now(), live: true, mol: empty ? "" : mol }, dataType: "json" });
+  }, 500);
+};
 window.jsmeOnLoad = function () {
   app = new JSApplet.JSME("jsme", "100%", "540px", { options: "newlook,nocanonize,nohydrogens,polarnitro,zoom,paste" });
   try { app.setMenuScale(window.innerWidth < 520 ? 1.15 : 1.3); app.setMolecularAreaScale(1.4); } catch (e) { }
-  // nét và chữ trong khung vẽ đậm, rõ hơn cho gần với hình xuất ra (nếu bản JSME không hỗ trợ thì bỏ qua)
-  try { app.setMolecularAreaLineWidth(2); } catch (e) { }
-  try { app.setAtomMolecularAreaFontSize(16); } catch (e) { }
+  try { app.setNotifyStructuralChangeJSfunction("jsmeChanged"); } catch (e) { }
   if (pending !== null) { load(pending); pending = null; }
   frame();
 };

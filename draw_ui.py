@@ -64,10 +64,31 @@ def _move(items, i, d):
         items[i], items[j] = items[j], items[i]
 
 
+def _preview(mol):
+    """Xem trước ngay dưới khung vẽ, bằng đúng bộ vẽ kiểu ChemDraw dùng cho hình trong bài."""
+    ss = _S()
+    if not mol:
+        return
+    try:
+        m, _ = sd.mol_from_block(mol)
+        if m is None:
+            return
+        cfg = {"bond_cm": ss.get("dw_bond", 0.8), "font_pt": ss.get("dw_fpt", 13), "bw": ss.get("dw_bw", True),
+               "clean": ss.get("dw_clean", False), "condense": ss.get("dw_cond", 1)}
+        im = sd.render_mol(m, cfg)
+        st.caption("👁 " + tx("Xem trước (hình sẽ có trong bài)", "Preview (as it will appear in the document)"))
+        st.image(sd.png_bytes(im), width=int(min(max(im.width * 0.3, 90), 520)))
+    except Exception:
+        pass
+
+
 def _on_capture(res):
     """Nhận hình vừa vẽ từ trình vẽ: thay vào khối đang sửa hoặc thêm khối mới."""
     ss = _S()
     if not res or res.get("id") == ss.dw_seen:
+        return
+    if res.get("live"):                       # bản nháp khi đang vẽ: chỉ để xem trước
+        _preview(res.get("mol"))
         return
     ss.dw_seen = res.get("id")
     mol = res.get("mol") or ""
