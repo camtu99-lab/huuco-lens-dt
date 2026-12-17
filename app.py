@@ -10332,28 +10332,80 @@ def teacher_weak_ui():
         st.error(hs.last_error)
         return
     ws = cr.weak_by_student(subs) if subs else []
-    n_wrong_st = sum(1 for r in ws if r["wrong"])
+    # Lượt tra cứu ở tab Công thức cấu tạo mà hình/công thức học sinh đưa vào bị lỗi (vd. vẽ H nối đôi).
+    # Không phải bài nộp chấm điểm nhưng vẫn là chỗ học sinh sai, nên tính chung vào bảng "Chỗ hay sai".
+    bad_lk = []
+    for r in summ:
+        try:
+            for h in cr.read_history(cur_auth(), r["name"]):
+                if h.get("k") != "Công thức":
+                    continue
+                smi_ = ((h.get("p") or {}).get("smi") or "").strip()
+                if not smi_:
+                    continue
+                _m, err_ = parse_student(smi_)
+                if _m is None:
+                    bad_lk.append({"name": r["name"], "d": h.get("d", ""), "t": h.get("t", ""), "q": h.get("q", ""), "smi": smi_, "err": err_, "h": h})
+        except (OSError, cr.Denied):
+            continue
+    bad_lk.sort(key=lambda x: (x["d"], x["t"]), reverse=True)
+    lk_cnt = {}
+    for x in bad_lk:
+        lk_cnt[x["name"]] = lk_cnt.get(x["name"], 0) + 1
+    wrong_names = {r["name"] for r in ws if r["wrong"]}
+    n_wrong_st = len(wrong_names | {cr.split_student(n)[0] for n in lk_cnt})
     hl_banner("⚠️", tx(f"Chỗ cả lớp hay sai · lớp {cls}", f"Where the class struggles · class {cls}"),
               tx(f"{cname}. Cho biết câu nào, chủ đề nào sai nhiều và những em nào đã sai.", f"{cname}. Shows which questions and topics are missed most, and which students missed them."),
-              [tx(f"Lớp {cls}", f"Class {cls}"), tx(f"{len(subs)} lượt nộp", f"{len(subs)} submissions"), tx(f"{n_wrong_st} em có lượt sai", f"{n_wrong_st} students with wrong answers")])
+              [tx(f"Lớp {cls}", f"Class {cls}"), tx(f"{len(subs)} lượt nộp", f"{len(subs)} submissions"),
+               tx(f"{len(bad_lk)} tra cứu lỗi", f"{len(bad_lk)} lookup errors"), tx(f"{n_wrong_st} em có lỗi", f"{n_wrong_st} students with errors")])
     if not subs:
-        st.info(tx("Chưa có bài nộp nào của lớp này.", "No submissions from this class yet."))
-    else:
-        hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
-        hl_table([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
-                       tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
-                       tx("Câu đã sai", "Questions missed"): ", ".join(q_label(x) for x in r["questions"]) or "–"} for r in ws if r["wrong"] > 0],
-                     hide_index=True, width="stretch")
+        st.info(tx("Chưa có bài nộp chấm điểm nào của lớp này.", "No graded submissions from this class yet."))
 
-        hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
-        bad = sorted((x for x in subs if x["result"] != "dung"), key=lambda x: x["ts"], reverse=True)
-        hl_table([{tx("Học sinh", "Student"): cr.split_student(x["student"])[0], tx("Lớp", "Class"): cr.split_student(x["student"])[1] or x["code"],
-                       tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): q_label(x["q"]), tx("Chủ đề", "Topic"): x["topic"],
-                       tx("Dạng", "Type"): {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(x["kind"], x["kind"]),
-                       tx("Lần thử", "Attempt"): x["attempt"]} for x in bad[:300]],
-                     hide_index=True, width="stretch")
-        if len(bad) > 300:
-            st.caption(tx(f"Hiện 300 lượt sai gần nhất trong {len(bad)} lượt.", f"Showing the latest 300 of {len(bad)} wrong attempts."))
+    hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
+    stu_rows = {}
+    for r in ws:
+        if r["wrong"] > 0:
+            stu_rows[r["name"]] = {tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
+                                   tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
+                                   tx("Câu đã sai", "Questions missed"): ", ".join(q_label(x) for x in r["questions"]) or "–"}
+    for full, n_ in lk_cnt.items():
+        nm_, cl_ = cr.split_student(full)
+        row = stu_rows.setdefault(nm_, {tx("Học sinh", "Student"): nm_, tx("Lớp", "Class"): cl_ or cls, tx("Lượt nộp", "Attempts"): 0, tx("Lượt sai", "Wrong"): 0,
+                                        tx("Tỉ lệ sai %", "Wrong %"): "–", tx("Chủ đề sai", "Weak topics"): "–", tx("Câu đã sai", "Questions missed"): "–"})
+        row[tx("Tra cứu lỗi", "Lookup errors")] = n_
+    for row in stu_rows.values():
+        row.setdefault(tx("Tra cứu lỗi", "Lookup errors"), 0)
+    if not stu_rows:
+        st.caption(tx(f"Chưa có em nào sai ({len(subs)} lượt nộp đều đúng, không có tra cứu công thức lỗi).", f"Nobody has missed anything ({len(subs)} submissions all correct, no lookup errors)."))
+    else:
+        hl_table(sorted(stu_rows.values(), key=lambda r: (-(r[tx("Lượt sai", "Wrong")] + r[tx("Tra cứu lỗi", "Lookup errors")]), str(r[tx("Học sinh", "Student")]).lower())),
+                 hide_index=True, width="stretch")
+
+    hl_head(tx("🧾 Chi tiết từng lượt sai", "🧾 Every wrong attempt"))
+    bad = sorted((x for x in subs if x["result"] != "dung"), key=lambda x: x["ts"], reverse=True)
+    detail = [{tx("Học sinh", "Student"): cr.split_student(x["student"])[0], tx("Lớp", "Class"): cr.split_student(x["student"])[1] or x["code"],
+               tx("Thời gian", "Time"): x["ts"], tx("Câu", "Question"): q_label(x["q"]), tx("Chủ đề", "Topic"): x["topic"],
+               tx("Dạng", "Type"): {"draw": "Vẽ công thức", "name": "Gọi tên"}.get(x["kind"], x["kind"]),
+               tx("Lần thử", "Attempt"): x["attempt"], tx("Lỗi", "Error"): "–"} for x in bad[:300]]
+    detail += [{tx("Học sinh", "Student"): cr.split_student(x["name"])[0], tx("Lớp", "Class"): cr.split_student(x["name"])[1] or cls,
+                tx("Thời gian", "Time"): f'{x["d"]} {x["t"]}', tx("Câu", "Question"): tx("Tra cứu công thức: ", "Structure lookup: ") + x["q"], tx("Chủ đề", "Topic"): "–",
+                tx("Dạng", "Type"): tx("Tra cứu (ảnh/công thức)", "Lookup (photo/formula)"), tx("Lần thử", "Attempt"): "–", tx("Lỗi", "Error"): x["err"]} for x in bad_lk[:100]]
+    detail.sort(key=lambda r: str(r[tx("Thời gian", "Time")]), reverse=True)
+    if not detail:
+        st.caption(tx("Chưa có lượt sai nào.", "No wrong attempts yet."))
+    else:
+        hl_table(detail, hide_index=True, width="stretch")
+    if len(bad) > 300:
+        st.caption(tx(f"Hiện 300 lượt sai gần nhất trong {len(bad)} lượt.", f"Showing the latest 300 of {len(bad)} wrong attempts."))
+    if bad_lk:
+        hl_head(tx("✏️ Ảnh/công thức học sinh đưa vào bị lỗi", "✏️ Photos/formulas with errors"), red=True)
+        st.caption(tx("Đây là tra cứu tự do ở tab Công thức cấu tạo (không chấm điểm) nhưng hình em vẽ bị lỗi hóa trị hoặc cú pháp. Bấm từng dòng để xem ảnh em đã chụp.",
+                      "Free lookups in the Structure tab (not graded) where the drawing has a valence/syntax error. Open a row to see the photo."))
+        for i, x in enumerate(bad_lk[:20]):
+            with st.expander(f'{cr.split_student(x["name"])[0]} · {x["d"]} {x["t"]} · {x["smi"]}'):
+                st.caption(x["err"])
+                _teacher_view_lookup(x["name"], x["h"])
+    if subs:
         shots = [x for x in bad if (x.get("given") or "").strip() or x["kind"] == "draw"]
         if shots:
             hl_head(tx(f"🖼️ Bài học sinh làm sai ({len(shots)} lượt)", f"🖼️ Wrong answers ({len(shots)} attempts)"))
@@ -10393,36 +10445,6 @@ def teacher_weak_ui():
                     st.rerun()
             elif not shots:
                 st.caption(tx("Không có lượt nào khớp bộ lọc.", "No attempts match the filter."))
-    # Lượt tra cứu ở tab Công thức cấu tạo mà hình/công thức học sinh đưa vào bị lỗi (vd. vẽ H nối đôi, C thừa hóa trị).
-    # Các lượt này không phải bài nộp chấm điểm nên trước đây không xuất hiện ở "Chỗ hay sai".
-    bad_lk = []
-    for r in summ:
-        try:
-            for h in cr.read_history(cur_auth(), r["name"]):
-                if h.get("k") != "Công thức":
-                    continue
-                smi_ = ((h.get("p") or {}).get("smi") or "").strip()
-                if not smi_:
-                    continue
-                _m, err_ = parse_student(smi_)
-                if _m is None:
-                    bad_lk.append({"name": r["name"], "d": h.get("d", ""), "t": h.get("t", ""), "q": h.get("q", ""), "smi": smi_, "err": err_})
-        except (OSError, cr.Denied):
-            continue
-    hl_head(tx("✏️ Tra cứu công thức bị lỗi (hình/công thức học sinh đưa vào sai)", "✏️ Structure lookups with errors (student's drawing/formula invalid)"), red=True)
-    if bad_lk:
-        bad_lk.sort(key=lambda x: (x["d"], x["t"]), reverse=True)
-        cnt = {}
-        for x in bad_lk:
-            cnt[x["name"]] = cnt.get(x["name"], 0) + 1
-        st.caption(tx(f"{len(bad_lk)} lượt của {len(cnt)} em. Đây là lượt tra cứu tự do ở tab Công thức cấu tạo, không phải bài nộp chấm điểm, nên không nằm trong các bảng ở trên.",
-                      f"{len(bad_lk)} lookups by {len(cnt)} students. These are free lookups in the Structure tab, not graded submissions, so they are not in the tables above."))
-        hl_table([{tx("Học sinh", "Student"): cr.split_student(x["name"])[0], tx("Lớp", "Class"): cr.split_student(x["name"])[1] or cls,
-                   tx("Ngày", "Date"): x["d"], tx("Giờ", "Time"): x["t"], tx("Công thức đọc được", "Parsed formula"): x["smi"],
-                   tx("Lỗi", "Error"): x["err"]} for x in bad_lk[:100]], hide_index=True, width="stretch")
-        st.caption(tx("Mở tab 🕘 Lịch sử tra cứu, chọn đúng em và đúng lượt để xem ảnh em đã chụp.", "Open the 🕘 Lookup history tab, pick the student and the lookup to see the photo."))
-    else:
-        st.caption(tx("Chưa có lượt tra cứu công thức nào bị lỗi.", "No structure lookups with errors yet."))
     hl_head(tx("🔍 Cả lớp tra cứu nhiều ở đâu", "🔍 What the class looks up most"))
     by = {}
     for r in summ:
