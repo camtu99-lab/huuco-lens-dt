@@ -2155,8 +2155,8 @@ def append_history(auth, who, entry):
 
 
 def clear_history(auth, who, kinds=None):
-    _need_own(auth, who)
-    hs.clear(who, kinds) if kinds else hs.clear(who)
+    """Học sinh KHÔNG được xóa lịch sử tra cứu của chính mình (giáo viên dùng delete_history để xóa dữ liệu cả học sinh)."""
+    raise Denied("Học sinh không có quyền xóa lịch sử tra cứu.")
 
 
 def save_result(auth, who, rid, text):
@@ -2173,8 +2173,8 @@ def read_result(auth, who, rid):
 
 
 def clear_results(auth, who, rids=None):
-    _need_own(auth, who)
-    hs.res_clear(who, rids)
+    """Kết quả đã lưu gắn với lịch sử tra cứu nên học sinh cũng không được xóa."""
+    raise Denied("Học sinh không có quyền xóa lịch sử tra cứu.")
 
 
 def touch_visit(auth, who, ts):

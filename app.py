@@ -5266,7 +5266,9 @@ def _opts_of(aid):
 
 
 def _clear_locked():
-    """True khi giáo viên đang khóa nút Xóa lịch sử của lớp học sinh này (bài còn hạn)."""
+    """True khi không được xóa lịch sử: học sinh đăng nhập luôn bị khóa (chỉ khách mới tự xóa được lịch sử trong phiên)."""
+    if student_name():
+        return True
     try:
         return cr.lock_clear_active(cur_auth(), _now().strftime("%Y-%m-%d"))
     except OSError:
@@ -9536,6 +9538,8 @@ def _locked_msg():
 
 
 def clear_tab_hist(kinds):
+    if student_name():
+        return
     if _clear_locked():
         _locked_msg()
         return
@@ -9557,6 +9561,8 @@ def clear_tab_hist(kinds):
 
 
 def clear_all_hist():
+    if student_name():
+        return
     if _clear_locked():
         _locked_msg()
         return
@@ -9605,7 +9611,8 @@ def tab_history_ui(tab):
         a.download_button(tx("⬇️ Tải lịch sử (CSV)", "⬇️ Download history (CSV)"),
                           hs.to_csv([(who or "khách", h) for h in items], tab_of=lambda k: KIND_TAB.get(k, "")),
                           file_name=f"lich_su_{hs.slug(who) or 'khach'}.csv", mime="text/csv", key=f"thd_{tab}")
-        b.button(tx("🗑️ Xóa lịch sử tab này", "🗑️ Clear this tab's history"), key=f"thc_{tab}", on_click=clear_tab_hist, args=(kinds,), disabled=_clear_locked())
+        if not who:  # học sinh đăng nhập không được xóa lịch sử
+            b.button(tx("🗑️ Xóa lịch sử tab này", "🗑️ Clear this tab's history"), key=f"thc_{tab}", on_click=clear_tab_hist, args=(kinds,), disabled=_clear_locked())
 
 
 
@@ -11800,7 +11807,7 @@ def home_activity():
     if teacher:
         with st.container(key="hclear"):
             st.button(tx("Tải lại", "Refresh"), key="act_refresh", on_click=lambda: st.session_state.__setitem__("_act_force", True))
-    elif st.session_state.hist:
+    elif st.session_state.hist and not student_name():  # học sinh không được xóa lịch sử
         with st.container(key="hclear"):
             st.button("Xóa lịch sử", key="hist_clear", on_click=clear_all_hist, disabled=_clear_locked())
 

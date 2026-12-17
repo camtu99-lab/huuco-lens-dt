@@ -51,8 +51,18 @@ cr.add_submission(S("An"), aid, {"k": "draw", "n": "etanol"}, "ancol", "CCO", "d
 check("tính cả câu làm trên ngân hàng đề", cr.trace(S("An"), aid)["bank"] == 1)
 rows = cr.class_traces(T, aid)
 check("class_traces chạy được", isinstance(rows, list))
-cr.clear_history(S("An"), k)
-check("xóa lịch sử làm mất lượt tra cứu (vì thế cần khóa)", cr.trace(S("An"), aid)["lookups"] == 0)
+try:
+    cr.clear_history(S("An"), k)
+    denied = False
+except cr.Denied:
+    denied = True
+check("học sinh KHÔNG được xóa lịch sử tra cứu của mình", denied and cr.trace(S("An"), aid)["lookups"] == 1)
+try:
+    cr.clear_results(S("An"), k)
+    denied = False
+except cr.Denied:
+    denied = True
+check("học sinh KHÔNG được xóa kết quả đã lưu", denied)
 
 # mã xác nhận
 c1 = cr.issue_receipt(S("An"), aid, "luyen_tap", "2026-12-11 07:30", "8/10", "bi-mat")
