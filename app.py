@@ -36,7 +36,6 @@ import rxdraw
 import history_store as hs
 import i18n
 import mophong
-import draw_ui
 import phieu_bang as pb
 from i18n import tx
 
@@ -9369,8 +9368,7 @@ SECTIONS = [
     ("Sơ đồ tư duy", "Sơ đồ tư duy", "Nhập chủ đề hoặc tên chất, máy vẽ sơ đồ để ôn tập, sửa được và tải về PowerPoint, draw.io.", mindmap_ui, "mind"),
 ]
 LABELS = [x[0] for x in SECTIONS]
-DRAW = "Vẽ công thức"
-NAV_OPTS = [HOME, LABELS[0], "Mô phỏng liên kết", DRAW] + LABELS[1:] + [PRACTICE_TAB, TEST_TAB, HISTORY_TAB, ASSIST]
+NAV_OPTS = [HOME, LABELS[0], "Mô phỏng liên kết"] + LABELS[1:] + [PRACTICE_TAB, TEST_TAB, HISTORY_TAB, ASSIST]
 STRUCT, REACT, ISO, EQUIP, MIND = LABELS[0], LABELS[1], LABELS[2], LABELS[3], LABELS[4]
 
 st.session_state.setdefault("nav", HOME)
@@ -12135,7 +12133,7 @@ def login_gate():
 nav = st.session_state.nav
 _tab_pages = tuple(LABELS) + (PRACTICE_TAB, TEST_TAB, HISTORY_TAB)
 _dark = nav in _tab_pages and is_logged_in()
-_is_home = not (nav in _tab_pages or nav in (ASSIST, "Mô phỏng liên kết", DRAW))
+_is_home = not (nav in _tab_pages or nav in (ASSIST, "Mô phỏng liên kết"))
 st.markdown("<style>" + BASE_CSS + (DARK_CSS if _dark else (HOME_CSS if _is_home else "")) + "</style>", unsafe_allow_html=True)
 if nav in NAV_OPTS + [ASSIST] and nav != HOME and not is_logged_in():
     login_gate()
@@ -12168,10 +12166,6 @@ elif nav == "Mô phỏng liên kết":
     page_banner("search", nav, "Quan sát mô hình tương tác.")
     with st.container(key="panel"):
         mophong.sim_ui(ask_ai, voice_text_input)
-elif nav == DRAW:
-    page_banner("structure", DRAW, "Gõ công thức, máy vẽ ra hình kiểu ChemDraw để tải về.")
-    with st.container(key="panel"):
-        draw_ui.page()
 elif nav == ASSIST:
     page_banner("chat", "Trợ lý AI", "Hỏi bất cứ điều gì về hóa học, mình luôn ở đây!")
     with st.container(key="panel"):
