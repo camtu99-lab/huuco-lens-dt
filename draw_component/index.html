@@ -5,7 +5,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:transparent;color:#163240}
 #wrap{border:1px solid #bcdcec;border-radius:12px;background:#fff;padding:8px}
-#jsme{width:100%;height:540px;overflow:hidden}
+#jsme{width:100%;height:540px;overflow-x:auto;overflow-y:hidden}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 button{border:1px solid #bcdcec;background:#fff;color:#163240;border-radius:10px;padding:8px 14px;font-size:14px;font-weight:600;cursor:pointer}
 button:hover{background:#e9f3f9}
@@ -20,7 +20,7 @@ button.pri{background:#00a7b5;border-color:#00a7b5;color:#fff}button.pri:hover{b
     <button id="clr" type="button">🗑 Xóa khung vẽ</button>
     <span id="m"></span>
   </div>
-  <div id="hint">Chọn công cụ ở cột trái (liên kết đơn/đôi/ba, nguyên tử, vòng 3–8 cạnh, <b>vòng benzen</b>), bấm vào khung để vẽ. Có thể vẽ nhiều chất trong một khung. Vẽ xong bấm <b>Lấy hình vừa vẽ</b>. Khung này chỉ để vẽ nhanh (chữ nguyên tử có màu); ô <b>Xem trước</b> bên dưới là hình sẽ có trong bài (kiểu ChemDraw).</div>
+  <div id="hint">Muốn nối đôi: bấm nút <b>=</b> rồi bấm vào một liên kết đã có. Chọn công cụ ở cột trái (liên kết đơn/đôi/ba, nguyên tử, vòng 3–8 cạnh, <b>vòng benzen</b>), bấm vào khung để vẽ. Có thể vẽ nhiều chất trong một khung. Vẽ xong bấm <b>Lấy hình vừa vẽ</b>. Khung này chỉ để vẽ nhanh (chữ nguyên tử có màu); ô <b>Xem trước</b> bên dưới là hình sẽ có trong bài (kiểu ChemDraw).</div>
 </div>
 <script>
 // Giao thức thành phần Streamlit viết tay (không cần npm)
@@ -44,9 +44,20 @@ window.jsmeChanged = function () {
     send("setComponentValue", { value: { id: "live" + Date.now(), live: true, mol: empty ? "" : mol }, dataType: "json" });
   }, 500);
 };
+// Thanh công cụ JSME rộng khoảng 360 px ở cỡ 1.0: co theo bề rộng khung để không bị cắt mất nút (=, nguyên tử...)
+function fit() {
+  if (!app) return;
+  const w = Math.floor(($("wrap").clientWidth || window.innerWidth || 600) - 18);
+  const sc = Math.max(0.75, Math.min(1.3, (w - 30) / 360));
+  try { app.setMenuScale(sc); } catch (e) { }
+  try { app.setSize(w + "px", "540px"); } catch (e) { }
+}
+let fitTimer = null;
+window.addEventListener("resize", () => { clearTimeout(fitTimer); fitTimer = setTimeout(fit, 150); });
 window.jsmeOnLoad = function () {
   app = new JSApplet.JSME("jsme", "100%", "540px", { options: "newlook,nocanonize,nohydrogens,polarnitro,zoom,paste" });
-  try { app.setMenuScale(window.innerWidth < 520 ? 1.15 : 1.3); app.setMolecularAreaScale(1.4); } catch (e) { }
+  fit();
+  try { app.setMolecularAreaScale(1.4); } catch (e) { }
   try { app.setNotifyStructuralChangeJSfunction("jsmeChanged"); } catch (e) { }
   if (pending !== null) { load(pending); pending = null; }
   frame();
