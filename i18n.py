@@ -39,8 +39,6 @@ EN = {
     "Đồng phân": "Isomers",
     "Dụng cụ hóa học": "Lab equipment",
     "Sơ đồ tư duy": "Mind map",
-    "Vẽ công thức": "Draw formulas",
-    "Vẽ vòng benzen, mạch hữu cơ, phương trình phản ứng rồi xuất file Word.": "Draw benzene rings, organic chains and reactions, then export to Word.",
     "Trợ lý AI": "AI assistant",
     "Lịch sử học sinh": "Student history",
     "Xem lại những gì bạn đã tra cứu ở từng tab; giáo viên xem được cả lớp.": "Review what you looked up in each tab; teachers can see the whole class.",
