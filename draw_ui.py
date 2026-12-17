@@ -337,8 +337,17 @@ def page():
     st.caption(tx("Gõ công thức thu gọn (CH3COOH, C6H5NO2, CH3-NH-C2H5) hoặc SMILES, hoặc chọn chất mẫu. Hình hiện ngay bên dưới để tải về.",
                   "Type a condensed formula or SMILES, or pick a template. The image appears below, ready to download."))
     c1, c2 = st.columns([1.3, 1])
-    txt = c1.text_input(tx("Gõ công thức hoặc SMILES", "Type a formula or SMILES"), key="dw_type", placeholder="C6H5CH3, CH3COOH, CH3-CH(OH)-CH3, Cc1ccccc1")
+    txt = c1.text_input(tx("Gõ công thức hoặc SMILES", "Type a formula or SMILES"), key="dw_type", placeholder="C6H5CH3, CH3COOH, CH3-C#CH, CH2=CH2")
     tpl = c2.selectbox(tx("Hoặc chọn chất mẫu", "Or pick a template"), ["—"] + list(sd.TEMPLATES), key="dw_tpl")
+
+    def _ins(ch):
+        st.session_state["dw_type"] = (st.session_state.get("dw_type") or "") + ch
+
+    bc = st.columns([1, 1, 1, 1, 4])
+    for col, ch, name in ((bc[0], "-", "nối đơn"), (bc[1], "=", "nối đôi"), (bc[2], "≡", "nối ba"), (bc[3], "()", "ngoặc")):
+        col.button(ch, key=f"dw_ins{ch}", on_click=_ins, args=(ch,), help=tx("Chèn " + name, "Insert"), use_container_width=True)
+    bc[4].caption(tx("Không có phím ≡ trên bàn phím: bấm nút ≡ ở bên, hoặc gõ phím # (ví dụ CH#CH, CH3-C#CH). Nối đôi gõ dấu =.",
+                     "No ≡ key? Press the ≡ button or type # (e.g. CH#CH). Type = for a double bond."))
     s1, s2, s3 = st.columns(3)
     bond = s1.slider(tx("Độ dài liên kết (cm)", "Bond length (cm)"), 0.4, 1.4, 0.8, 0.05, key="dw_bond")
     fpt = s2.slider(tx("Cỡ chữ (pt)", "Font size (pt)"), 9, 18, 13, 1, key="dw_fpt")
