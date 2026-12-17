@@ -10331,7 +10331,6 @@ def teacher_weak_ui():
     except OSError:
         st.error(hs.last_error)
         return
-    w = cr.weak_spots(subs) if subs else None
     ws = cr.weak_by_student(subs) if subs else []
     n_wrong_st = sum(1 for r in ws if r["wrong"])
     hl_banner("⚠️", tx(f"Chỗ cả lớp hay sai · lớp {cls}", f"Where the class struggles · class {cls}"),
@@ -10340,21 +10339,6 @@ def teacher_weak_ui():
     if not subs:
         st.info(tx("Chưa có bài nộp nào của lớp này.", "No submissions from this class yet."))
     else:
-        cols = [(tx("Chủ đề", "Topic"), "topic"), (tx("Dạng bài", "Type"), "kind"), (tx("Từng câu", "Question"), "question")]
-        for label, k in cols:
-            hl_head(label, red=True)
-            data = [{tx("Mục", "Item"): (q_label(r["key"]) if k == "question" else r["key"]), tx("Lớp", "Class"): cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
-                     tx("Số HS sai", "Students wrong"): r["students"], tx("Tỉ lệ sai %", "Wrong %"): r["pct"],
-                     tx("Học sinh sai (tên · lớp)", "Students who missed it (name · class)"): ", ".join(r["who"]) or "–"} for r in w[k] if r["wrong"] > 0][:12]
-            if data:
-                hl_table(data, hide_index=True, width="stretch")
-            else:
-                st.caption(tx("Chưa có mục nào bị sai ở bài luyện tập/bài giao (xem thêm mục ✏️ bên dưới cho tra cứu công thức bị lỗi).", "Nothing missed in practice/assignments yet (see ✏️ below for structure lookups with errors)."))
-        top = [r for r in w["topic"] if r["wrong"] > 0][:8]
-        if top:
-            st.bar_chart({tx("Tỉ lệ sai %", "Wrong %"): {r["key"]: r["pct"] for r in top}})
-        st.caption(tx("Chủ đề có tỉ lệ sai cao là chỗ nên ôn lại cho cả lớp.", "Topics with a high wrong rate are worth reviewing with the whole class."))
-
         hl_head(tx("👤 Từng học sinh: ai sai nhiều", "👤 Per student: who misses most"), red=True)
         hl_table([{tx("Học sinh", "Student"): r["name"], tx("Lớp", "Class"): r["cls"] or cls, tx("Lượt nộp", "Attempts"): r["n"], tx("Lượt sai", "Wrong"): r["wrong"],
                        tx("Tỉ lệ sai %", "Wrong %"): r["pct"], tx("Chủ đề sai", "Weak topics"): ", ".join(r["topics"]) or "–",
