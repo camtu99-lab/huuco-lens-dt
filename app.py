@@ -2978,6 +2978,56 @@ RECHECK_NOTE = ("\n\nLƯU Ý: đếm lại thật kỹ từng đỉnh của mỗ
                 "Vẫn chép đúng như hình, không sửa hóa trị.")
 
 
+def collapse_spurious_och3(g):
+    """Nhãn CH3 viết ngược hay bị đọc thành OCH3: nếu có N–O–CH3 (CH3 là đầu mút) thì bỏ O thừa, nối N–CH3.
+    Trả về (đồ thị mới, True nếu đã sửa)."""
+    A, B = _graph(g)
+    changed = False
+    for i in list(A):
+        if i not in A or A[i]["el"] != "O" or (A[i].get("h") or 0) != 0:
+            continue
+        nb = [(x if y == i else y, o) for x, y, o in B if i in (x, y)]
+        if len(nb) != 2 or any(o != 1 for _, o in nb):
+            continue
+        ns = [j for j, _ in nb if A[j]["el"] == "N"]
+        cs = [j for j, _ in nb if A[j]["el"] == "C" and sum(1 for x, y, o in B if j in (x, y)) == 1
+              and ((A[j].get("h") or 3) == 3)]
+        if ns and cs:
+            B = [b for b in B if i not in b[:2]] + [[ns[0], cs[0], 1]]
+            del A[i]
+            A[cs[0]]["h"] = 3
+            changed = True
+    if not changed:
+        return g, False
+    return dict(g, atoms=list(A.values()), bonds=B), True
+
+
+def keep_main_component(g):
+    """Chỉ giữ phần phân tử lớn nhất: nguyên tử/mảnh rời do chấm mực, nét thừa hoặc chữ ngoài công thức bị AI chép thêm
+    sẽ thành 'phân tử' riêng (vd. C đứng một mình tự có 4 H) làm sai công thức phân tử. Trả về (đồ thị mới, số nguyên tử đã bỏ)."""
+    A, B = _graph(g)
+    if len(A) < 2:
+        return g, 0
+    par = {i: i for i in A}
+    def f(i):
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+    for x, y, _ in B:
+        if x in A and y in A:
+            par[f(x)] = f(y)
+    groups = {}
+    for i in A:
+        groups.setdefault(f(i), []).append(i)
+    if len(groups) < 2:
+        return g, 0
+    main = max(groups.values(), key=len)
+    keep = set(main)
+    return dict(g, atoms=[a for i, a in A.items() if i in keep],
+                bonds=[b for b in B if b[0] in keep and b[1] in keep]), len(A) - len(keep)
+
+
 def transcribe_student(img, full=False):
     jpg = types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg")
     reads = []
@@ -3001,6 +3051,12 @@ def transcribe_student(img, full=False):
         ok_first = {smi_: not _graph_suspect(g_) for smi_, g_ in reads}
         best = max(reads, key=lambda t: (count[t[0]], ok_first[t[0]]))
         r = best[1]
+    r, _drop = keep_main_component(r)
+    if _drop:
+        r = dict(r, ghi_chu=((r.get("ghi_chu") or "") + f" Đã bỏ {_drop} nguyên tử rời không nối với công thức chính (chấm mực/nét thừa trong ảnh).").strip())
+    r, _fixed = collapse_spurious_och3(r)
+    if _fixed:
+        r = dict(r, ghi_chu=((r.get("ghi_chu") or "") + " Đã bỏ nguyên tử O thừa trước CH3 (nhãn CH3 viết ngược thường bị đọc thành OCH3). Nếu em thật sự vẽ nhóm metoxi thì hãy ghi rõ OCH3.").strip())
     smi = graph_to_smiles(r)
     return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
 
