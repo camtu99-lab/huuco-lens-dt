@@ -10302,7 +10302,8 @@ def build_submissions_docx(title, cls, items):
     doc.add_paragraph(f"Lớp {cls} · {len(items)} bài nộp")
     for i, (m, data) in enumerate(items):
         n, c = _sub_label(m)
-        doc.add_page_break() if i else None
+        if i:
+            doc.add_page_break()
         doc.add_heading(f"{i + 1}. {n}" + (f" – {c}" if c else ""), 1)
         p = doc.add_paragraph()
         p.add_run(f"Tệp: {m['name']} · nộp lúc {m['ts']}").italic = True
