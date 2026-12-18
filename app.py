@@ -3006,6 +3006,46 @@ def ring_vote(img):
     return list(best) if reads.count(best) >= 2 or len(reads) == 1 else None
 
 
+
+DBL_PROMPT = ("Nhìn ảnh công thức cấu tạo viết tay. CHỈ làm một việc: đếm các liên kết ĐÔI (hai nét song song) và liên kết BA. "
+              "Đi lần lượt qua từng liên kết trong hình, liệt kê MỖI liên kết đôi một lần (ví dụ 'C=C trong vòng', 'C=O', 'C=N trong vòng'), "
+              "rồi mới ghi tổng. Một nét ngắn vẽ song song bên trong cạnh của vòng là nối đôi của cạnh đó, kể cả khi nét rất ngắn hoặc hơi lệch. "
+              "Vòng có đường tròn bên trong tính là 3 liên kết đôi. Cạnh chỉ có một nét là liên kết đơn, không đếm. "
+              'Trả về JSON: {"cac_lien_ket_doi":["C=C trong vòng","..."],"so_doi":số,"so_ba":số}.')
+
+
+def _dbl_read(jpg, temperature, cache):
+    r = ask_ai([jpg, DBL_PROMPT], temperature=temperature, lang_note=False, cache=cache)
+    lst = r.get("cac_lien_ket_doi")
+    nd = len(lst) if isinstance(lst, list) else int(r.get("so_doi"))
+    return (nd, int(r.get("so_ba") or 0))
+
+
+def dbl_vote(img):
+    """(số liên kết đôi, số liên kết ba) trong hình, đếm độc lập 3 lần, lấy kết quả xuất hiện từ 2 lần trở lên. None nếu không chắc."""
+    jpg = types.Part.from_bytes(data=to_jpeg(img, 1800), mime_type="image/jpeg")
+    reads = []
+    for t, c in ((0, True), (0.3, False), (0.6, False)):
+        try:
+            reads.append(_dbl_read(jpg, t, c))
+        except Exception:
+            continue
+    if not reads:
+        return None
+    best = max(set(reads), key=reads.count)
+    return best if reads.count(best) >= 2 or len(reads) == 1 else None
+
+
+def _bond_counts(g):
+    """(số liên kết đôi, số liên kết ba) giữa các nguyên tử không phải H trong đồ thị."""
+    try:
+        A, B = _graph(g)
+        nh = [(x, y, o) for x, y, o in B if A[x]["el"] != "H" and A[y]["el"] != "H"]
+        return (sum(o == 2 for _, _, o in nh), sum(o == 3 for _, _, o in nh))
+    except Exception:
+        return None
+
+
 def transcribe_student(img, full=False):
     jpg = types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg")
     reads = []
@@ -3050,6 +3090,30 @@ def transcribe_student(img, full=False):
         old_note = (r.get("ghi_chu") or "").strip()
         msg = (f"Đã đọc lại cho khớp số đỉnh các vòng {want}." if fixed_ok
                else f"Cảnh báo: số đỉnh các vòng đếm riêng là {want} nhưng cấu trúc dựng ra là {_ring_sizes(r)}. Hãy kiểm tra lại các vòng so với hình gốc.")
+        r["ghi_chu"] = (old_note + " " + msg).strip()
+    # Kiểm tra độc lập số liên kết đôi/ba: AI từng bỏ sót các nét đôi ngắn trong vòng piridin (chỉ giữ lại C=N), làm công thức sai (C10H18N2).
+    try:
+        wb = dbl_vote(img)
+    except Exception:
+        wb = None
+    if wb is not None and _bond_counts(r) != wb:
+        ok2 = False
+        rs = _ring_sizes(r)
+        hint = (f"\n\nLƯU Ý QUAN TRỌNG: đã đếm riêng và xác định hình có {wb[0]} liên kết đôi và {wb[1]} liên kết ba (mỗi cặp nét song song là một liên kết đôi, "
+                "kể cả nét ngắn bên trong cạnh của vòng). Danh sách bonds phải có đúng số liên kết bậc 2 và bậc 3 này"
+                + (f", và các vòng vẫn phải có số đỉnh {rs}" if rs else "") + ". Đếm lại từng cạnh, vẫn chép đúng như hình.")
+        for t in (0.2, 0.5):
+            try:
+                r2 = ask_ai([jpg, GRAPH_PROMPT + hint], temperature=t, lang_note=False, cache=False)
+                graph_to_smiles(r2)
+            except Exception:
+                continue
+            if _bond_counts(r2) == wb and (want is None or _ring_sizes(r2) == want):
+                r, ok2 = r2, True
+                break
+        old_note = (r.get("ghi_chu") or "").strip()
+        msg = (f"Đã đọc lại cho khớp số liên kết đôi ({wb[0]}) và ba ({wb[1]})." if ok2
+               else f"Cảnh báo: đếm riêng thấy {wb[0]} liên kết đôi và {wb[1]} liên kết ba nhưng cấu trúc dựng ra có {_bond_counts(r)}. Hãy kiểm tra lại các nét đôi so với hình gốc.")
         r["ghi_chu"] = (old_note + " " + msg).strip()
     smi = graph_to_smiles(r)
     return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
