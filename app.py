@@ -7574,11 +7574,13 @@ def _log_result():
     smi = ((r[0].get("smiles") if r else "") or "").strip()
     if smi:
         mol, num = chem_numbers(smi)
-        if num:
-            if st.session_state.get("_photo_thumb"):
-                log_result(num["formula"], "Công thức", {}, extra={"smi": smi})   # lưu cả ảnh học sinh đưa lên
-            else:
-                add_history(num["formula"], "Công thức", {"smi": smi})
+        # Công thức sai hóa trị (vd. C nối 5 nét) thì RDKit không dựng được phân tử nên không có công thức phân tử.
+        # Trước đây trường hợp này không được ghi nên giáo viên không thấy em nào sai; nay ghi bằng chính SMILES em vẽ.
+        label = num["formula"] if num else smi
+        if st.session_state.get("_photo_thumb"):
+            log_result(label, "Công thức", {}, extra={"smi": smi})   # lưu cả ảnh học sinh đưa lên
+        else:
+            add_history(label, "Công thức", {"smi": smi})
     st.session_state.pop("_photo_thumb", None)
 
 
