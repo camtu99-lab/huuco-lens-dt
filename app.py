@@ -155,13 +155,7 @@ def get_client():
 
 
 def to_jpeg(file_bytes: bytes, max_side: int = 1400) -> bytes:
-    img = Image.open(io.BytesIO(file_bytes))
-    try:
-        from PIL import ImageOps
-        img = ImageOps.exif_transpose(img)
-    except Exception:
-        pass
-    img = img.convert("RGB")
+    img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
     img.thumbnail((max_side, max_side))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85)
@@ -2816,9 +2810,6 @@ Quy tắc:
 - H được nối bằng NÉT RIÊNG (công thức khai triển): PHẢI tạo một đối tượng "H" riêng và một liên kết với bậc đúng bằng số nét đã vẽ (hai nét song song là bậc 2, kể cả khi nối với H). Không cộng các H này vào "h".
 - H viết liền trong công thức thu gọn (CH3, OH): ghi vào "h" (CH3 thì h=3), không tạo đối tượng H. Không làm tròn theo hóa trị. Không ghi H nào thì "h":null.
 - Mỗi liên kết giữa hai nguyên tử là [id1,id2,bậc], bậc 1, 2 hoặc 3 tính theo số nét song song.
-- Chữ trong hình (CH3, OH, NH2...) có thể bị XOAY hoặc LỘN NGƯỢC do ảnh chụp nghiêng: hãy xoay lại trong đầu rồi đọc. Nhóm viết liền "CH3" bị xoay rất giống "OH3": nguyên tử O không thể mang 3 H, nên đó là C với h=3.
-- CHỈ chép những ký tự thực sự nhìn thấy trong nhãn, TUYỆT ĐỐI không tự thêm chữ cái: nhãn chỉ gồm ba ký tự (một chữ cái + H + 3) như "OH3", "CH3" hay "H3C" là MỘT nhóm metyl duy nhất (C, h=3), không phải "OCH3" (metoxi). Chỉ ghi O rồi CH3 khi nhãn có đủ cả chữ O và chữ C.
-- Bỏ qua mọi thứ không thuộc công thức: nền họa tiết, chữ trang trí, nét hoặc chữ bị cắt ở mép ảnh (ví dụ một chữ N dở dang ở góc). Chỉ chép nguyên tử thuộc cùng một công thức chính.
 - Vòng benzen vẽ có vòng tròn bên trong: ghi 6 nguyên tử C và các liên kết xen kẽ bậc 1 và 2.
 - Trước khi trả lời, ĐẾM từng vòng trong hình (đếm đỉnh, kể cả nguyên tử N, O trong vòng) và ghi số nguyên tử của mỗi vòng vào khóa "vong", ví dụ nicotin là [6,5]. Hình không có vòng thì "vong":[]. Đồ thị atoms/bonds phải khớp đúng các số này.
 Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"vong":[6,5],"ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
@@ -2831,9 +2822,6 @@ VN_EL = {"H": "hiđro", "C": "cacbon", "O": "oxi", "N": "nitơ", "Cl": "clo", "B
 def _graph(g):
     A = {a["id"]: dict(a, el=str(a.get("el", "C")).strip().capitalize()) for a in g.get("atoms") or []}
     B = [[b[0], b[1], int(b[2])] for b in g.get("bonds") or [] if b[0] != b[1]]
-    for i, a in A.items():   # nhãn CH3 viết ngược/xoay dễ bị đọc thành "OH3": O gắn đúng 1 nét đơn mà có 3 H thì thực chất là CH3
-        if a["el"] == "O" and a.get("h") == 3 and [o for x, y, o in B if i in (x, y)] == [1]:
-            a["el"] = "C"
     return A, B
 
 
@@ -2978,87 +2966,6 @@ RECHECK_NOTE = ("\n\nLƯU Ý: đếm lại thật kỹ từng đỉnh của mỗ
                 "Vẫn chép đúng như hình, không sửa hóa trị.")
 
 
-def collapse_spurious_och3(g):
-    """Nhãn CH3 viết ngược hay bị đọc thành OCH3: nếu có N–O–CH3 (CH3 là đầu mút) thì bỏ O thừa, nối N–CH3.
-    Trả về (đồ thị mới, True nếu đã sửa)."""
-    A, B = _graph(g)
-    changed = False
-    for i in list(A):
-        if i not in A or A[i]["el"] != "O" or (A[i].get("h") or 0) != 0:
-            continue
-        nb = [(x if y == i else y, o) for x, y, o in B if i in (x, y)]
-        if len(nb) != 2 or any(o != 1 for _, o in nb):
-            continue
-        ns = [j for j, _ in nb if A[j]["el"] == "N"]
-        cs = [j for j, _ in nb if A[j]["el"] == "C" and sum(1 for x, y, o in B if j in (x, y)) == 1
-              and ((A[j].get("h") or 3) == 3)]
-        if ns and cs:
-            B = [b for b in B if i not in b[:2]] + [[ns[0], cs[0], 1]]
-            del A[i]
-            A[cs[0]]["h"] = 3
-            changed = True
-    if not changed:
-        return g, False
-    return dict(g, atoms=list(A.values()), bonds=B), True
-
-
-def keep_main_component(g):
-    """Chỉ giữ phần phân tử lớn nhất: nguyên tử/mảnh rời do chấm mực, nét thừa hoặc chữ ngoài công thức bị AI chép thêm
-    sẽ thành 'phân tử' riêng (vd. C đứng một mình tự có 4 H) làm sai công thức phân tử. Trả về (đồ thị mới, số nguyên tử đã bỏ)."""
-    A, B = _graph(g)
-    if len(A) < 2:
-        return g, 0
-    par = {i: i for i in A}
-    def f(i):
-        while par[i] != i:
-            par[i] = par[par[i]]
-            i = par[i]
-        return i
-    for x, y, _ in B:
-        if x in A and y in A:
-            par[f(x)] = f(y)
-    groups = {}
-    for i in A:
-        groups.setdefault(f(i), []).append(i)
-    if len(groups) < 2:
-        return g, 0
-    main = max(groups.values(), key=len)
-    keep = set(main)
-    # nhãn viết liền (CH3, OH, NH2...) bị rời vì nét nối chưa chạm chữ: nối vào nguyên tử gần nhất còn hóa trị trống
-    for comp in groups.values():
-        if comp is main or len(comp) != 1:
-            continue
-        j = comp[0]
-        hj = A[j].get("h")
-        if not isinstance(hj, (int, float)) or isinstance(hj, bool) or not 1 <= hj <= 3 or A[j]["el"] in ("H",):
-            continue
-        try:
-            xj, yj = float(A[j]["x"]), float(A[j]["y"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        best = None
-        for i in main:
-            a = A[i]
-            mx = MAX_VAL.get(a["el"])
-            if not mx or a["el"] == "H":
-                continue
-            h = a.get("h") if isinstance(a.get("h"), (int, float)) and not isinstance(a.get("h"), bool) else 0
-            used = h + sum(o for x, y, o in B if i in (x, y))
-            if used >= mx:
-                continue
-            try:
-                d = (float(a["x"]) - xj) ** 2 + (float(a["y"]) - yj) ** 2
-            except (KeyError, TypeError, ValueError):
-                continue
-            if best is None or d < best[0]:
-                best = (d, i)
-        if best:
-            B.append([best[1], j, 1])
-            keep.add(j)
-    return dict(g, atoms=[a for i, a in A.items() if i in keep],
-                bonds=[b for b in B if b[0] in keep and b[1] in keep]), len(A) - len(keep)
-
-
 def transcribe_student(img, full=False):
     jpg = types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg")
     reads = []
@@ -3082,12 +2989,6 @@ def transcribe_student(img, full=False):
         ok_first = {smi_: not _graph_suspect(g_) for smi_, g_ in reads}
         best = max(reads, key=lambda t: (count[t[0]], ok_first[t[0]]))
         r = best[1]
-    r, _drop = keep_main_component(r)
-    if _drop:
-        r = dict(r, ghi_chu=((r.get("ghi_chu") or "") + f" Đã bỏ {_drop} nguyên tử rời không nối với công thức chính (chấm mực/nét thừa trong ảnh).").strip())
-    r, _fixed = collapse_spurious_och3(r)
-    if _fixed:
-        r = dict(r, ghi_chu=((r.get("ghi_chu") or "") + " Đã bỏ nguyên tử O thừa trước CH3 (nhãn CH3 viết ngược thường bị đọc thành OCH3). Nếu em thật sự vẽ nhóm metoxi thì hãy ghi rõ OCH3.").strip())
     smi = graph_to_smiles(r)
     return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
 
@@ -3100,12 +3001,6 @@ def analyze_image_strict(img):
         res = analyze_smiles(smi)
         res["smiles"] = smi
         res.pop("do_tin_cay", None)
-    try:   # N-OCH3 gắn vào N trong vòng rất hiếm: thường là nhãn CH3 viết ngược/xoay bị đọc nhầm thành OCH3
-        _m = Chem.MolFromSmiles(smi) if smi else None
-        if _m is not None and _m.HasSubstructMatch(Chem.MolFromSmarts("[NX3;R]-[OX2]-[CH3]")):
-            note = (note + " " if note else "") + "⚠️ Hình được đọc là N–O–CH3 (N-metoxi). Nếu em chỉ viết CH3 nối vào N thì AI đã đọc nhầm nhãn: hãy viết CH3 xuôi, rõ chữ rồi chụp lại, hoặc nhập SMILES thủ công."
-    except Exception:
-        pass
     if note:
         old = res.get("luu_y") or []
         res["luu_y"] = ([old] if isinstance(old, str) else list(old)) + [note]

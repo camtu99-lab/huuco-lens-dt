@@ -12,4 +12,3 @@ openpyxl
 pypdfium2
 gTTS>=2.5
 mutagen>=1.47
-python-docx
