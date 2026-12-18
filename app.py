@@ -438,6 +438,12 @@ def render(r: dict, from_image: bool):
         if r.get("tinh_tan"):
             _tt = r["tinh_tan"]
             st.markdown("**Tính tan:** " + (" ".join(str(x) for x in _tt) if isinstance(_tt, list) else str(_tt)))
+    _dc = r.get("doi_chieu")
+    if from_image and _dc:
+        if _dc.get("khop"):
+            st.success("✅ Hai bộ đọc ảnh (AI và DECIMER) cho cùng một cấu trúc.")
+        else:
+            st.warning(f"⚠️ Hai bộ đọc ảnh khác nhau: AI đọc {_dc.get('ct_ai')}, DECIMER đọc {_dc.get('ct_decimer')} ({_dc.get('decimer')}). Hãy kiểm tra lại với hình gốc.")
     if from_image and isinstance(r.get("do_tin_cay"), (int, float)):
         p = max(0.0, min(1.0, float(r["do_tin_cay"])))
         st.progress(p, text=f"Độ tin cậy nhận dạng: {round(p * 100)}%")
@@ -2993,6 +2999,50 @@ def transcribe_student(img, full=False):
     return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
 
 
+
+# ---------- DECIMER: bộ đọc thứ hai (nhận dạng cấu trúc hóa học chuyên dụng, có học nét vẽ tay) ----------
+# Tùy chọn: chưa cài decimer thì app vẫn chạy bình thường, chỉ không có bước đối chiếu.
+@st.cache_resource
+def _decimer_fn():
+    try:
+        from DECIMER import predict_SMILES
+        return predict_SMILES
+    except Exception:
+        return None
+
+
+def decimer_smiles(img_bytes):
+    """SMILES do DECIMER đọc từ ảnh, hoặc None nếu chưa cài / lỗi. Không bao giờ làm app dừng."""
+    fn = _decimer_fn()
+    if fn is None:
+        return None
+    try:
+        import tempfile, os
+        im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        im.thumbnail((1400, 1400))
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+            im.save(f, "PNG")
+            path = f.name
+        try:
+            smi = (fn(path) or "").strip()
+        finally:
+            os.unlink(path)
+        m = Chem.MolFromSmiles(smi) if smi else None
+        return Chem.MolToSmiles(m, isomericSmiles=False) if m is not None else None
+    except Exception:
+        return None
+
+
+def _canon(smi):
+    m = Chem.MolFromSmiles(smi or "")
+    return Chem.MolToSmiles(m, isomericSmiles=False) if m is not None else None
+
+
+def _mol_formula(smi):
+    m = Chem.MolFromSmiles(smi or "")
+    return rdMolDescriptors.CalcMolFormula(m) if m is not None else None
+
+
 def analyze_image_strict(img):
     """Đọc ảnh trung thực (đồ thị nguyên tử) rồi mới gọi tên và tính chất nếu công thức hợp lệ."""
     smi, note, g = transcribe_student(img, full=True)
@@ -3004,6 +3054,21 @@ def analyze_image_strict(img):
     if note:
         old = res.get("luu_y") or []
         res["luu_y"] = ([old] if isinstance(old, str) else list(old)) + [note]
+    # Đối chiếu với DECIMER: hai bộ đọc độc lập cho cùng cấu trúc thì tin cậy, khác nhau thì báo để người dùng xem lại.
+    try:
+        raw = img if isinstance(img, (bytes, bytearray)) else None
+        dsmi = decimer_smiles(raw) if raw else None
+    except Exception:
+        dsmi = None
+    if dsmi and smi:
+        same = _canon(dsmi) == _canon(smi)
+        res["doi_chieu"] = {"decimer": dsmi, "khop": same,
+                            "ct_ai": _mol_formula(smi), "ct_decimer": _mol_formula(dsmi)}
+        if not same:
+            old = res.get("luu_y") or []
+            res["luu_y"] = ([old] if isinstance(old, str) else list(old)) + [
+                f"Hai bộ đọc ảnh cho kết quả khác nhau: AI đọc {_mol_formula(smi)} ({smi}), "
+                f"DECIMER đọc {_mol_formula(dsmi)} ({dsmi}). Hãy so với hình gốc và sửa SMILES nếu cần."]
     msgs, atoms, bonds = graph_errors(g)
     if smi and msgs:
         res["sai"] = {"msgs": msgs, "anh": circle_errors(img, g, atoms, bonds)}
