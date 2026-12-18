@@ -3024,6 +3024,37 @@ def keep_main_component(g):
         return g, 0
     main = max(groups.values(), key=len)
     keep = set(main)
+    # nhãn viết liền (CH3, OH, NH2...) bị rời vì nét nối chưa chạm chữ: nối vào nguyên tử gần nhất còn hóa trị trống
+    for comp in groups.values():
+        if comp is main or len(comp) != 1:
+            continue
+        j = comp[0]
+        hj = A[j].get("h")
+        if not isinstance(hj, (int, float)) or isinstance(hj, bool) or not 1 <= hj <= 3 or A[j]["el"] in ("H",):
+            continue
+        try:
+            xj, yj = float(A[j]["x"]), float(A[j]["y"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        best = None
+        for i in main:
+            a = A[i]
+            mx = MAX_VAL.get(a["el"])
+            if not mx or a["el"] == "H":
+                continue
+            h = a.get("h") if isinstance(a.get("h"), (int, float)) and not isinstance(a.get("h"), bool) else 0
+            used = h + sum(o for x, y, o in B if i in (x, y))
+            if used >= mx:
+                continue
+            try:
+                d = (float(a["x"]) - xj) ** 2 + (float(a["y"]) - yj) ** 2
+            except (KeyError, TypeError, ValueError):
+                continue
+            if best is None or d < best[0]:
+                best = (d, i)
+        if best:
+            B.append([best[1], j, 1])
+            keep.add(j)
     return dict(g, atoms=[a for i, a in A.items() if i in keep],
                 bonds=[b for b in B if b[0] in keep and b[1] in keep]), len(A) - len(keep)
 
