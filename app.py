@@ -2817,7 +2817,7 @@ Quy tắc:
 - H viết liền trong công thức thu gọn (CH3, OH): ghi vào "h" (CH3 thì h=3), không tạo đối tượng H. Không làm tròn theo hóa trị. Không ghi H nào thì "h":null.
 - Mỗi liên kết giữa hai nguyên tử là [id1,id2,bậc], bậc 1, 2 hoặc 3 tính theo số nét song song.
 - Vòng benzen vẽ có vòng tròn bên trong: ghi 6 nguyên tử C và các liên kết xen kẽ bậc 1 và 2.
-- Trước khi trả lời, ĐẾM từng vòng trong hình (đếm đỉnh, kể cả nguyên tử N, O trong vòng) và ghi số nguyên tử của mỗi vòng vào khóa "vong", ví dụ nicotin là [6,5]. Hình không có vòng thì "vong":[]. Đồ thị atoms/bonds phải khớp đúng các số này.
+- Trước khi trả lời, ĐẾM từng vòng trong hình (đếm đỉnh, kể cả nguyên tử N, O trong vòng) và ghi số nguyên tử của mỗi vòng vào khóa "vong", ví dụ naphtalen là [6,6], chất có một vòng benzen nối với một vòng 5 cạnh là [5,6]. Hình không có vòng thì "vong":[]. Đồ thị atoms/bonds phải khớp đúng các số này.
 Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"vong":[6,5],"ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
 
 
@@ -2972,6 +2972,40 @@ RECHECK_NOTE = ("\n\nLƯU Ý: đếm lại thật kỹ từng đỉnh của mỗ
                 "Vẫn chép đúng như hình, không sửa hóa trị.")
 
 
+
+RING_PROMPT = ("Nhìn ảnh công thức cấu tạo viết tay. CHỈ làm một việc: đếm các vòng. Với MỖI vòng, đi một lượt quanh vòng và liệt kê "
+               "từng đỉnh theo thứ tự (ghi 'N', 'O' nếu đỉnh là nguyên tử đó, ghi 'C' cho mỗi góc hoặc đầu nét còn lại), mỗi đỉnh đúng một lần, "
+               "rồi mới ghi số đỉnh. Chỗ nét vẽ bị gấp khúc nhẹ hoặc thừa một nét nhỏ chỉ là nét tay, không phải thêm đỉnh. "
+               "Nét nối ra ngoài vòng (nhóm thế, nhánh) không phải đỉnh của vòng. "
+               'Trả về JSON: {"vong":[{"cac_dinh":["N","C","C","C","C"],"so_dinh":5}]}. Không có vòng thì {"vong":[]}.')
+
+
+def _ring_read(jpg, temperature, cache):
+    r = ask_ai([jpg, RING_PROMPT], temperature=temperature, lang_note=False, cache=cache)
+    out = []
+    for v in (r.get("vong") or []):
+        dinh = v.get("cac_dinh")
+        n = len(dinh) if isinstance(dinh, list) and dinh else v.get("so_dinh")
+        out.append(int(n))
+    return sorted(out)
+
+
+def ring_vote(img):
+    """Số đỉnh của từng vòng, đếm độc lập 3 lần (mỗi đỉnh phải được liệt kê) rồi lấy kết quả xuất hiện nhiều nhất.
+    Trả về None nếu không đọc được hoặc ba lần đều khác nhau."""
+    jpg = types.Part.from_bytes(data=to_jpeg(img, 1800), mime_type="image/jpeg")
+    reads = []
+    for t, c in ((0, True), (0.3, False), (0.6, False)):
+        try:
+            reads.append(tuple(_ring_read(jpg, t, c)))
+        except Exception:
+            continue
+    if not reads:
+        return None
+    best = max(set(reads), key=reads.count)
+    return list(best) if reads.count(best) >= 2 or len(reads) == 1 else None
+
+
 def transcribe_student(img, full=False):
     jpg = types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg")
     reads = []
@@ -2995,6 +3029,28 @@ def transcribe_student(img, full=False):
         ok_first = {smi_: not _graph_suspect(g_) for smi_, g_ in reads}
         best = max(reads, key=lambda t: (count[t[0]], ok_first[t[0]]))
         r = best[1]
+    # Kiểm tra độc lập số đỉnh từng vòng: AI từng đếm nhầm vòng 5 cạnh thành 6 cạnh nhưng khai và vẽ đồ thị nhất quán nên không bị bắt.
+    try:
+        want = ring_vote(img)
+    except Exception:
+        want = None
+    if want is not None and _ring_sizes(r) != want:
+        fixed_ok = False
+        hint = (f"\n\nLƯU Ý QUAN TRỌNG: đã đếm riêng từng đỉnh và xác định ảnh có các vòng với số đỉnh lần lượt là {want}. "
+                "Đồ thị atoms/bonds và khóa \"vong\" phải khớp đúng các số này. Đếm lại từng đỉnh của mỗi vòng, vẫn chép đúng như hình.")
+        for t in (0.2, 0.5):
+            try:
+                r2 = ask_ai([jpg, GRAPH_PROMPT + hint], temperature=t, lang_note=False, cache=False)
+                graph_to_smiles(r2)
+            except Exception:
+                continue
+            if _ring_sizes(r2) == want:
+                r, fixed_ok = r2, True
+                break
+        old_note = (r.get("ghi_chu") or "").strip()
+        msg = (f"Đã đọc lại cho khớp số đỉnh các vòng {want}." if fixed_ok
+               else f"Cảnh báo: số đỉnh các vòng đếm riêng là {want} nhưng cấu trúc dựng ra là {_ring_sizes(r)}. Hãy kiểm tra lại các vòng so với hình gốc.")
+        r["ghi_chu"] = (old_note + " " + msg).strip()
     smi = graph_to_smiles(r)
     return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
 
