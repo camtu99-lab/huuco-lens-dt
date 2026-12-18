@@ -2811,7 +2811,8 @@ Quy tắc:
 - H viết liền trong công thức thu gọn (CH3, OH): ghi vào "h" (CH3 thì h=3), không tạo đối tượng H. Không làm tròn theo hóa trị. Không ghi H nào thì "h":null.
 - Mỗi liên kết giữa hai nguyên tử là [id1,id2,bậc], bậc 1, 2 hoặc 3 tính theo số nét song song.
 - Vòng benzen vẽ có vòng tròn bên trong: ghi 6 nguyên tử C và các liên kết xen kẽ bậc 1 và 2.
-Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
+- Trước khi trả lời, ĐẾM từng vòng trong hình (đếm đỉnh, kể cả nguyên tử N, O trong vòng) và ghi số nguyên tử của mỗi vòng vào khóa "vong", ví dụ nicotin là [6,5]. Hình không có vòng thì "vong":[]. Đồ thị atoms/bonds phải khớp đúng các số này.
+Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"vong":[6,5],"ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
 
 
 MAX_VAL = {"H": 1, "F": 1, "Cl": 1, "Br": 1, "I": 1, "O": 2, "N": 3, "C": 4, "S": 6, "P": 5}
@@ -2929,12 +2930,66 @@ def graph_to_smiles(g):
     return Chem.MolToSmiles(m)
 
 
-def transcribe_student(img, full=False):
-    r = ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"), GRAPH_PROMPT], temperature=0, lang_note=False)
+def _ring_sizes(g):
+    """Kích thước các vòng nhỏ nhất của đồ thị (bỏ H), để đối chiếu với số vòng AI đã đếm."""
     try:
-        smi = graph_to_smiles(r)
+        A, B = _graph(g)
+        rw, idx = Chem.RWMol(), {}
+        for i, a in A.items():
+            if a["el"] != "H":
+                idx[i] = rw.AddAtom(Chem.Atom(a["el"]))
+        for x, y, o in B:
+            if x in idx and y in idx and rw.GetBondBetweenAtoms(idx[x], idx[y]) is None:
+                rw.AddBond(idx[x], idx[y], Chem.BondType.SINGLE)
+        m = rw.GetMol()
+        m.UpdatePropertyCache(strict=False)
+        Chem.GetSymmSSSR(m)
+        return sorted(len(r) for r in m.GetRingInfo().AtomRings())
+    except Exception:
+        return None
+
+
+def _graph_suspect(g):
+    """True nếu bản đọc ảnh có dấu hiệu AI đọc nhầm: vòng không khớp số AI đã đếm, hoặc có lỗi hóa trị."""
+    declared = g.get("vong")
+    if isinstance(declared, list) and all(isinstance(v, (int, float)) for v in declared):
+        got = _ring_sizes(g)
+        if got is not None and got != sorted(int(v) for v in declared):
+            return True
+    try:
+        return bool(graph_errors(g)[0])
+    except Exception:
+        return True
+
+
+RECHECK_NOTE = ("\n\nLƯU Ý: đếm lại thật kỹ từng đỉnh của mỗi vòng và từng nét nối, không bỏ sót hay thêm nguyên tử. "
+                "Vẫn chép đúng như hình, không sửa hóa trị.")
+
+
+def transcribe_student(img, full=False):
+    jpg = types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg")
+    reads = []
+    r = ask_ai([jpg, GRAPH_PROMPT], temperature=0, lang_note=False)
+    try:
+        reads.append((graph_to_smiles(r), r))
     except Exception:
         raise ValueError("Không dựng được cấu trúc từ ảnh, hãy chụp rõ hơn.")
+    if _graph_suspect(r):
+        # AI hay đọc nhầm hình phức tạp: đọc thêm hai lần độc lập rồi lấy kết quả xuất hiện nhiều nhất.
+        # Hình thật sự vẽ sai sẽ bị đọc ra sai giống nhau ở cả ba lần nên vẫn được báo lỗi.
+        for t in (0.3, 0.6):
+            try:
+                r2 = ask_ai([jpg, GRAPH_PROMPT + RECHECK_NOTE], temperature=t, lang_note=False, cache=False)
+                reads.append((graph_to_smiles(r2), r2))
+            except Exception:
+                continue
+        count = {}
+        for smi_, g_ in reads:
+            count[smi_] = count.get(smi_, 0) + 1
+        ok_first = {smi_: not _graph_suspect(g_) for smi_, g_ in reads}
+        best = max(reads, key=lambda t: (count[t[0]], ok_first[t[0]]))
+        r = best[1]
+    smi = graph_to_smiles(r)
     return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
 
 
