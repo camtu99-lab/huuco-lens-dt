@@ -2817,6 +2817,7 @@ Quy tắc:
 - H viết liền trong công thức thu gọn (CH3, OH): ghi vào "h" (CH3 thì h=3), không tạo đối tượng H. Không làm tròn theo hóa trị. Không ghi H nào thì "h":null.
 - Mỗi liên kết giữa hai nguyên tử là [id1,id2,bậc], bậc 1, 2 hoặc 3 tính theo số nét song song.
 - Chữ trong hình (CH3, OH, NH2...) có thể bị XOAY hoặc LỘN NGƯỢC do ảnh chụp nghiêng: hãy xoay lại trong đầu rồi đọc. Nhóm viết liền "CH3" bị xoay rất giống "OH3": nguyên tử O không thể mang 3 H, nên đó là C với h=3.
+- CHỈ chép những ký tự thực sự nhìn thấy trong nhãn, TUYỆT ĐỐI không tự thêm chữ cái: nhãn chỉ gồm ba ký tự (một chữ cái + H + 3) như "OH3", "CH3" hay "H3C" là MỘT nhóm metyl duy nhất (C, h=3), không phải "OCH3" (metoxi). Chỉ ghi O rồi CH3 khi nhãn có đủ cả chữ O và chữ C.
 - Bỏ qua mọi thứ không thuộc công thức: nền họa tiết, chữ trang trí, nét hoặc chữ bị cắt ở mép ảnh (ví dụ một chữ N dở dang ở góc). Chỉ chép nguyên tử thuộc cùng một công thức chính.
 - Vòng benzen vẽ có vòng tròn bên trong: ghi 6 nguyên tử C và các liên kết xen kẽ bậc 1 và 2.
 - Trước khi trả lời, ĐẾM từng vòng trong hình (đếm đỉnh, kể cả nguyên tử N, O trong vòng) và ghi số nguyên tử của mỗi vòng vào khóa "vong", ví dụ nicotin là [6,5]. Hình không có vòng thì "vong":[]. Đồ thị atoms/bonds phải khớp đúng các số này.
@@ -3012,6 +3013,12 @@ def analyze_image_strict(img):
         res = analyze_smiles(smi)
         res["smiles"] = smi
         res.pop("do_tin_cay", None)
+    try:   # N-OCH3 gắn vào N trong vòng rất hiếm: thường là nhãn CH3 viết ngược/xoay bị đọc nhầm thành OCH3
+        _m = Chem.MolFromSmiles(smi) if smi else None
+        if _m is not None and _m.HasSubstructMatch(Chem.MolFromSmarts("[NX3;R]-[OX2]-[CH3]")):
+            note = (note + " " if note else "") + "⚠️ Hình được đọc là N–O–CH3 (N-metoxi). Nếu em chỉ viết CH3 nối vào N thì AI đã đọc nhầm nhãn: hãy viết CH3 xuôi, rõ chữ rồi chụp lại, hoặc nhập SMILES thủ công."
+    except Exception:
+        pass
     if note:
         old = res.get("luu_y") or []
         res["luu_y"] = ([old] if isinstance(old, str) else list(old)) + [note]
