@@ -881,6 +881,17 @@ def read_file(auth, fid):
     return meta, base64.b64decode("".join(p for _, p in parts))
 
 
+def read_files_bulk(auth, metas):
+    """{id tệp: bytes} cho nhiều tệp, chỉ đọc bảng dữ liệu MỘT lần (nhanh hơn gọi read_file từng tệp). Chỉ giáo viên."""
+    _need_teacher(auth)
+    want = {m["id"] for m in metas if _can_see(auth, m)}
+    parts = {}
+    for r in hs.tbl_read("filedata", DATA_H, force=True):
+        if len(r) >= 3 and r[0] in want:
+            parts.setdefault(r[0], []).append((int(r[1]), r[2]))
+    return {fid: base64.b64decode("".join(p for _, p in sorted(v))) for fid, v in parts.items()}
+
+
 def delete_file(auth, fid):
     meta = next((_file_meta(r) for r in hs.tbl_read("files", FILE_H, force=True) if _pad(r)[0] == fid), None)
     if not meta:

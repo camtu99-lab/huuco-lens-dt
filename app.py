@@ -10255,6 +10255,138 @@ def _tests_overview(cls, tests, cat):
                            file_name=f"bang_diem_{cat}_{cls}.csv", mime="text/csv", key=f"tr_{cat}_dlall")
 
 
+# ---------------- Xuất bài nộp của học sinh: Word gọn đẹp + ZIP đặt tên Tên_Lớp ----------------
+def _fname_part(s):
+    s = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(s or "")).strip()
+    return re.sub(r"\s+", "_", s)[:60] or "hs"
+
+
+def _sub_label(m):
+    """('Lục Minh Hiếu test', 'LOP11A1') từ tệp nộp."""
+    n, c = cr.split_student(m["student"])
+    return n or "Học sinh", c or m["code"] or ""
+
+
+def _latest_per_student(files):
+    last = {}
+    for m in sorted(files, key=lambda x: x["ts"]):
+        last[hs.slug(m["student"]) or m["id"]] = m
+    return sorted(last.values(), key=lambda m: (_sub_label(m)[1].lower(), _sub_label(m)[0].lower()))
+
+
+def _sub_text(m, data):
+    """Chữ của bài nộp (txt/csv/docx/pdf); ảnh trả về None; loại khác trả về chuỗi báo."""
+    e = cr.ext_of(m["name"])
+    try:
+        if e in ("txt", "csv", "md"):
+            return data.decode("utf-8-sig", "replace")
+        if e == "docx":
+            return cr.docx_text(data)
+        if e == "pdf":
+            return cr.pdf_text(data)
+    except Exception:
+        pass
+    if e in cr.IMG_EXT:
+        return None
+    return "(Loại tệp này không đọc được nội dung, xem trong tệp ZIP.)"
+
+
+def build_submissions_docx(title, cls, items):
+    """items: [(meta, bytes)] -> .docx: mỗi học sinh một trang, có tên, lớp, giờ nộp và nội dung bài."""
+    from docx import Document
+    from docx.shared import Pt, Inches
+    doc = Document()
+    doc.styles["Normal"].font.name = "Times New Roman"
+    doc.styles["Normal"].font.size = Pt(12)
+    doc.add_heading(f"Bài nộp: {title}", 0)
+    doc.add_paragraph(f"Lớp {cls} · {len(items)} bài nộp")
+    for i, (m, data) in enumerate(items):
+        n, c = _sub_label(m)
+        doc.add_page_break() if i else None
+        doc.add_heading(f"{i + 1}. {n}" + (f" – {c}" if c else ""), 1)
+        p = doc.add_paragraph()
+        p.add_run(f"Tệp: {m['name']} · nộp lúc {m['ts']}").italic = True
+        txt = _sub_text(m, data)
+        if txt is None:
+            try:
+                doc.add_picture(io.BytesIO(data), width=Inches(5.5))
+            except Exception:
+                doc.add_paragraph("(Không chèn được ảnh, xem trong tệp ZIP.)")
+        else:
+            for line in (txt.splitlines() or [""]):
+                doc.add_paragraph(line)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def build_submissions_zip(entries):
+    """entries: [(thư mục hoặc '', meta, bytes)] -> ZIP, tên tệp = Tên_Lớp.đuôi (trùng thì thêm giờ nộp)."""
+    import zipfile
+    buf, used = io.BytesIO(), set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for folder, m, data in entries:
+            n, c = _sub_label(m)
+            ext = cr.ext_of(m["name"])
+            base = _fname_part(n) + (f"_{_fname_part(c)}" if c else "")
+            path = (f"{_fname_part(folder)}/" if folder else "") + base
+            if path.lower() in used:
+                path += "_" + re.sub(r"[^0-9]", "", m["ts"])[:12]
+            k, cand = 2, path
+            while cand.lower() in used:
+                cand, k = f"{path}_{k}", k + 1
+            used.add(cand.lower())
+            z.writestr(cand + (f".{ext}" if ext else ""), data)
+    return buf.getvalue()
+
+
+def submissions_export_ui(a, subf, cls, cat_asgs, key):
+    """Nút chuẩn bị rồi tải: Word (dễ đọc), ZIP của bài này, ZIP của mọi bài trong mục."""
+    only_last = st.checkbox(tx("Chỉ lấy bài nộp mới nhất của mỗi em", "Latest submission per student only"), value=True, key=f"{key}_last")
+    files = _latest_per_student(subf) if only_last else sorted(subf, key=lambda m: (_sub_label(m)[1].lower(), _sub_label(m)[0].lower(), m["ts"]))
+    sig = (a["id"], only_last, tuple(m["id"] for m in files))
+    ck = f"_exp_{key}"
+    c1, c2 = st.columns(2)
+    if c1.button(tx("📄 Chuẩn bị Word + ZIP của bài này", "📄 Prepare Word + ZIP for this assignment"), key=f"{key}_prep"):
+        try:
+            with st.spinner(tx("Đang đọc các tệp…", "Reading files…")):
+                data = cr.read_files_bulk(cur_auth(), files)
+                items = [(m, data[m["id"]]) for m in files if m["id"] in data]
+                st.session_state[ck] = {"sig": sig, "n": len(items),
+                                        "docx": build_submissions_docx(a["title"], cls, items),
+                                        "zip": build_submissions_zip([("", m, d) for m, d in items])}
+        except (OSError, cr.Denied) as e:
+            st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+        except ImportError:
+            st.error(tx("Máy chủ chưa cài python-docx. Thêm dòng python-docx vào requirements.txt rồi khởi động lại app.", "python-docx is not installed (add it to requirements.txt)."))
+    ex = st.session_state.get(ck)
+    if ex and ex["sig"] == sig:
+        stem = f"{_fname_part(cls)}_{_fname_part(a['title'])}"
+        d1, d2 = st.columns(2)
+        d1.download_button(tx(f"⬇️ Tải Word ({ex['n']} bài)", f"⬇️ Download Word ({ex['n']})"), ex["docx"], file_name=f"{stem}.docx",
+                           mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", key=f"{key}_dw")
+        d2.download_button(tx(f"⬇️ Tải ZIP ({ex['n']} tệp, tên Tên_Lớp)", f"⬇️ Download ZIP ({ex['n']} files)"), ex["zip"], file_name=f"{stem}.zip", mime="application/zip", key=f"{key}_dz")
+    elif ex:
+        st.caption(tx("Danh sách bài nộp đã thay đổi, bấm Chuẩn bị lại.", "Submissions changed, prepare again."))
+    if len(cat_asgs) > 1 and c2.button(tx("📦 Chuẩn bị ZIP tất cả bài trong mục này", "📦 Prepare ZIP of every assignment here"), key=f"{key}_prepall"):
+        try:
+            with st.spinner(tx("Đang gom bài nộp của cả mục…", "Collecting…")):
+                per = [(x, cr.list_files(cur_auth(), x["id"], kind=cr.SUBF)) for x in cat_asgs]
+                per = [(x, _latest_per_student(f) if only_last else f) for x, f in per if f]
+                data = cr.read_files_bulk(cur_auth(), [m for _, f in per for m in f])
+                ents = [(f"{x['title']} ({x['created'][:10]})", m, data[m["id"]]) for x, f in per for m in f if m["id"] in data]
+                st.session_state[ck + "_all"] = {"n": len(ents), "zip": build_submissions_zip(ents)} if ents else {"n": 0}
+        except (OSError, cr.Denied) as e:
+            st.error(str(e) if isinstance(e, cr.Denied) else hs.last_error)
+    ea = st.session_state.get(ck + "_all")
+    if ea is not None and len(cat_asgs) > 1:
+        if ea["n"]:
+            st.download_button(tx(f"⬇️ Tải ZIP tất cả ({ea['n']} tệp, mỗi bài một thư mục)", f"⬇️ Download all ({ea['n']} files)"), ea["zip"],
+                               file_name=f"{_fname_part(cls)}_tat_ca_bai_nop.zip", mime="application/zip", key=f"{key}_dall")
+        else:
+            st.caption(tx("Chưa có tệp nộp nào trong mục này.", "No submitted files in this section yet."))
+
+
 def teacher_results_ui(cat=cr.TEST):
     """Kết quả học sinh theo loại bài: cat = kiểm tra hoặc luyện tập."""
     ttl = tx("kiểm tra", "tests") if cat == cr.TEST else tx("luyện tập", "practice")
@@ -10281,6 +10413,8 @@ def teacher_results_ui(cat=cr.TEST):
         subf = []
     with st.expander(tx(f"📥 Tệp học sinh nộp ({len(subf)})", f"📥 Files submitted by students ({len(subf)})"), expanded=bool(subf)):
         if subf:
+            submissions_export_ui(a, subf, cls, asgs, f"tx_{cat}_{a['id']}")
+            st.divider()
             file_rows_ui(subf, f"tf_{a['id']}", can_delete=True, show_student=True)
         else:
             st.caption(tx("Chưa có học sinh nào nộp tệp.", "No student has submitted a file yet."))
