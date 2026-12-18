@@ -10371,6 +10371,46 @@ def teacher_assign_ui():
         st.caption(tx("Chưa có bài nào.", "Nothing here yet."))
     for a in sub:                                   # cũ và mới cùng một danh sách, mới nhất trước
         _row(a)
+    bank_added_view_ui()
+
+
+def bank_added_view_ui():
+    """Xem toàn bộ chất đã thêm vào ngân hàng (kể cả dòng SMILES lỗi), đặt dưới danh sách Bài đã giao."""
+    try:
+        raw = hs.tbl_read(BANK_TABLE, BANK_HEAD, force=True)
+    except OSError:
+        st.error(hs.last_error)
+        return
+    rows = []
+    for r in raw:
+        r = list(r) + [""] * 4
+        nm, smi, al, ts = r[0].strip(), r[1].strip(), r[2].strip(), r[3].strip()
+        if not (nm or smi):
+            continue
+        mol = Chem.MolFromSmiles(smi) if smi else None
+        rows.append((nm, smi, al, ts, mol))
+    st.markdown("#### " + tx("Chất đã thêm vào ngân hàng", "Compounds added to the bank"))
+    st.caption(tx(f"Lưu ở: {'Google Sheets (giữ lâu dài)' if hs.backend_name() == 'Google Sheets' else 'tệp cục bộ (có thể mất khi app khởi động lại)'}. Chất thêm ở mục \"Quản lý ngân hàng chất\" ở trên sẽ hiện tại đây.",
+                  f"Stored in: {'Google Sheets (persistent)' if hs.backend_name() == 'Google Sheets' else 'local file (may be lost on restart)'}. Compounds added in the bank manager above appear here."))
+    if not rows:
+        st.info(tx("Chưa có chất nào được thêm. Nếu bạn đã thêm mà không thấy, có thể dữ liệu đã mất khi app khởi động lại "
+                   "(chưa cấu hình Google Sheets) hoặc chưa bấm nút Thêm chất.",
+                   "No compounds added yet. If you added some and they are missing, the data may have been lost on restart "
+                   "(Google Sheets not configured) or the Add button was not pressed."))
+        return
+    bad = [x for x in rows if x[4] is None]
+    with st.expander(tx(f"🧪 Chất đã thêm ({len(rows) - len(bad)})", f"🧪 Added compounds ({len(rows) - len(bad)})"), expanded=True):
+        for i, (nm, smi, al, ts, mol) in enumerate(rows):
+            if mol is None:
+                continue
+            c1, c2 = st.columns([1, 3], vertical_alignment="center")
+            c1.image(Draw.MolToImage(mol, size=(220, 150)))
+            c2.markdown(f"**{html.escape(nm)}** · {pretty(formula_of(mol))}\n\n`{smi}`"
+                        + (f"\n\n{tx('Tên khác', 'Other names')}: {html.escape(al)}" if al else "")
+                        + (f"\n\n🕒 {ts}" if ts else ""))
+    if bad:
+        st.warning(tx(f"⚠️ {len(bad)} dòng có SMILES không hợp lệ nên không dùng được: ", f"⚠️ {len(bad)} rows have invalid SMILES and are ignored: ")
+                   + "; ".join(f"{x[0]} (`{x[1]}`)" for x in bad))
 
 
 def _tests_overview(cls, tests, cat):
