@@ -155,7 +155,13 @@ def get_client():
 
 
 def to_jpeg(file_bytes: bytes, max_side: int = 1400) -> bytes:
-    img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+    img = Image.open(io.BytesIO(file_bytes))
+    try:
+        from PIL import ImageOps
+        img = ImageOps.exif_transpose(img)
+    except Exception:
+        pass
+    img = img.convert("RGB")
     img.thumbnail((max_side, max_side))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85)
@@ -438,12 +444,6 @@ def render(r: dict, from_image: bool):
         if r.get("tinh_tan"):
             _tt = r["tinh_tan"]
             st.markdown("**Tính tan:** " + (" ".join(str(x) for x in _tt) if isinstance(_tt, list) else str(_tt)))
-    _dc = r.get("doi_chieu")
-    if from_image and _dc:
-        if _dc.get("khop"):
-            st.success("✅ Hai bộ đọc ảnh (AI và DECIMER) cho cùng một cấu trúc.")
-        else:
-            st.warning(f"⚠️ Hai bộ đọc ảnh khác nhau: AI đọc {_dc.get('ct_ai')}, DECIMER đọc {_dc.get('ct_decimer')} ({_dc.get('decimer')}). Hãy kiểm tra lại với hình gốc.")
     if from_image and isinstance(r.get("do_tin_cay"), (int, float)):
         p = max(0.0, min(1.0, float(r["do_tin_cay"])))
         st.progress(p, text=f"Độ tin cậy nhận dạng: {round(p * 100)}%")
@@ -2816,8 +2816,10 @@ Quy tắc:
 - H được nối bằng NÉT RIÊNG (công thức khai triển): PHẢI tạo một đối tượng "H" riêng và một liên kết với bậc đúng bằng số nét đã vẽ (hai nét song song là bậc 2, kể cả khi nối với H). Không cộng các H này vào "h".
 - H viết liền trong công thức thu gọn (CH3, OH): ghi vào "h" (CH3 thì h=3), không tạo đối tượng H. Không làm tròn theo hóa trị. Không ghi H nào thì "h":null.
 - Mỗi liên kết giữa hai nguyên tử là [id1,id2,bậc], bậc 1, 2 hoặc 3 tính theo số nét song song.
+- Chữ trong hình (CH3, OH, NH2...) có thể bị XOAY hoặc LỘN NGƯỢC do ảnh chụp nghiêng: hãy xoay lại trong đầu rồi đọc. Nhóm viết liền "CH3" bị xoay rất giống "OH3": nguyên tử O không thể mang 3 H, nên đó là C với h=3.
+- Bỏ qua mọi thứ không thuộc công thức: nền họa tiết, chữ trang trí, nét hoặc chữ bị cắt ở mép ảnh (ví dụ một chữ N dở dang ở góc). Chỉ chép nguyên tử thuộc cùng một công thức chính.
 - Vòng benzen vẽ có vòng tròn bên trong: ghi 6 nguyên tử C và các liên kết xen kẽ bậc 1 và 2.
-- Trước khi trả lời, ĐẾM từng vòng trong hình (đếm đỉnh, kể cả nguyên tử N, O trong vòng) và ghi số nguyên tử của mỗi vòng vào khóa "vong", ví dụ naphtalen là [6,6], chất có một vòng benzen nối với một vòng 5 cạnh là [5,6]. Hình không có vòng thì "vong":[]. Đồ thị atoms/bonds phải khớp đúng các số này.
+- Trước khi trả lời, ĐẾM từng vòng trong hình (đếm đỉnh, kể cả nguyên tử N, O trong vòng) và ghi số nguyên tử của mỗi vòng vào khóa "vong", ví dụ nicotin là [6,5]. Hình không có vòng thì "vong":[]. Đồ thị atoms/bonds phải khớp đúng các số này.
 Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"vong":[6,5],"ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
 
 
@@ -2828,6 +2830,9 @@ VN_EL = {"H": "hiđro", "C": "cacbon", "O": "oxi", "N": "nitơ", "Cl": "clo", "B
 def _graph(g):
     A = {a["id"]: dict(a, el=str(a.get("el", "C")).strip().capitalize()) for a in g.get("atoms") or []}
     B = [[b[0], b[1], int(b[2])] for b in g.get("bonds") or [] if b[0] != b[1]]
+    for i, a in A.items():   # nhãn CH3 viết ngược/xoay dễ bị đọc thành "OH3": O gắn đúng 1 nét đơn mà có 3 H thì thực chất là CH3
+        if a["el"] == "O" and a.get("h") == 3 and [o for x, y, o in B if i in (x, y)] == [1]:
+            a["el"] = "C"
     return A, B
 
 
@@ -2972,80 +2977,6 @@ RECHECK_NOTE = ("\n\nLƯU Ý: đếm lại thật kỹ từng đỉnh của mỗ
                 "Vẫn chép đúng như hình, không sửa hóa trị.")
 
 
-
-RING_PROMPT = ("Nhìn ảnh công thức cấu tạo viết tay. CHỈ làm một việc: đếm các vòng. Với MỖI vòng, đi một lượt quanh vòng và liệt kê "
-               "từng đỉnh theo thứ tự (ghi 'N', 'O' nếu đỉnh là nguyên tử đó, ghi 'C' cho mỗi góc hoặc đầu nét còn lại), mỗi đỉnh đúng một lần, "
-               "rồi mới ghi số đỉnh. Chỗ nét vẽ bị gấp khúc nhẹ hoặc thừa một nét nhỏ chỉ là nét tay, không phải thêm đỉnh. "
-               "Nét nối ra ngoài vòng (nhóm thế, nhánh) không phải đỉnh của vòng. "
-               'Trả về JSON: {"vong":[{"cac_dinh":["N","C","C","C","C"],"so_dinh":5}]}. Không có vòng thì {"vong":[]}.')
-
-
-def _ring_read(jpg, temperature, cache):
-    r = ask_ai([jpg, RING_PROMPT], temperature=temperature, lang_note=False, cache=cache)
-    out = []
-    for v in (r.get("vong") or []):
-        dinh = v.get("cac_dinh")
-        n = len(dinh) if isinstance(dinh, list) and dinh else v.get("so_dinh")
-        out.append(int(n))
-    return sorted(out)
-
-
-def ring_vote(img):
-    """Số đỉnh của từng vòng, đếm độc lập 3 lần (mỗi đỉnh phải được liệt kê) rồi lấy kết quả xuất hiện nhiều nhất.
-    Trả về None nếu không đọc được hoặc ba lần đều khác nhau."""
-    jpg = types.Part.from_bytes(data=to_jpeg(img, 1800), mime_type="image/jpeg")
-    reads = []
-    for t, c in ((0, True), (0.3, False), (0.6, False)):
-        try:
-            reads.append(tuple(_ring_read(jpg, t, c)))
-        except Exception:
-            continue
-    if not reads:
-        return None
-    best = max(set(reads), key=reads.count)
-    return list(best) if reads.count(best) >= 2 or len(reads) == 1 else None
-
-
-
-DBL_PROMPT = ("Nhìn ảnh công thức cấu tạo viết tay. CHỈ làm một việc: đếm các liên kết ĐÔI (hai nét song song) và liên kết BA. "
-              "Đi lần lượt qua từng liên kết trong hình, liệt kê MỖI liên kết đôi một lần (ví dụ 'C=C trong vòng', 'C=O', 'C=N trong vòng'), "
-              "rồi mới ghi tổng. Một nét ngắn vẽ song song bên trong cạnh của vòng là nối đôi của cạnh đó, kể cả khi nét rất ngắn hoặc hơi lệch. "
-              "Vòng có đường tròn bên trong tính là 3 liên kết đôi. Cạnh chỉ có một nét là liên kết đơn, không đếm. "
-              'Trả về JSON: {"cac_lien_ket_doi":["C=C trong vòng","..."],"so_doi":số,"so_ba":số}.')
-
-
-def _dbl_read(jpg, temperature, cache):
-    r = ask_ai([jpg, DBL_PROMPT], temperature=temperature, lang_note=False, cache=cache)
-    lst = r.get("cac_lien_ket_doi")
-    nd = len(lst) if isinstance(lst, list) else int(r.get("so_doi"))
-    return (nd, int(r.get("so_ba") or 0))
-
-
-def dbl_vote(img):
-    """(số liên kết đôi, số liên kết ba) trong hình, đếm độc lập 3 lần, lấy kết quả xuất hiện từ 2 lần trở lên. None nếu không chắc."""
-    jpg = types.Part.from_bytes(data=to_jpeg(img, 1800), mime_type="image/jpeg")
-    reads = []
-    for t, c in ((0, True), (0.3, False), (0.6, False)):
-        try:
-            reads.append(_dbl_read(jpg, t, c))
-        except Exception:
-            continue
-    if not reads:
-        return None
-    best = max(set(reads), key=reads.count)
-    return best if reads.count(best) >= 2 or len(reads) == 1 else None
-
-
-def _bond_counts(g):
-    """(số liên kết đôi, số liên kết ba) giữa các nguyên tử không phải H trong đồ thị."""
-    try:
-        A, B = _graph(g)
-        nh = [(x, y, o) for x, y, o in B if A[x]["el"] != "H" and A[y]["el"] != "H"]
-        return (sum(o == 2 for _, _, o in nh), sum(o == 3 for _, _, o in nh))
-    except Exception:
-        return None
-
-
 def transcribe_student(img, full=False):
     jpg = types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg")
     reads = []
@@ -3069,98 +3000,8 @@ def transcribe_student(img, full=False):
         ok_first = {smi_: not _graph_suspect(g_) for smi_, g_ in reads}
         best = max(reads, key=lambda t: (count[t[0]], ok_first[t[0]]))
         r = best[1]
-    # Kiểm tra độc lập số đỉnh từng vòng: AI từng đếm nhầm vòng 5 cạnh thành 6 cạnh nhưng khai và vẽ đồ thị nhất quán nên không bị bắt.
-    try:
-        want = ring_vote(img)
-    except Exception:
-        want = None
-    if want is not None and _ring_sizes(r) != want:
-        fixed_ok = False
-        hint = (f"\n\nLƯU Ý QUAN TRỌNG: đã đếm riêng từng đỉnh và xác định ảnh có các vòng với số đỉnh lần lượt là {want}. "
-                "Đồ thị atoms/bonds và khóa \"vong\" phải khớp đúng các số này. Đếm lại từng đỉnh của mỗi vòng, vẫn chép đúng như hình.")
-        for t in (0.2, 0.5):
-            try:
-                r2 = ask_ai([jpg, GRAPH_PROMPT + hint], temperature=t, lang_note=False, cache=False)
-                graph_to_smiles(r2)
-            except Exception:
-                continue
-            if _ring_sizes(r2) == want:
-                r, fixed_ok = r2, True
-                break
-        old_note = (r.get("ghi_chu") or "").strip()
-        msg = (f"Đã đọc lại cho khớp số đỉnh các vòng {want}." if fixed_ok
-               else f"Cảnh báo: số đỉnh các vòng đếm riêng là {want} nhưng cấu trúc dựng ra là {_ring_sizes(r)}. Hãy kiểm tra lại các vòng so với hình gốc.")
-        r["ghi_chu"] = (old_note + " " + msg).strip()
-    # Kiểm tra độc lập số liên kết đôi/ba: AI từng bỏ sót các nét đôi ngắn trong vòng piridin (chỉ giữ lại C=N), làm công thức sai (C10H18N2).
-    try:
-        wb = dbl_vote(img)
-    except Exception:
-        wb = None
-    if wb is not None and _bond_counts(r) != wb:
-        ok2 = False
-        rs = _ring_sizes(r)
-        hint = (f"\n\nLƯU Ý QUAN TRỌNG: đã đếm riêng và xác định hình có {wb[0]} liên kết đôi và {wb[1]} liên kết ba (mỗi cặp nét song song là một liên kết đôi, "
-                "kể cả nét ngắn bên trong cạnh của vòng). Danh sách bonds phải có đúng số liên kết bậc 2 và bậc 3 này"
-                + (f", và các vòng vẫn phải có số đỉnh {rs}" if rs else "") + ". Đếm lại từng cạnh, vẫn chép đúng như hình.")
-        for t in (0.2, 0.5):
-            try:
-                r2 = ask_ai([jpg, GRAPH_PROMPT + hint], temperature=t, lang_note=False, cache=False)
-                graph_to_smiles(r2)
-            except Exception:
-                continue
-            if _bond_counts(r2) == wb and (want is None or _ring_sizes(r2) == want):
-                r, ok2 = r2, True
-                break
-        old_note = (r.get("ghi_chu") or "").strip()
-        msg = (f"Đã đọc lại cho khớp số liên kết đôi ({wb[0]}) và ba ({wb[1]})." if ok2
-               else f"Cảnh báo: đếm riêng thấy {wb[0]} liên kết đôi và {wb[1]} liên kết ba nhưng cấu trúc dựng ra có {_bond_counts(r)}. Hãy kiểm tra lại các nét đôi so với hình gốc.")
-        r["ghi_chu"] = (old_note + " " + msg).strip()
     smi = graph_to_smiles(r)
     return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
-
-
-
-# ---------- DECIMER: bộ đọc thứ hai (nhận dạng cấu trúc hóa học chuyên dụng, có học nét vẽ tay) ----------
-# Tùy chọn: chưa cài decimer thì app vẫn chạy bình thường, chỉ không có bước đối chiếu.
-@st.cache_resource
-def _decimer_fn():
-    try:
-        from DECIMER import predict_SMILES
-        return predict_SMILES
-    except Exception:
-        return None
-
-
-def decimer_smiles(img_bytes):
-    """SMILES do DECIMER đọc từ ảnh, hoặc None nếu chưa cài / lỗi. Không bao giờ làm app dừng."""
-    fn = _decimer_fn()
-    if fn is None:
-        return None
-    try:
-        import tempfile, os
-        im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-        im.thumbnail((1400, 1400))
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-            im.save(f, "PNG")
-            path = f.name
-        try:
-            smi = (fn(path) or "").strip()
-        finally:
-            os.unlink(path)
-        m = Chem.MolFromSmiles(smi) if smi else None
-        return Chem.MolToSmiles(m, isomericSmiles=False) if m is not None else None
-    except Exception:
-        return None
-
-
-def _canon(smi):
-    m = Chem.MolFromSmiles(smi or "")
-    return Chem.MolToSmiles(m, isomericSmiles=False) if m is not None else None
-
-
-def _mol_formula(smi):
-    m = Chem.MolFromSmiles(smi or "")
-    return rdMolDescriptors.CalcMolFormula(m) if m is not None else None
 
 
 def analyze_image_strict(img):
@@ -3174,21 +3015,6 @@ def analyze_image_strict(img):
     if note:
         old = res.get("luu_y") or []
         res["luu_y"] = ([old] if isinstance(old, str) else list(old)) + [note]
-    # Đối chiếu với DECIMER: hai bộ đọc độc lập cho cùng cấu trúc thì tin cậy, khác nhau thì báo để người dùng xem lại.
-    try:
-        raw = img if isinstance(img, (bytes, bytearray)) else None
-        dsmi = decimer_smiles(raw) if raw else None
-    except Exception:
-        dsmi = None
-    if dsmi and smi:
-        same = _canon(dsmi) == _canon(smi)
-        res["doi_chieu"] = {"decimer": dsmi, "khop": same,
-                            "ct_ai": _mol_formula(smi), "ct_decimer": _mol_formula(dsmi)}
-        if not same:
-            old = res.get("luu_y") or []
-            res["luu_y"] = ([old] if isinstance(old, str) else list(old)) + [
-                f"Hai bộ đọc ảnh cho kết quả khác nhau: AI đọc {_mol_formula(smi)} ({smi}), "
-                f"DECIMER đọc {_mol_formula(dsmi)} ({dsmi}). Hãy so với hình gốc và sửa SMILES nếu cần."]
     msgs, atoms, bonds = graph_errors(g)
     if smi and msgs:
         res["sai"] = {"msgs": msgs, "anh": circle_errors(img, g, atoms, bonds)}
