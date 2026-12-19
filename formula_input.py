@@ -196,6 +196,7 @@ _BANK = {
     "CH4N2O": ("NC(N)=O", "ure", False), "C2H3N": ("CC#N", "axetonitrin", False),
     "C3H4O2": ("C=CC(=O)O", "axit acrylic", True), "C2H2O4": ("OC(=O)C(O)=O", "axit oxalic", False),
     "CO": ("[C-]#[O+]", "cacbon monoxit", False), "CO2": ("O=C=O", "cacbon đioxit", False),
+    "C10H14N2": ("CN1CCCC1c1cccnc1", "nicotin", False),
 }
 
 
