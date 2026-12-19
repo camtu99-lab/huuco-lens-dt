@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head><body style="margin:0">
+<script>
+// Thành phần Streamlit viết tay: báo cho app biết thiết bị thật sự là điện thoại hay máy tính.
+function send(type, extra) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: "streamlit:" + type }, extra || {}), "*"); }
+let last = null, timer = null;
+function detect() {
+  let w = 1200, coarse = false, sw = 1200;
+  try { w = window.parent.innerWidth; coarse = window.parent.matchMedia("(pointer:coarse)").matches; } catch (e) { w = window.innerWidth; }
+  try { sw = Math.min(screen.width, screen.height); } catch (e) {}
+  // điện thoại: cửa sổ hẹp, hoặc màn cảm ứng nhỏ (kể cả khi trình duyệt bật "Trang web cho máy tính")
+  return (w <= 700 || (coarse && sw <= 600)) ? "phone" : "desktop";
+}
+function report() { const m = detect(); if (m !== last) { last = m; send("setComponentValue", { value: m, dataType: "json" }); } }
+window.addEventListener("message", e => { if ((e.data || {}).type === "streamlit:render") { report(); } });
+try { window.parent.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(report, 400); }); } catch (e) {}
+send("componentReady", { apiVersion: 1 });
+send("setFrameHeight", { height: 0 });
+</script></body></html>

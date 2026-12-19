@@ -6202,7 +6202,10 @@ def _sheet_split_wanted(au, a, atts):
 
 
 def _default_ui_mode():
-    """Đoán thiết bị từ trình duyệt: điện thoại/máy tính bảng nhỏ -> 'phone', còn lại -> 'desktop'."""
+    """Thiết bị thật do trình duyệt báo (viewport_component); chưa có thì đoán theo User-Agent."""
+    vp = st.session_state.get("_vp")
+    if vp in ("phone", "desktop"):
+        return vp
     try:
         ua = st.context.headers.get("User-Agent", "") or ""
     except Exception:
@@ -6211,11 +6214,62 @@ def _default_ui_mode():
 
 
 _PHONE_CSS = """<style>
-.block-container{padding:0.7rem 0.6rem 3rem 0.6rem !important;}
+html{font-size:14.5px !important}
+.block-container{padding:2.8rem 0.7rem 3rem 0.7rem !important;max-width:480px !important;margin-left:auto !important;margin-right:auto !important}
+[data-testid="stHorizontalBlock"]{flex-wrap:wrap !important}
+[data-testid="stHorizontalBlock"]>[data-testid="stColumn"]{min-width:calc(100% - 1rem) !important;flex:1 1 calc(100% - 1rem) !important}
+[data-testid="stDataFrame"]{max-width:100%;overflow-x:auto}
+.stTabs [data-baseweb="tab-list"]{overflow-x:auto}
 div[role="radiogroup"] label{padding:.45rem .9rem !important;font-size:1.08rem !important;}
 div[data-testid="stForm"] button[kind="primaryFormSubmit"], div[data-testid="stFormSubmitButton"] button{width:100%;padding:.7rem 1rem;font-size:1.1rem;}
 .stTabs [data-baseweb="tab"]{font-size:1.05rem;padding:.7rem 1rem;}
 </style>"""
+
+
+def _unwrap_mobile_media(css):
+    """Lấy phần bên trong các khối @media(max-width:560..900px){...} để áp dụng vô điều kiện (chế độ Điện thoại bắt buộc)."""
+    out = []
+    for m in re.finditer(r"@media\s*\(\s*max-width\s*:\s*(\d+)px\s*\)\s*\{", css):
+        if not 560 <= int(m.group(1)) <= 900:
+            continue
+        i, depth = m.end(), 1
+        while i < len(css) and depth:
+            depth += {"{": 1, "}": -1}.get(css[i], 0)
+            i += 1
+        out.append(css[m.end():i - 1])
+    return "".join(out)
+
+
+_st_markdown_orig = st.markdown
+
+
+def _st_markdown_phone(body, *a, **k):
+    """Ở chế độ Điện thoại, mọi <style> có @media(max-width) đều được kèm bản áp dụng luôn, không phụ thuộc độ rộng cửa sổ."""
+    try:
+        if isinstance(body, str) and "@media" in body and "<style" in body and _ui_mode() == "phone":
+            extra = _unwrap_mobile_media(body)
+            if extra:
+                body = body + "<style>" + extra + "</style>"
+    except Exception:
+        pass
+    return _st_markdown_orig(body, *a, **k)
+
+
+st.markdown = _st_markdown_phone
+
+
+def _viewport_component():
+    import os
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "viewport_component")
+    if not os.path.isfile(os.path.join(d, "index.html")):
+        return None
+    try:
+        return components.declare_component("molsnap_viewport", path=d)
+    except Exception:
+        return None
+
+
+_VP_CMP = _viewport_component()
 
 
 def _ui_mode():
@@ -12719,6 +12773,11 @@ with st.sidebar:
     st.selectbox("🖥️ " + tx("Giao diện", "Layout"), _ui_opts, key=_ui_wk,
                  on_change=lambda k=_ui_wk: st.session_state.__setitem__("_ui_pref", st.session_state[k]),
                  format_func=lambda v: {"auto": tx("Tự động", "Auto"), "desktop": tx("💻 Máy tính", "💻 Computer"), "phone": tx("📱 Điện thoại", "📱 Phone")}[v])
+if _VP_CMP is not None:                                     # đo màn hình thật để chế độ "Tự động" đúng
+    with st.sidebar:
+        _vp_val = _VP_CMP(key="vp_detect", default=None)
+    if _vp_val in ("phone", "desktop"):
+        st.session_state["_vp"] = _vp_val
 if _ui_mode() == "phone":                                   # giao diện điện thoại: chữ/nút to, lề gọn, áp dụng cho cả app
     st.markdown(_PHONE_CSS, unsafe_allow_html=True)
 
