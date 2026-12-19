@@ -2804,7 +2804,6 @@ BANK = [
     ("glyxin", "NCC(=O)O", ["axit aminoaxetic"]), ("alanin", "CC(N)C(=O)O", ["axit 2-aminopropanoic"]),
     ("đimetyl ete", "COC", []), ("đietyl ete", "CCOCC", []), ("etyl clorua", "CCCl", ["cloetan"]),
     ("clorofom", "ClC(Cl)Cl", ["triclometan"]),
-    ("nicotin", "CN1CCCC1c1cccnc1", ["nicotine", "3-(1-metylpyrrolidin-2-yl)pyriđin"]),
 ]
 
 GRAPH_PROMPT = RULES + """
