@@ -57,6 +57,9 @@ ALLOWED_EXT = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
 IMG_EXT = {"png", "jpg", "jpeg"}
 MAX_IMG_RAW = 20_000_000      # ảnh gốc tối đa 20 MB, sẽ được nén xuống dưới MAX_FILE
 ATT, SUBF = "att", "sub"      # tệp giáo viên đính kèm / tệp học sinh nộp
+HW, HW_AID = "hw", "hw"       # ảnh công thức viết tay học sinh gửi ở tab Công thức (không thuộc bài giao nào)
+HW_BYTES = 350_000            # byte; mỗi ảnh viết tay được nén xuống dưới mức này (đủ rõ nét chữ, nhẹ cho Google Sheets)
+HW_MAX = 40                   # số ảnh tối đa giữ cho mỗi học sinh; vượt thì xóa ảnh cũ nhất
 KEYF = "key"                  # ảnh đáp án mẫu tự luận (giáo viên tải lên, học sinh không thấy); cột học_sinh lưu "tl<số câu>"
 KEY_IMG_MAX = 5               # số ảnh đáp án mẫu tối đa cho mỗi câu tự luận
 TOKEN_DAYS = 14
@@ -762,7 +765,7 @@ def size_limit(name):
     return MAX_IMG_RAW if ext_of(name) in IMG_EXT else MAX_FILE
 
 
-def shrink_image(name, data):
+def shrink_image(name, data, target=None):
     """Nén ảnh png/jpg lớn xuống dưới MAX_FILE: xoay đúng chiều, thu nhỏ dần, lưu JPEG. Trả về (tên, dữ liệu, mime)."""
     from io import BytesIO
     from PIL import Image, ImageOps
@@ -778,7 +781,7 @@ def shrink_image(name, data):
         im = bg
     else:
         im = im.convert("RGB")
-    target = int(IMG_STORE * 0.9)
+    target = target or int(IMG_STORE * 0.9)
     side = 2000
     while True:
         w = im.copy()
@@ -910,6 +913,62 @@ def _purge_files(pred):
     hs.tbl_write("files", FILE_H, [r for r in rows if _pad(r)[0] not in gone])
     data = hs.tbl_read("filedata", DATA_H, force=True)
     hs.tbl_write("filedata", DATA_H, [r for r in data if (r + [""])[0] not in gone])
+
+
+# ---------------- Ảnh công thức viết tay của học sinh ----------------
+def add_hw_photo(auth, data, now, label=""):
+    """Học sinh lưu ảnh công thức viết tay vừa gửi phân tích. Nén dưới HW_BYTES, giữ tối đa HW_MAX ảnh mới nhất. Trả về id tệp."""
+    if not is_student(auth):
+        raise Denied("Cần đăng nhập học sinh để lưu ảnh.")
+    if not data:
+        raise Denied("Ảnh rỗng.")
+    if len(data) > MAX_IMG_RAW:
+        raise Denied("Ảnh quá lớn.")
+    stamp = re.sub(r"\D", "", now)[:12] or "anh"
+    name, data, mime = shrink_image(f"ctpt_{stamp}.jpg", data, target=HW_BYTES)
+    name = safe_name((name.rsplit(".", 1)[0] + "__" + (label or "")).strip("_")[:60] + ".jpg") if label else name
+    who = auth["key"]
+    mine = sorted((m for m in (_file_meta(r) for r in hs.tbl_read("files", FILE_H, force=True))
+                   if m["kind"] == HW and hs.slug(m["student"]) == hs.slug(who) and m["code"] == auth["cls"]), key=lambda m: m["ts"])
+    if len(mine) >= HW_MAX:
+        old = {m["id"] for m in mine[:len(mine) - HW_MAX + 1]}
+        _purge_files(lambda r: r[0] in old)
+    fid = secrets.token_hex(5)
+    b64 = base64.b64encode(data).decode("ascii")
+    hs.tbl_append_many("filedata", DATA_H, [[fid, i, b64[o:o + CHUNK]] for i, o in enumerate(range(0, len(b64), CHUNK))])
+    hs.tbl_append("files", FILE_H, [fid, HW_AID, auth["cls"], who, HW, name, mime, len(data), now])
+    return fid
+
+
+def list_hw_photos(auth, who=None, force=False):
+    """Danh sách ảnh viết tay (mới nhất trước). Học sinh chỉ thấy ảnh của mình; giáo viên chỉ định học sinh `who`."""
+    if is_teacher(auth):
+        _need_who(auth, who)
+    elif is_student(auth):
+        who = auth["key"]
+    else:
+        raise Denied("Cần đăng nhập.")
+    out = list_files(auth, HW_AID, kind=HW, student=who, force=force)
+    return sorted(out, key=lambda m: m["ts"], reverse=True)
+
+
+def read_hw_photo(auth, fid):
+    """(meta, bytes) của một ảnh viết tay nếu được phép xem."""
+    meta, data = read_file(auth, fid)
+    if meta["kind"] != HW:
+        raise Denied("Không phải ảnh công thức viết tay.")
+    if is_teacher(auth):
+        _need_who(auth, meta["student"])
+    return meta, data
+
+
+def delete_hw_photo(auth, fid):
+    """Chỉ giáo viên xóa ảnh (giống lịch sử tra cứu: học sinh không tự xóa)."""
+    _need_teacher(auth)
+    meta = next((_file_meta(r) for r in hs.tbl_read("files", FILE_H, force=True) if _pad(r)[0] == fid), None)
+    if meta and meta["kind"] == HW:
+        _need_who(auth, meta["student"])
+        _purge_files(lambda r: r[0] == fid)
 
 
 # ---------------- Phiếu trả lời (trắc nghiệm / đúng-sai / trả lời ngắn) ----------------
@@ -2212,6 +2271,8 @@ def recent_activity(auth, limit=12, force=False):
 def delete_history(auth, who):
     _need_who(auth, who)
     hs.delete(who)
+    sl = hs.slug(who)
+    _purge_files(lambda r: r[4] == HW and hs.slug(r[3]) == sl)   # xóa cả ảnh công thức viết tay của học sinh này
 
 
 def progress(assignment, subs):

@@ -7855,11 +7855,58 @@ def _log_result():
         # Công thức sai hóa trị (vd. C nối 5 nét) thì RDKit không dựng được phân tử nên không có công thức phân tử.
         # Trước đây trường hợp này không được ghi nên giáo viên không thấy em nào sai; nay ghi bằng chính SMILES em vẽ.
         label = num["formula"] if num else smi
+        _fid = st.session_state.get("_hw_fid")
+        _p = {"smi": smi, **({"fid": _fid} if _fid else {})}   # fid: ảnh gốc trong kho ảnh viết tay
         if st.session_state.get("_photo_thumb"):
-            log_result(label, "Công thức", {}, extra={"smi": smi})   # lưu cả ảnh học sinh đưa lên
+            log_result(label, "Công thức", {}, extra=_p)   # lưu cả ảnh học sinh đưa lên
         else:
-            add_history(label, "Công thức", {"smi": smi})
+            add_history(label, "Công thức", _p)
     st.session_state.pop("_photo_thumb", None)
+    st.session_state.pop("_hw_fid", None)
+
+
+def _save_hw_photo(img):
+    """Học sinh đã đăng nhập: lưu ảnh công thức viết tay vào kho riêng (giáo viên xem lại, học sinh xem lại ở mục Ảnh em đã gửi).
+    Lỗi lưu (Sheets/ổ đĩa tạm lỗi) không chặn việc phân tích."""
+    st.session_state.pop("_hw_fid", None)
+    st.session_state.pop("_hw_list", None)   # danh sách ảnh trong mục xem lại đã cũ
+    if not student_name():
+        return
+    try:
+        st.session_state["_hw_fid"] = cr.add_hw_photo(cur_auth(), img, _now().strftime("%Y-%m-%d %H:%M"))
+    except (OSError, cr.Denied):
+        pass
+
+
+def _hw_gallery_ui():
+    """Mục xem lại các ảnh công thức viết tay mình đã gửi (chỉ học sinh đã đăng nhập). Chỉ gọi Google Sheets khi bấm."""
+    au = cur_auth()
+    with st.expander(tx("🗂️ Ảnh công thức em đã gửi", "🗂️ Formula photos I sent")):
+        if st.button(tx("Tải danh sách ảnh", "Load my photos"), key="hw_load"):
+            try:
+                st.session_state["_hw_list"] = cr.list_hw_photos(au, force=True)
+            except (OSError, cr.Denied):
+                st.session_state["_hw_list"] = None
+                st.warning(tx("Chưa tải được danh sách ảnh, em thử lại sau ít phút nhé.", "Could not load the photo list, please try again in a few minutes."))
+        lst = st.session_state.get("_hw_list")
+        if lst is None:
+            st.caption(tx("Mỗi ảnh công thức em chụp hoặc tải lên để phân tích đều được lưu lại ở đây (tối đa %d ảnh mới nhất)." % cr.HW_MAX,
+                          "Every formula photo you analyse is saved here (latest %d)." % cr.HW_MAX))
+        elif not lst:
+            st.caption(tx("Em chưa gửi ảnh nào.", "No photos yet."))
+        else:
+            fid = st.selectbox(tx("Chọn ảnh", "Pick a photo"), [m["id"] for m in lst], key="hw_sel",
+                               format_func=lambda i: next((m["ts"] for m in lst if m["id"] == i), i))
+            cache = st.session_state.setdefault("_hw_img", {})
+            if fid not in cache:
+                try:
+                    cache[fid] = cr.read_hw_photo(au, fid)[1]
+                except (OSError, cr.Denied):
+                    cache[fid] = None
+            if cache[fid]:
+                st.image(cache[fid], width=360)
+            else:
+                st.warning(tx("Không mở được ảnh này.", "Could not open this photo."))
 
 
 def _run_structure(top, img_bytes=None, smi=None):
@@ -7872,6 +7919,7 @@ def _run_structure(top, img_bytes=None, smi=None):
                 st.session_state.res = (analyze_image_strict(img_bytes), True)
                 st.session_state.n += 1
                 _stash_photo(img_bytes)
+                _save_hw_photo(img_bytes)
             elif parse_student(smi)[0] is None:
                 st.session_state.res = ({"smiles": smi}, False)  # SMILES sai: chấm lỗi ngay, không gọi AI
             else:
@@ -7918,6 +7966,8 @@ def structure_ui():
                     if _note:
                         st.session_state["_st_note"] = _note
                     _run_structure(top, smi=_smi)
+        if cr.is_student(cur_auth()):
+            _hw_gallery_ui()
     with PR:
         if not st.session_state.res:
             empty_state("structure", ("Chưa có dữ liệu để phân tích", "No data to analyse yet"),
@@ -11075,7 +11125,14 @@ def _teacher_view_lookup(name, h):
             d = json.loads(cr.read_result(cur_auth(), name, p["rid"]) or "null")
         except (OSError, ValueError, cr.Denied):
             d = None
-    if isinstance(d, dict) and d.get("thumb"):
+    _shown = False
+    if p.get("fid"):   # ảnh gốc (đã nén nhẹ) trong kho ảnh viết tay
+        try:
+            st.image(cr.read_hw_photo(cur_auth(), p["fid"])[1], caption=tx("Ảnh học sinh chụp hoặc tải lên", "Photo the student took or uploaded"), width=520)
+            _shown = True
+        except (OSError, cr.Denied):
+            pass
+    if not _shown and isinstance(d, dict) and d.get("thumb"):
         try:
             st.image(base64.b64decode(d["thumb"]), caption=tx("Ảnh học sinh chụp hoặc tải lên", "Photo the student took or uploaded"), width=360)
         except Exception:
