@@ -386,7 +386,7 @@ def analyze_smiles(smiles: str):
         + f"\n\nChất có SMILES: {smiles}\nGiữ nguyên SMILES này trong khóa \"smiles\", đặt do_tin_cay=1 và cung cấp tên cùng tính chất.\n"
         + FMT
     )
-    return ask_ai([prompt])
+    return bank_enrich(ask_ai([prompt]), smiles)
 
 
 def chem_numbers(smiles: str):
@@ -456,6 +456,21 @@ def render(r: dict, from_image: bool):
     bullets("Đồng phân", r.get("dong_phan"))
     if r.get("luu_y"):
         st.info("Lưu ý: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
+    gy = r.get("goi_y_bank")
+    if gy:
+        gm = Chem.MolFromSmiles(gy.get("smiles", ""))
+        if gy.get("why") == "ten":
+            st.warning(f"Tên AI đưa ra trùng chất **{gy['name']}** trong ngân hàng chất, nhưng cấu trúc đọc từ hình lại khác. "
+                       f"Nhiều khả năng hình đã bị đọc sai (đếm thiếu/thừa nguyên tử, sai vị trí). Cấu trúc chuẩn của {gy['name']} ở dưới để đối chiếu; "
+                       "nếu đúng là chất này, hãy chụp lại rõ hơn hoặc nhập SMILES.")
+        else:
+            st.info(f"Cấu trúc khá giống **{gy['name']}** trong ngân hàng chất (độ giống {gy.get('sim', 0):.0%}). Đối chiếu bên dưới nếu bạn định vẽ chất này.")
+        if gm is not None:
+            g1, g2 = st.columns([1, 2])
+            with g1:
+                st.image(Draw.MolToImage(gm, size=(260, 200)))
+            with g2:
+                st.code(gy["smiles"], language=None)
 
 
 
@@ -3152,6 +3167,68 @@ def bank_all():
 
 def bank_by_name():
     return {b[0]: b for b in bank_all()}
+
+
+def _plain(t):
+    """Chữ thường, bỏ dấu, để so tên không phân biệt dấu/hoa thường."""
+    t = unicodedata.normalize("NFD", str(t or "").replace("đ", "d").replace("Đ", "D"))
+    return re.sub(r"\s+", " ", "".join(c for c in t if unicodedata.category(c) != "Mn")).strip().lower()
+
+
+def _flat_key(smi):
+    """Khóa so sánh cấu trúc: bỏ lập thể để chất viết khác kiểu SMILES vẫn khớp."""
+    m = Chem.MolFromSmiles(smi) if smi else None
+    return Chem.MolToSmiles(m, isomericSmiles=False) if m is not None else None
+
+
+def bank_enrich(res, smiles):
+    """Dùng ngân hàng chất (có sẵn + giáo viên thêm) cho phân tích cấu trúc, ảnh hay SMILES.
+    - Khớp cấu trúc: dùng đúng tên trong ngân hàng thay vì tên AI đoán.
+    - Tên AI đưa ra trùng tên một chất trong ngân hàng nhưng cấu trúc khác: bỏ tên đó, cảnh báo, gợi ý chất ấy.
+    - Không khớp tên: gợi ý chất giống nhất nếu độ giống cao. Không tự sửa kết quả (kết quả này còn dùng để chấm bài)."""
+    try:
+        res = dict(res or {})
+        key = _flat_key(smiles)
+        if key is None:
+            return res
+        bank = bank_all()
+        for nm, smi, al in bank:
+            if _flat_key(smi) == key:
+                res["ten_danh_phap"] = nm
+                if al:
+                    res["ten_thuong_goi"] = "; ".join(al)
+                res.pop("goi_y_bank", None)
+                return res
+        # chưa khớp cấu trúc nào: kiểm tra tên AI đặt
+        said = set()
+        for f in ("ten_danh_phap", "ten_thuong_goi"):
+            for part in re.split(r"[()\[\];,/]", str(res.get(f) or "")):
+                if _plain(part):
+                    said.add(_plain(part))
+        for nm, smi, al in bank:
+            if said & {_plain(nm)} | {_plain(a) for a in al} & said and Chem.MolFromSmiles(smi) is not None:
+                res["ten_danh_phap"] = ""
+                res["ten_thuong_goi"] = ""
+                res["goi_y_bank"] = {"name": nm, "smiles": smi, "why": "ten"}
+                return res
+        # gợi ý theo độ giống (Tanimoto)
+        from rdkit import DataStructs
+        from rdkit.Chem import AllChem
+        mol = Chem.MolFromSmiles(smiles)
+        fp = AllChem.GetMorganFingerprintAsBitVect(mol, 2, 2048)
+        best, bs = None, 0.0
+        for nm, smi, al in bank:
+            m2 = Chem.MolFromSmiles(smi)
+            if m2 is None:
+                continue
+            sc = DataStructs.TanimotoSimilarity(fp, AllChem.GetMorganFingerprintAsBitVect(m2, 2, 2048))
+            if sc > bs:
+                best, bs = (nm, smi), sc
+        if best and bs >= 0.45:
+            res["goi_y_bank"] = {"name": best[0], "smiles": best[1], "why": "giong", "sim": round(bs, 2)}
+    except Exception:
+        pass
+    return res
 
 
 def _regrade_one(r, bn):
