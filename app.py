@@ -3092,6 +3092,37 @@ def transcribe_student(img, full=False):
     return (smi, r.get("ghi_chu", ""), r) if full else (smi, r.get("ghi_chu", ""))
 
 
+def ring_bond_warnings(g):
+    """Vòng 6 cạnh đứng riêng (không ghép vòng) chỉ có 2 nối đôi trong vòng: pyridin/benzen vẽ đủ phải có 3, nên có thể AI đọc thiếu một nối đôi."""
+    out = []
+    try:
+        A, B = _graph(g)
+        rw, idx = Chem.RWMol(), {}
+        for i, a in A.items():
+            if a["el"] != "H":
+                idx[i] = rw.AddAtom(Chem.Atom(a["el"]))
+        kinds = {1: Chem.BondType.SINGLE, 2: Chem.BondType.DOUBLE, 3: Chem.BondType.TRIPLE}
+        for x, y, o in B:
+            if x in idx and y in idx and rw.GetBondBetweenAtoms(idx[x], idx[y]) is None:
+                rw.AddBond(idx[x], idx[y], kinds.get(o, Chem.BondType.SINGLE))
+        m = rw.GetMol()
+        m.UpdatePropertyCache(strict=False)
+        Chem.GetSymmSSSR(m)
+        rings = [set(r) for r in m.GetRingInfo().AtomRings()]
+        for r in rings:
+            if len(r) != 6 or any(r & o for o in rings if o is not r):
+                continue
+            els = {m.GetAtomWithIdx(i).GetSymbol() for i in r}
+            if not els <= {"C", "N"}:
+                continue
+            dbl = sum(1 for b in m.GetBonds() if b.GetBeginAtomIdx() in r and b.GetEndAtomIdx() in r and b.GetBondType() == Chem.BondType.DOUBLE)
+            if dbl == 2:
+                out.append("pyridin" if "N" in els else "benzen")
+    except Exception:
+        return []
+    return sorted(set(out))
+
+
 def analyze_image_strict(img):
     """Đọc ảnh trung thực (đồ thị nguyên tử) rồi mới gọi tên và tính chất nếu công thức hợp lệ."""
     smi, note, g = transcribe_student(img, full=True)
@@ -3109,6 +3140,9 @@ def analyze_image_strict(img):
     if note:
         old = res.get("luu_y") or []
         res["luu_y"] = ([old] if isinstance(old, str) else list(old)) + [note]
+    _rw = ring_bond_warnings(g)
+    if _rw:
+        res["canh_bao_vong"] = _rw
     msgs, atoms, bonds = graph_errors(g)
     if smi and msgs:
         res["sai"] = {"msgs": msgs, "anh": circle_errors(img, g, atoms, bonds)}
@@ -11770,6 +11804,13 @@ def structure_result(r, from_img):
         if common:
             sounds.append((f"Tên thường: {common}", common, "vi-VN"))
     speak_buttons(sounds)
+    for _k in (r.get("canh_bao_vong") or []):
+        if _k == "pyridin":
+            st.warning(tx("⚠️ Vòng 6 cạnh có N này chỉ có **2 nối đôi** trong vòng. Vòng pyridin vẽ đủ phải có **3 nối đôi**, nên có thể AI đọc thiếu một nối đôi (công thức sẽ dư 2 H). Nếu em đã vẽ đủ 3 nối đôi, hãy chụp lại rõ hơn hoặc nhập SMILES.",
+                          "⚠️ This 6-membered ring with N has only **2 double bonds**. A fully drawn pyridine ring has **3**, so the AI may have missed one (the formula will show 2 extra H). If you drew all 3, retake the photo more clearly or enter the SMILES."))
+        else:
+            st.warning(tx("⚠️ Vòng 6 cạnh này chỉ có **2 nối đôi** trong vòng. Vòng benzen vẽ đủ phải có **3 nối đôi**, nên có thể AI đọc thiếu một nối đôi. Nếu em cố ý vẽ xiclohexađien thì bỏ qua cảnh báo này.",
+                          "⚠️ This 6-membered ring has only **2 double bonds**. A fully drawn benzene ring has **3**, so the AI may have missed one. Ignore this if you meant cyclohexadiene."))
     bank_hint_ui(r)
     a, b = st.columns([1, 1.5], gap="medium")
     with a:
