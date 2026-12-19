@@ -2,6 +2,7 @@ import json
 import re
 from pathlib import Path
 import streamlit as st
+from i18n import tx, lang
 import streamlit.components.v1 as components
 import mammoth
 import numpy as np
@@ -106,16 +107,55 @@ const iv=setInterval(tick,1000);go.onclick=()=>{if(go.dataset.ok)grade();else{go
 _DIR = Path(__file__).with_name("de_thi")
 
 
+# Chữ hiện trong khung 3D / lưỡng cực (iframe riêng, st.* không dịch được): thay trước khi nhúng.
+_IFRAME_TR = [
+    ("Nước – nước", "Water – water"),
+    ("Liên phân tử: H của phân tử này hút cặp electron riêng trên O của phân tử kia.", "Intermolecular: an H of one molecule is attracted to a lone pair on the O of the other."),
+    ("Chuỗi HF", "HF chain"),
+    ("Các phân tử HF nối nhau thành chuỗi zig-zag.", "HF molecules link into a zig-zag chain."),
+    ("NH₃ trong nước", "NH₃ in water"),
+    ("H của nước liên kết với cặp electron riêng trên N.", "An H of water bonds to the lone pair on N."),
+    ("Nội phân tử: nhóm OH liên kết với O của nhóm COOH ở vị trí ortho (ẩn H trên vòng).", "Intramolecular: the OH group bonds to an O of the COOH group at the ortho position (ring H atoms hidden)."),
+    ("CH₄ (không có)", "CH₄ (none)"),
+    ("C–H gần như không phân cực nên chỉ có tương tác van der Waals.", "C–H is almost nonpolar, so only van der Waals interactions occur."),
+    ("Hai obitan 1s xen phủ trục tạo liên kết σ.", "Two 1s orbitals overlap along the axis to form a σ bond."),
+    ("Obitan 1s của H xen phủ trục với một thùy 2p của F (σ).", "The 1s orbital of H overlaps head-on with one lobe of a 2p orbital of F (σ)."),
+    ("p–p trục (F₂)", "p–p axial (F₂)"),
+    ("Hai obitan 2p xen phủ đầu–đầu dọc trục liên nhân (σ).", "Two 2p orbitals overlap head-to-head along the internuclear axis (σ)."),
+    ("p–p bên (π)", "p–p sideways (π)"),
+    ("Hai obitan p song song xen phủ ở trên và dưới trục (một liên kết π).", "Two parallel p orbitals overlap above and below the axis (one π bond)."),
+    ("σ và π", "σ and π"),
+    ("Kéo để xoay, cuộn để phóng to", "Drag to rotate, scroll to zoom"),
+    ("Tạm thời → cảm ứng (London)", "Temporary → induced (London)"),
+    ("Vĩnh cửu → cảm ứng (Debye)", "Permanent → induced (Debye)"),
+    ("Khoảng cách", "Distance"),
+    ("Độ phân cực hóa", "Polarizability"),
+    ("Phân tử A", "Molecule A"),
+    ("Phân tử B", "Molecule B"),
+    ("Lực hút tương đối so với mức ban đầu", "Relative attraction vs. the start"),
+    ("lần (mô hình định tính, năng lượng tỉ lệ nghịch với r⁶)", "times (qualitative model; energy is inversely proportional to r⁶)"),
+]
+
+
+def _loc(html):
+    """Dịch chữ trong khung nhúng theo ngôn ngữ đang chọn (vi: giữ nguyên; bi: 'Việt / English'; en: English)."""
+    if lang() == "vi":
+        return html
+    for vi, en in sorted(_IFRAME_TR, key=lambda t: -len(t[0])):
+        html = html.replace(vi, tx(vi, en, sep=" | " if len(vi) > 30 else " / "))
+    return html
+
+
 def _js(x):
     return json.dumps(x, ensure_ascii=False).replace("<", "\\u003c")
 
 
 def _view(kind, custom=None):
-    components.html(_3D.replace("[KIND]", f"['{kind}']").replace("__CU__", _js(custom)), height=600)
+    components.html(_loc(_3D).replace("[KIND]", f"['{kind}']").replace("__CU__", _js(custom)), height=600)
 
 
 def _dip(custom=None):
-    components.html(_DIP.replace("__CU__", _js(custom)), height=580 if custom else 500)
+    components.html(_loc(_DIP).replace("__CU__", _js(custom)), height=580 if custom else 500)
 
 
 _DONOR = ("O", "N", "F")
@@ -297,7 +337,7 @@ def make_sims(r):
             if kind == "hb":
                 data = build(it["smiles"])
                 if not data["h"]:
-                    note += " (Mô hình không có liên kết hydrogen.)"
+                    note += " " + tx("(Mô hình không có liên kết hydrogen.)")
                 out["hb"].append(dict(data, loai="hb", ten=ten, note=note))
             elif kind == "ob":
                 out["ob"].append(dict(orbital(it["smiles"]), loai="ob", ten=ten, note=note))
@@ -317,20 +357,20 @@ def sim_ui(ask_ai, voice_text_input):
     if st.button("Tạo mô phỏng", type="primary") and q.strip():
         try:
             with st.spinner("Đang dựng mô phỏng..."):
-                r = ask_ai(_SIM_PROMPT.replace("__Q__", q.replace('"', "'")), temperature=0, lang_note=False)
+                r = ask_ai(_SIM_PROMPT.replace("__Q__", q.replace('"', "'")), temperature=0)
                 st.session_state["sim_kq"] = make_sims(r)
         except Exception as e:
             st.session_state.pop("sim_kq", None)
-            st.error(f"Chưa dựng được mô phỏng, hãy ghi rõ tên chất hơn. ({type(e).__name__})")
+            st.error(tx("Chưa dựng được mô phỏng, hãy ghi rõ tên chất hơn.") + f" ({type(e).__name__})")
     if st.session_state.get("sim_kq"):
         res, bad = st.session_state["sim_kq"]
         if bad:
-            st.warning("Chưa dựng được: " + ", ".join(bad))
+            st.warning(tx("Chưa dựng được") + ": " + ", ".join(bad))
         if res["ghi_chu"]:
             st.info(res["ghi_chu"])
         names = [(k, t) for k, t in (("hb", "Liên kết hydrogen"), ("ob", "Xen phủ σ và π"), ("dip", "Lưỡng cực cảm ứng")) if res[k]]
         if names:
-            st.markdown("##### Mô phỏng của bạn")
+            st.markdown("##### " + tx("Mô phỏng của bạn"))
             for tab, (k, _) in zip(st.tabs([t for _, t in names]), names):
                 with tab:
                     if k != "dip":

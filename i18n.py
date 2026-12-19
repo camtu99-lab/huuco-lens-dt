@@ -294,6 +294,28 @@ ELEMENTS_EN = ("Hydrogen,Helium,Lithium,Beryllium,Boron,Carbon,Nitrogen,Oxygen,F
                "Flerovium,Moscovium,Livermorium,Tennessine,Oganesson").split(",")
 assert len(ELEMENTS_EN) == 118
 
+
+# --- Mô phỏng liên kết (bổ sung) ---
+_EN_MOPHONG = {
+    "Mô phỏng liên kết": "Bond simulation",
+    "Quan sát mô hình tương tác.": "Explore interactive models.",
+    "Gõ hoặc nói chất, loại liên kết cần mô phỏng": "Type or say the substance and the bond type to simulate",
+    "Ví dụ: đầy đủ cho ethanol; xen phủ N2 và C2H4; London giữa Cl2":
+        "e.g. all types for ethanol; overlap of N2 and C2H4; London forces between Cl2",
+    "Tạo mô phỏng": "Create simulation",
+    "Đang dựng mô phỏng...": "Building the simulation...",
+    "Mô phỏng của bạn": "Your simulation",
+    "Cặp chất": "Substance pair",
+    "Liên kết hydrogen": "Hydrogen bond",
+    "Xen phủ σ và π": "σ and π orbital overlap",
+    "Lưỡng cực cảm ứng": "Induced dipole",
+    "Chưa dựng được": "Could not build",
+    "Chưa dựng được mô phỏng, hãy ghi rõ tên chất hơn.": "Could not build the simulation, please name the substance more clearly.",
+    "(Mô hình không có liên kết hydrogen.)": "(This model has no hydrogen bond.)",
+}
+for _k, _v in _EN_MOPHONG.items():
+    EN.setdefault(_k, _v)
+
 _LEAD = re.compile(r"^([^\w*]+)(.*)$", re.S)
 
 
