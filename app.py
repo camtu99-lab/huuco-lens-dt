@@ -50,7 +50,7 @@ APP_NAME = st.secrets.get("APP_NAME", "ChemOrg")
 APP_ICON = st.secrets.get("APP_ICON", "🧪")
 
 st.set_page_config(page_title=APP_NAME, page_icon=APP_ICON, layout="wide", initial_sidebar_state="auto")
-_NEED_CR = ["activity_submission_files", "submit_activity_file", "submit_quiz", "set_questions", "activity_states", "is_sequential", "grade_activity", "attempts", "reset_attempts",
+_NEED_CR = ["HW_MAX", "activity_submission_files", "submit_activity_file", "submit_quiz", "set_questions", "activity_states", "is_sequential", "grade_activity", "attempts", "reset_attempts",
             "set_activity_files", "refresh_mastery", "parse_ai_activities", "AUTO_QUIZ", "save_review", "reviews", "review_prompt", "make_teacher_token", "verify_teacher_token", "teacher_salt", "parse_teacher_token", "tid_of", "owned_codes"]
 _missing = [n for n in _NEED_CR if not hasattr(cr, n)]
 if _missing:      # app.py và classroom.py phải cùng một bản: báo rõ thay vì để app sập khó hiểu
@@ -7944,8 +7944,8 @@ def _hw_gallery_ui():
                 st.warning(tx("Chưa tải được danh sách ảnh, em thử lại sau ít phút nhé.", "Could not load the photo list, please try again in a few minutes."))
         lst = st.session_state.get("_hw_list")
         if lst is None:
-            st.caption(tx("Mỗi ảnh công thức em chụp hoặc tải lên để phân tích đều được lưu lại ở đây (tối đa %d ảnh mới nhất)." % cr.HW_MAX,
-                          "Every formula photo you analyse is saved here (latest %d)." % cr.HW_MAX))
+            st.caption(tx("Mỗi ảnh công thức em chụp hoặc tải lên để phân tích đều được lưu lại ở đây (tối đa %d ảnh mới nhất)." % getattr(cr, "HW_MAX", 40),
+                          "Every formula photo you analyse is saved here (latest %d)." % getattr(cr, "HW_MAX", 40)))
         elif not lst:
             st.caption(tx("Em chưa gửi ảnh nào.", "No photos yet."))
         else:
