@@ -2821,7 +2821,8 @@ Quy tắc:
 - Bỏ qua mọi thứ không thuộc công thức: nền họa tiết, chữ trang trí, nét hoặc chữ bị cắt ở mép ảnh (ví dụ một chữ N dở dang ở góc). Chỉ chép nguyên tử thuộc cùng một công thức chính.
 - Vòng benzen vẽ có vòng tròn bên trong: ghi 6 nguyên tử C và các liên kết xen kẽ bậc 1 và 2.
 - Trước khi trả lời, ĐẾM từng vòng trong hình (đếm đỉnh, kể cả nguyên tử N, O trong vòng) và ghi số nguyên tử của mỗi vòng vào khóa "vong", ví dụ nicotin là [6,5]. Hình không có vòng thì "vong":[]. Đồ thị atoms/bonds phải khớp đúng các số này.
-Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"vong":[6,5],"ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
+- Nếu hình có từ 2 vòng trở lên, ghi khóa "noi_vong": "don" khi các vòng chỉ NỐI với nhau bằng một nét liên kết riêng (như nicotin: vòng pyridin và vòng pyrrolidin nối bằng một nét), "ghep" khi hai vòng DÙNG CHUNG một cạnh (như naphtalen). Hình chỉ có một vòng thì để "". Đồ thị phải khớp khóa này.
+Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"vong":[6,5],"noi_vong":"don","ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
 
 
 MAX_VAL = {"H": 1, "F": 1, "Cl": 1, "Br": 1, "I": 1, "O": 2, "N": 3, "C": 4, "S": 6, "P": 5}
@@ -2961,12 +2962,39 @@ def _ring_sizes(g):
         return None
 
 
+def _rings_fused(g):
+    """True nếu có hai vòng dùng chung nguyên tử (vòng ghép), False nếu các vòng tách rời; None nếu < 2 vòng hoặc lỗi."""
+    try:
+        A, B = _graph(g)
+        rw, idx = Chem.RWMol(), {}
+        for i, a in A.items():
+            if a["el"] != "H":
+                idx[i] = rw.AddAtom(Chem.Atom(a["el"]))
+        for x, y, o in B:
+            if x in idx and y in idx and rw.GetBondBetweenAtoms(idx[x], idx[y]) is None:
+                rw.AddBond(idx[x], idx[y], Chem.BondType.SINGLE)
+        m = rw.GetMol()
+        m.UpdatePropertyCache(strict=False)
+        Chem.GetSymmSSSR(m)
+        rings = [set(r) for r in m.GetRingInfo().AtomRings()]
+        if len(rings) < 2:
+            return None
+        return any(a & b for i, a in enumerate(rings) for b in rings[i + 1:])
+    except Exception:
+        return None
+
+
 def _graph_suspect(g):
     """True nếu bản đọc ảnh có dấu hiệu AI đọc nhầm: vòng không khớp số AI đã đếm, hoặc có lỗi hóa trị."""
     declared = g.get("vong")
     if isinstance(declared, list) and all(isinstance(v, (int, float)) for v in declared):
         got = _ring_sizes(g)
         if got is not None and got != sorted(int(v) for v in declared):
+            return True
+    nv = g.get("noi_vong")
+    if nv in ("don", "ghep"):
+        fused = _rings_fused(g)
+        if fused is not None and fused != (nv == "ghep"):
             return True
     try:
         return bool(graph_errors(g)[0])
@@ -3143,6 +3171,12 @@ def analyze_image_strict(img):
     _rw = ring_bond_warnings(g)
     if _rw:
         res["canh_bao_vong"] = _rw
+    try:   # so hình vẽ với ngân hàng chất: giống một chất nhưng cấu trúc đọc ra khác thì gợi ý (không tự sửa)
+        _cand = bank_identify(img) if smi else None
+        if _cand and _flat_key(_cand[1]) != _flat_key(smi):
+            res["goi_y_bank"] = {"name": _cand[0], "smiles": _cand[1], "why": "anh"}
+    except Exception:
+        pass
     msgs, atoms, bonds = graph_errors(g)
     if smi and msgs:
         res["sai"] = {"msgs": msgs, "anh": circle_errors(img, g, atoms, bonds)}
@@ -3200,6 +3234,38 @@ def _flat_key(smi):
     return Chem.MolToSmiles(m, isomericSmiles=False) if m is not None else None
 
 
+def _name_like(a, b):
+    """Hai tên giống nhau sau khi bỏ dấu/hoa thường; chịu lệch đuôi nhỏ (nicotin ~ nicotine)."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return len(a) >= 5 and len(b) >= 5 and abs(len(a) - len(b)) <= 3 and (a.startswith(b) or b.startswith(a))
+
+
+def bank_identify(img):
+    """Cho AI so HÌNH VẼ với danh sách ngân hàng chất (không dựa vào cấu trúc đã đọc). Trả về (tên, smiles) hoặc None."""
+    try:
+        bank = bank_all()
+        if not bank:
+            return None
+        names = [nm + (" (" + "; ".join(al) + ")" if al else "") for nm, smi, al in bank]
+        prompt = ("Ảnh là công thức cấu tạo vẽ tay. Dưới đây là danh sách chất. Nếu hình vẽ GIỐNG MỘT chất trong danh sách "
+                  "(cùng bộ khung, cùng số vòng và kích thước vòng, cùng nhóm thế; bỏ qua nét vẽ lệch, ảnh xoay hay chữ viết ngược) "
+                  "thì trả đúng tên chất đó như trong danh sách. Nếu không giống chất nào thì để rỗng, không đoán.\n"
+                  "Danh sách: " + " | ".join(names) + '\nChỉ trả JSON: {"ten":""}')
+        r = ask_ai([types.Part.from_bytes(data=to_jpeg(img), mime_type="image/jpeg"), prompt], temperature=0, lang_note=False)
+        want = _plain((r or {}).get("ten"))
+        if not want:
+            return None
+        for nm, smi, al in bank:
+            if any(_name_like(want, n_) for n_ in ({_plain(nm)} | {_plain(a) for a in al})):
+                return nm, smi
+    except Exception:
+        return None
+    return None
+
+
 def bank_enrich(res, smiles):
     """Dùng ngân hàng chất (có sẵn + giáo viên thêm) cho phân tích cấu trúc, ảnh hay SMILES.
     - Khớp cấu trúc: dùng đúng tên trong ngân hàng thay vì tên AI đoán.
@@ -3228,8 +3294,12 @@ def bank_enrich(res, smiles):
             for part in re.split(r"[()\[\];,/]", str(res.get(f) or "")):
                 if _plain(part):
                     said.add(_plain(part))
+        words = set()
+        for t in said:
+            words.add(t)
+            words.update(t.split())
         for nm, smi, al in bank:
-            if said & {_plain(nm)} | {_plain(a) for a in al} & said and Chem.MolFromSmiles(smi) is not None:
+            if any(_name_like(w, n_) for w in words for n_ in ({_plain(nm)} | {_plain(a) for a in al})) and Chem.MolFromSmiles(smi) is not None:
                 res["ten_danh_phap"] = ""
                 res["ten_thuong_goi"] = ""
                 res["goi_y_bank"] = {"name": nm, "smiles": smi, "why": "ten"}
@@ -11774,6 +11844,11 @@ def bank_hint_ui(r):
                       "Nhiều khả năng hình bị đọc sai (thiếu/thừa nguyên tử, sai vị trí N, thiếu nối đôi). Đối chiếu với cấu trúc chuẩn bên dưới.",
                       f"⚠️ The AI recognised this as **{nm}** (in the substance bank) but the structure read from the image DIFFERS from the standard {nm}. "
                       "The image was probably misread (missing/extra atoms, wrong N position, missing double bond). Compare with the standard structure below."))
+    elif gy.get("why") == "anh":
+        st.warning(tx(f"⚠️ Hình bạn gửi giống **{nm}** trong ngân hàng chất, nhưng cấu trúc app đọc ra lại KHÁC cấu trúc chuẩn của {nm}. "
+                      "Nhiều khả năng hình bị đọc sai. Đối chiếu với cấu trúc chuẩn bên dưới; nếu đúng là chất này, bấm dùng cấu trúc chuẩn.",
+                      f"⚠️ Your drawing looks like **{nm}** in the substance bank, but the structure read by the app DIFFERS from the standard {nm}. "
+                      "The image was probably misread. Compare with the standard structure below; if it is this substance, use the standard structure."))
     else:
         st.info(tx(f"Cấu trúc khá giống **{nm}** trong ngân hàng chất (độ giống {gy.get('sim', 0):.0%}). Đối chiếu bên dưới nếu bạn định vẽ chất này.",
                    f"This looks similar to **{nm}** in the substance bank ({gy.get('sim', 0):.0%} similar). Compare below if you meant that substance."))
