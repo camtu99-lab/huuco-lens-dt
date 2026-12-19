@@ -3206,6 +3206,10 @@ def bank_enrich(res, smiles):
     - Tên AI đưa ra trùng tên một chất trong ngân hàng nhưng cấu trúc khác: bỏ tên đó, cảnh báo, gợi ý chất ấy.
     - Không khớp tên: gợi ý chất giống nhất nếu độ giống cao. Không tự sửa kết quả (kết quả này còn dùng để chấm bài)."""
     try:
+        st.session_state.pop("_bank_err", None)
+    except Exception:
+        pass
+    try:
         res = dict(res or {})
         key = _flat_key(smiles)
         if key is None:
@@ -3245,8 +3249,11 @@ def bank_enrich(res, smiles):
                 best, bs = (nm, smi), sc
         if best and bs >= 0.45:
             res["goi_y_bank"] = {"name": best[0], "smiles": best[1], "why": "giong", "sim": round(bs, 2)}
-    except Exception:
-        pass
+    except Exception as e:
+        try:
+            st.session_state["_bank_err"] = repr(e)[:200]
+        except Exception:
+            pass
     return res
 
 
@@ -11830,6 +11837,7 @@ def structure_result(r, from_img):
         st.markdown(f'<div class="conf">{html.escape(tx("Độ tin cậy nhận dạng ảnh", "Image recognition confidence"))}: <b>{round(max(0.0, min(1.0, float(r["do_tin_cay"]))) * 100)}%</b></div>', unsafe_allow_html=True)
     with st.expander(tx("Xem đầy đủ tính chất", "Show all properties")):
         render_props(r)
+    st.caption("build: bank-v3 · " + ("⚠️ ngân hàng chất lỗi: " + st.session_state["_bank_err"] if st.session_state.get("_bank_err") else "ngân hàng chất OK"))
 
 
 
