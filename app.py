@@ -456,22 +456,7 @@ def render(r: dict, from_image: bool):
     bullets("Đồng phân", r.get("dong_phan"))
     if r.get("luu_y"):
         st.info("Lưu ý: " + " • ".join([r["luu_y"]] if isinstance(r["luu_y"], str) else r["luu_y"]))
-    gy = r.get("goi_y_bank")
-    if gy:
-        gm = Chem.MolFromSmiles(gy.get("smiles", ""))
-        if gy.get("why") == "ten":
-            st.warning(f"Tên AI đưa ra trùng chất **{gy['name']}** trong ngân hàng chất, nhưng cấu trúc đọc từ hình lại khác. "
-                       f"Nhiều khả năng hình đã bị đọc sai (đếm thiếu/thừa nguyên tử, sai vị trí). Cấu trúc chuẩn của {gy['name']} ở dưới để đối chiếu; "
-                       "nếu đúng là chất này, hãy chụp lại rõ hơn hoặc nhập SMILES.")
-        else:
-            st.info(f"Cấu trúc khá giống **{gy['name']}** trong ngân hàng chất (độ giống {gy.get('sim', 0):.0%}). Đối chiếu bên dưới nếu bạn định vẽ chất này.")
-        if gm is not None:
-            g1, g2 = st.columns([1, 2])
-            with g1:
-                st.image(Draw.MolToImage(gm, size=(260, 200)))
-            with g2:
-                st.code(gy["smiles"], language=None)
-
+    bank_hint_ui(r)
 
 
 # ---------------- Phản ứng hóa học ----------------
@@ -11728,6 +11713,41 @@ def render_3d(smiles, height=430, big=True):
         _dlg_3d(smiles)
 
 
+def _use_bank_structure(smi):
+    try:
+        st.session_state.res = (analyze_smiles(smi), False)
+        st.session_state.pop("_photo_thumb", None)
+    except Exception:
+        st.session_state["_bank_hint_err"] = True
+
+
+def bank_hint_ui(r):
+    """Cảnh báo/gợi ý từ ngân hàng chất khi cấu trúc đọc từ hình lệch với chất AI gọi tên hoặc khá giống một chất trong ngân hàng."""
+    gy = r.get("goi_y_bank")
+    if not gy:
+        return
+    gm = Chem.MolFromSmiles(gy.get("smiles", ""))
+    nm = gy["name"]
+    if gy.get("why") == "ten":
+        st.warning(tx(f"⚠️ AI nhận ra đây là **{nm}** (chất trong ngân hàng chất) nhưng cấu trúc đọc từ hình KHÁC cấu trúc chuẩn của {nm}. "
+                      "Nhiều khả năng hình bị đọc sai (thiếu/thừa nguyên tử, sai vị trí N, thiếu nối đôi). Đối chiếu với cấu trúc chuẩn bên dưới.",
+                      f"⚠️ The AI recognised this as **{nm}** (in the substance bank) but the structure read from the image DIFFERS from the standard {nm}. "
+                      "The image was probably misread (missing/extra atoms, wrong N position, missing double bond). Compare with the standard structure below."))
+    else:
+        st.info(tx(f"Cấu trúc khá giống **{nm}** trong ngân hàng chất (độ giống {gy.get('sim', 0):.0%}). Đối chiếu bên dưới nếu bạn định vẽ chất này.",
+                   f"This looks similar to **{nm}** in the substance bank ({gy.get('sim', 0):.0%} similar). Compare below if you meant that substance."))
+    if gm is not None:
+        g1, g2 = st.columns([1, 2])
+        with g1:
+            st.image(Draw.MolToImage(gm, size=(260, 200)))
+        with g2:
+            st.code(gy["smiles"], language=None)
+            st.button(tx(f"Dùng cấu trúc chuẩn của {nm}", f"Use the standard {nm}"), key="bank_use_" + hashlib.md5(gy["smiles"].encode()).hexdigest()[:8],
+                      on_click=_use_bank_structure, args=(gy["smiles"],))
+    if st.session_state.pop("_bank_hint_err", False):
+        st.error(tx("AI đang bận, hãy thử lại sau.", "The AI is busy, please try again."))
+
+
 def structure_result(r, from_img):
     """Thẻ kết quả + khung kiểm chứng của tab Công thức cấu tạo (số liệu tính bằng RDKit)."""
     smiles = (r.get("smiles") or "").strip()
@@ -11750,6 +11770,7 @@ def structure_result(r, from_img):
         if common:
             sounds.append((f"Tên thường: {common}", common, "vi-VN"))
     speak_buttons(sounds)
+    bank_hint_ui(r)
     a, b = st.columns([1, 1.5], gap="medium")
     with a:
         st.markdown('<div class="molbox">', unsafe_allow_html=True)
