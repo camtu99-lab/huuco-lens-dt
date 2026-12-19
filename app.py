@@ -7472,6 +7472,9 @@ html{font-size:14.5px!important}
 .st-key-topbar [data-testid="stColumn"]:last-child{flex:0 0 auto!important}
 .st-key-topbar [data-testid="stColumn"]:last-child{display:none!important}
 .st-key-topbar [data-testid="stColumn"]:first-child{flex:1 1 100%!important;width:100%!important}
+.st-key-topbar [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important;row-gap:.9rem!important}
+.st-key-topbar .tb-bc{line-height:1.6;padding:.2rem 0}
+.st-key-topbar [data-testid="stColumn"]:nth-child(2){flex:1 1 100%!important;min-width:100%!important;width:100%!important}
 .hero3 .sub{display:none}
 [data-testid="stExpandSidebarButton"]{background:var(--grad)!important;border-radius:999px!important;width:auto!important;height:2.4rem!important;padding:0 .9rem!important;box-shadow:0 6px 16px rgba(14,161,169,.4)!important;display:inline-flex!important;align-items:center;gap:.35rem}
 [data-testid="stExpandSidebarButton"] *{color:#fff!important;fill:#fff!important}
@@ -12780,6 +12783,11 @@ if _VP_CMP is not None:                                     # đo màn hình th�
         st.session_state["_vp"] = _vp_val
 if _ui_mode() == "phone":                                   # giao diện điện thoại: chữ/nút to, lề gọn, áp dụng cho cả app
     st.markdown(_PHONE_CSS, unsafe_allow_html=True)
+# Chế độ Điện thoại trên màn hình rộng: tự thu thanh bên lại như trên điện thoại (một lần mỗi khi chuyển chế độ); về lại Máy tính thì mở ra
+components.html("""<script>(function(){const w=window.parent,d=w.document,ph=%s;
+if(ph&&!w.__chemPhone){w.__chemPhone=true;if(w.innerWidth>640){setTimeout(function(){const b=d.querySelector('[data-testid="stSidebarCollapseButton"] button');if(b)b.click();},700);}}
+else if(!ph&&w.__chemPhone){w.__chemPhone=false;if(w.innerWidth>640){setTimeout(function(){const b=d.querySelector('[data-testid="stExpandSidebarButton"]');if(b)b.click();},700);}}
+})();</script>""" % ("true" if _ui_mode() == "phone" else "false"), height=0)
 
 # Trên điện thoại: tự đóng thanh bên sau khi chọn một mục (mã chạy trong trang chính để không bị hủy khi làm mới)
 components.html("""<script>
