@@ -11412,7 +11412,7 @@ def organic_dialog():
     rows = "".join(f"<tr><td><b>{a}</b></td><td>{b}</td><td>{_sub(c)}</td><td>{_sub(d)}</td></tr>" for a, b, c, d in ORG_ROWS)
     st.markdown('<div class="reftbl"><table><thead><tr><th>Loại hợp chất</th><th>Công thức chung</th><th>Nhóm chức / đặc điểm</th><th>Ví dụ</th></tr></thead>'
                 f'<tbody>{rows}</tbody></table></div>', unsafe_allow_html=True)
-    st.markdown("**Độ bất bão hòa:** k = (2C + 2 + N − H − X) / 2, trong đó X là tổng số nguyên tử halogen. "
+    st.markdown("**Độ bất bão hòa:** k = (2C + 2 + N + P − H − X) / 2, trong đó X là tổng số nguyên tử halogen (hợp chất CxHyOz: k = (2x + 2 − y) / 2). "
                 "k bằng tổng số vòng và số liên kết π (một liên kết đôi tính 1, một liên kết ba tính 2).")
     st.caption("Các chất đồng đẳng hơn kém nhau một hoặc nhiều nhóm CH2.")
     st.button("Mở công cụ Công thức cấu tạo", key="org_open", on_click=go, args=(STRUCT,))
