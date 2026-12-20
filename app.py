@@ -34,6 +34,7 @@ from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnum
 import classroom as cr
 import rxdraw
 import history_store as hs
+import loi_ctct as lc
 import i18n
 import mophong
 import phieu_bang as pb
@@ -2758,15 +2759,32 @@ def draw_given(given, size=(320, 220)):
     return box, tx("Không vẽ lại được, đây là chữ em nộp", "Could not redraw; this is the text submitted")
 
 
+def _loi_lines(ms, mt, limit=3):
+    """Chẩn đoán dạng lỗi (mã 1-60) khi so hình học sinh với đáp án: (danh sách mã, các dòng nhận xét)."""
+    try:
+        items = lc.so_voi_dap_an(ms, mt)
+    except Exception:
+        items = []
+    return [x["code"] for x in items], [x["msg"] for x in items[:limit]]
+
+
 def grade_structure(smi, target_smi):
     mt = Chem.MolFromSmiles(target_smi)
     ms, err = parse_student(smi)
     tips = ["Nhớ hóa trị: C có 4 liên kết, N có 3, O có 2, H và halogen có 1."]
     if ms is None:
-        return {"kq": "loi", "nx": [err], "goi_y": tips}
+        m_el = re.search(r"Nguyên tử (\w+) thứ", err or "")
+        el = m_el.group(1) if m_el else ""
+        code = {"C": 1, "O": 2, "N": 3, "F": 4, "Cl": 4, "Br": 4, "I": 4}.get(el, 10)
+        return {"kq": "loi", "nx": [f"[Lỗi {code}] {err}"], "goi_y": tips, "loi": [code]}
     fs, ft = formula_of(ms), formula_of(mt)
+    codes, lines = _loi_lines(ms, mt)
     if noiso(ms) == noiso(mt):
-        return {"kq": "dung", "nx": ["Chính xác. Công thức cấu tạo em vẽ đúng."], "goi_y": []}
+        nx = ["Chính xác. Công thức cấu tạo em vẽ đúng."]
+        if lines:   # cùng cấu tạo phẳng nhưng khác điện tích hoặc lập thể
+            nx = ["Cấu tạo đúng nhưng còn khác đáp án ở phần điện tích/lập thể:"] + lines
+            return {"kq": "dung", "nx": nx, "goi_y": [], "loi": codes}
+        return {"kq": "dung", "nx": nx, "goi_y": [], "loi": []}
     gs, gt = set(groups_of(ms)), set(groups_of(mt))
     if fs == ft:
         nx = [f"Công thức phân tử đúng ({pretty(fs)}) nhưng cấu tạo chưa đúng yêu cầu: em đã vẽ một đồng phân khác."]
@@ -2776,12 +2794,12 @@ def grade_structure(smi, target_smi):
             nx.append("Loại đồng phân em đã vẽ: đồng phân nhóm chức.")
         else:
             nx.append("Nhóm chức đúng nhưng mạch cacbon hoặc vị trí nhóm thế/liên kết bội chưa đúng.")
-        return {"kq": "dong_phan", "nx": nx, "goi_y": ["Đếm lại số cacbon ở mạch chính và vị trí gắn nhóm thế."]}
+        return {"kq": "dong_phan", "nx": nx + lines, "goi_y": ["Đếm lại số cacbon ở mạch chính và vị trí gắn nhóm thế."], "loi": codes}
     nx = [f"Công thức phân tử của hình em vẽ là {pretty(fs)}. So với chất cần tìm, em {diff_text(ms, mt)}."]
     if gs != gt:
         nx.append("Nhóm chức chưa khớp: hình em vẽ có " + (", ".join(sorted(gs)) or "không có nhóm chức đặc trưng")
                   + "; đề cần " + (", ".join(sorted(gt)) or "không có nhóm chức đặc trưng") + ".")
-    return {"kq": "sai_cong_thuc", "nx": nx, "goi_y": ["Đếm lại số nguyên tử C và số H gắn vào mỗi C."]}
+    return {"kq": "sai_cong_thuc", "nx": nx + lines, "goi_y": ["Đếm lại số nguyên tử C và số H gắn vào mỗi C."], "loi": codes}
 
 
 def norm_name(x):
@@ -2828,7 +2846,9 @@ Quy tắc:
 - Vòng benzen vẽ có vòng tròn bên trong: ghi 6 nguyên tử C và các liên kết xen kẽ bậc 1 và 2.
 - Trước khi trả lời, ĐẾM từng vòng trong hình (đếm đỉnh, kể cả nguyên tử N, O trong vòng) và ghi số nguyên tử của mỗi vòng vào khóa "vong", ví dụ nicotin là [6,5]. Hình không có vòng thì "vong":[]. Đồ thị atoms/bonds phải khớp đúng các số này.
 - Nếu hình có từ 2 vòng trở lên, ghi khóa "noi_vong": "don" khi các vòng chỉ NỐI với nhau bằng một nét liên kết riêng (như nicotin: vòng pyridin và vòng pyrrolidin nối bằng một nét), "ghep" khi hai vòng DÙNG CHUNG một cạnh (như naphtalen). Hình chỉ có một vòng thì để "". Đồ thị phải khớp khóa này.
-Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"vong":[6,5],"noi_vong":"don","ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng"}"""
+- Nguyên tử mang điện tích: thêm khóa "dien_tich" (số nguyên, ví dụ 1 hoặc -1) CHỈ khi hình thật sự có dấu + hoặc − (kể cả dấu khoanh tròn) ở nguyên tử đó. Không tự thêm hay bớt điện tích để cho đúng hóa trị. Không có dấu thì bỏ khóa này.
+- Khóa "trinh_bay": danh sách nhận xét về CÁCH TRÌNH BÀY, chỉ ghi điều nhìn thấy RÕ RÀNG, mỗi phần tử {"ma":số,"mo_ta":"ngắn gọn"}. Mã được dùng: 53 (đỉnh carbon ở vị trí không rõ ràng), 56 (nét liên kết không dừng đúng ở nguyên tử), 57 (các nét chồng chéo gây hiểu nhầm), 58 (nối đôi vẽ sai quy ước hình học, ví dụ hai nét không song song), 59 (ký hiệu nguyên tử đặt sai vị trí), 60 (đầu mút hay chỗ gấp khúc không rõ nên khó biết có nguyên tử C hay không). Hình trình bày bình thường thì "trinh_bay":[]. Không dùng "trinh_bay" để sửa bài.
+Chỉ trả về JSON: {"atoms":[...],"bonds":[[1,2,1],...],"vong":[6,5],"noi_vong":"don","ghi_chu":"điều chưa rõ hoặc mơ hồ trong hình, có thể rỗng","trinh_bay":[]}"""
 
 
 MAX_VAL = {"H": 1, "F": 1, "Cl": 1, "Br": 1, "I": 1, "O": 2, "N": 3, "C": 4, "S": 6, "P": 5}
@@ -2952,25 +2972,23 @@ def name_check(res, smiles):
 
 
 def graph_errors(g):
+    """Lỗi chắc chắn (khoanh đỏ): theo danh mục 60 dạng lỗi trong loi_ctct, nhóm kiểm tra thẳng trên hình vẽ."""
     A, B = _graph(g)
-    msgs, atoms, bonds = [], [], []
-    for x, y, o in B:
-        els = (A[x]["el"], A[y]["el"])
-        if o > 1 and "H" in els:
-            other = els[1] if els[0] == "H" else els[0]
-            msgs.append(f"Liên kết {other}{'=' if o == 2 else '≡'}H sai: H chỉ có hóa trị I, chỉ tạo được liên kết đơn.")
-            bonds.append((x, y))
-    for i, a in A.items():
-        ov = _over(A, B, i)
-        if ov and a["el"] != "H":
-            msgs.append(f"Nguyên tử {a['el']} ({VN_EL.get(a['el'], a['el'])}) đang có {ov[0]} liên kết, tối đa chỉ {ov[1]}.")
-            atoms.append(i)
-        un = _under(A, B, i)
-        if un:
-            msgs.append(f"Nguyên tử {a['el']} ({VN_EL.get(a['el'], a['el'])}) chỉ có {un[0]} liên kết, cần đủ {un[1]} (thiếu {un[1] - un[0]}): "
-                        f"hãy thêm H hoặc nối thêm liên kết, vd. CH2 ở cuối mạch phải là CH3.")
-            atoms.append(i)
-    return msgs, atoms, bonds
+    lc.ALLOW_RADICAL = ALLOW_RADICAL
+    loi = [x for x in lc.kiem_tra_do_thi({"atoms": list(A.values()), "bonds": B}) if x["level"] == "loi"]
+    return [x["msg"] for x in loi], [i for x in loi for i in x["atoms"]], [b for x in loi for b in x["bonds"]]
+
+
+def graph_warnings(g):
+    """Cảnh báo mềm (không khoanh đỏ): vòng chưa khép, O–O, điện tích, nhận xét trình bày của AI, mạch đứt đoạn."""
+    A, B = _graph(g)
+    lc.ALLOW_RADICAL = ALLOW_RADICAL
+    w = [x["msg"] for x in lc.kiem_tra_do_thi({"atoms": list(A.values()), "bonds": B}) if x["level"] == "canh_bao"]
+    w += [x["msg"] for x in lc.nhan_xet_trinh_bay(g.get("trinh_bay"))]
+    cut = lc.canh_bao_dut_doan(int(g.get("_roi") or 0))
+    if cut:
+        w.append(cut["msg"])
+    return w
 
 
 def fix_graph(g):
@@ -3038,6 +3056,10 @@ def graph_to_smiles(g):
     for a in atoms:
         el = str(a.get("el", "C")).strip()
         at = Chem.Atom(el[:1].upper() + el[1:].lower())
+        try:
+            at.SetFormalCharge(int(a.get("dien_tich", a.get("charge", 0)) or 0))
+        except (TypeError, ValueError):
+            pass
         h = a.get("h")
         if isinstance(h, (int, float)) and not isinstance(h, bool):
             at.SetNumExplicitHs(int(h))
@@ -3222,6 +3244,7 @@ def transcribe_student(img, full=False):
         best = max(reads, key=lambda t: (count[t[0]], ok_first[t[0]]))
         r = best[1]
     r, _drop = keep_main_component(r)
+    r = dict(r, _roi=_drop)
     if _drop:
         r = dict(r, ghi_chu=((r.get("ghi_chu") or "") + f" Đã bỏ {_drop} nguyên tử rời không nối với công thức chính (chấm mực/nét thừa trong ảnh).").strip())
     r, _fixed = collapse_spurious_och3(r)
@@ -3286,6 +3309,12 @@ def analyze_image_strict(img):
         _cand = bank_identify(img) if smi else None
         if _cand and _flat_key(_cand[1]) != _flat_key(smi):
             res["goi_y_bank"] = {"name": _cand[0], "smiles": _cand[1], "why": "anh"}
+    except Exception:
+        pass
+    try:
+        _cb = graph_warnings(g)
+        if _cb:
+            res["canh_bao_ctct"] = _cb
     except Exception:
         pass
     msgs, atoms, bonds = graph_errors(g)
@@ -8146,6 +8175,8 @@ def structure_ui():
             _nt = st.session_state.pop("_st_note", "")
             if _nt:
                 st.info(_nt)
+            for _w in r.get("canh_bao_ctct") or []:
+                st.warning("⚠️ " + _w)
             smiles_r = (r.get("smiles") or "").strip()
             _, err_r = parse_student(smiles_r) if smiles_r else (None, None)
             sai = r.get("sai") or {}
@@ -8173,6 +8204,7 @@ def structure_ui():
                     st.info("Máy chưa tự sửa được lỗi này. Hãy sửa hình vẽ rồi tải lại, hoặc dùng mục Nhập công thức.")
             else:
                 structure_result(r, from_img)
+        loi_catalog_ui()
 
 
 # ---------------- Trợ lý AI ----------------
@@ -12057,8 +12089,22 @@ def _use_bank_structure(smi):
         st.session_state["_bank_hint_err"] = True
 
 
+def loi_catalog_ui():
+    """Danh mục 60 dạng lỗi vẽ CTCT và cách app phát hiện từng dạng."""
+    with st.expander(tx("📋 Danh mục 60 dạng lỗi vẽ công thức cấu tạo", "📋 The 60 kinds of structure-drawing errors")):
+        st.caption(tx("Cột cuối cho biết app phát hiện dạng lỗi đó bằng cách nào. Dạng \"so với đáp án\" chỉ nhận ra được khi làm bài có đề (chế độ luyện tập/lớp học), vì hình vẽ vẫn có thể là một chất hợp lệ khác.",
+                      "The last part shows how each error is detected. \"Compared with the answer\" needs an exercise with a target structure."))
+        cur = None
+        for code, (ng, mo, cach) in lc.CATALOG.items():
+            if ng != cur:
+                cur = ng
+                st.markdown(f"**{ng}. {lc.nhom_cua(code)}**")
+            st.markdown(f"- Lỗi {code}: {mo} · _{lc.CACH_TEXT[cach]}_")
+
+
 def bank_hint_ui(r):
     """Cảnh báo/gợi ý từ ngân hàng chất khi cấu trúc đọc từ hình lệch với chất AI gọi tên hoặc khá giống một chất trong ngân hàng."""
+    return   # đã tắt theo yêu cầu: không hiện cảnh báo "giống chất trong ngân hàng nhưng cấu trúc đọc ra khác"
     gy = r.get("goi_y_bank")
     if not gy:
         return

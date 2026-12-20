@@ -3,10 +3,11 @@ import ast, os, re, unicodedata
 from rdkit import Chem
 src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
 tree = ast.parse(src)
-want_f = {"_graph", "_over", "_under", "graph_errors", "fix_graph", "name_carbons", "name_check", "pubchem_iupac"}
+want_f = {"_graph", "_over", "_under", "graph_errors", "graph_warnings", "fix_graph", "name_carbons", "name_check", "pubchem_iupac"}
 want_v = {"ALLOW_RADICAL", "FULL_VAL", "_STEMS", "_NAME_TOK", "_NAME_SKIP", "MAX_VAL", "VN_EL"}
 import json
-ns = {"json": json, "_PUBCHEM_CACHE": {}, "re": re, "unicodedata": unicodedata, "Chem": Chem}
+import sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import loi_ctct
+ns = {"lc": loi_ctct, "json": json, "_PUBCHEM_CACHE": {}, "re": re, "unicodedata": unicodedata, "Chem": Chem}
 for n in tree.body:
     if (isinstance(n, ast.FunctionDef) and n.name in want_f) or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in want_v):
         exec(compile(ast.Module([n], []), "app", "exec"), ns)
