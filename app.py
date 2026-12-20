@@ -386,7 +386,13 @@ def analyze_smiles(smiles: str):
         + f"\n\nChất có SMILES: {smiles}\nGiữ nguyên SMILES này trong khóa \"smiles\", đặt do_tin_cay=1 và cung cấp tên cùng tính chất.\n"
         + FMT
     )
-    return bank_enrich(ask_ai([prompt]), smiles)
+    res = bank_enrich(ask_ai([prompt]), smiles)
+    bad = name_check(res, smiles)
+    if bad.get("ten_nghi_sai"):   # tên lệch số C: hỏi lại một lần (không dùng bộ nhớ đệm) rồi mới bỏ tên
+        retry = bank_enrich(ask_ai([prompt + f"\nLưu ý: tên '{bad['ten_nghi_sai']}' sai số nguyên tử C. Đếm lại C trong SMILES rồi đặt tên lại."], cache=False), smiles)
+        bad2 = name_check(retry, smiles)
+        return retry if not bad2.get("ten_nghi_sai") else bad
+    return bad
 
 
 def chem_numbers(smiles: str):
@@ -2849,6 +2855,102 @@ def _over(A, B, i):
     return (int(v), mx) if mx and v > mx else None
 
 
+ALLOW_RADICAL = False   # True: chấp nhận gốc tự do (nhóm CH2 đứng cuối nét đơn) thay vì báo thiếu hóa trị
+FULL_VAL = {"C": 4, "N": 3, "O": 2}
+
+
+def _under(A, B, i):
+    """(hóa trị đang vẽ, hóa trị cần có) nếu nguyên tử i có nhãn H tường minh (CH2, NH, OH...) mà còn THIẾU liên kết.
+    Chỉ xét khi học sinh đã ghi số H: nét vẽ thường (không ghi H) mặc định tự đủ H nên không bị báo."""
+    a = A[i]
+    h = a.get("h")
+    mx = FULL_VAL.get(a["el"])
+    if not mx or ALLOW_RADICAL or a.get("charge") or isinstance(h, bool) or not isinstance(h, (int, float)) or h <= 0:
+        return None
+    v = int(h) + sum(o for x, y, o in B if i in (x, y))
+    return (v, mx) if v < mx else None
+
+
+_STEMS = r"(?:meth|met|eth|et|prop|but|pent|hex|hept|oct|non|dec)"
+_NAME_TOK = re.compile(r"(?P<mul>di|tri|tetra)?(?P<stem>" + _STEMS + r")(?P<end>yl|il|an|en|in|ol|al|on)?")
+_NAME_SKIP = ("xiclo", "cyclo", "iso", "neo", "tert", "sec", "n", "a", "an", "en", "in", "yl", "il", "ol", "al", "on",
+              "dien", "trien", "diol", "triol")
+
+
+def name_carbons(name):
+    """Số C suy từ tên hiđrocacbon/ancol/gốc đơn giản (vd. 2-metylbutil = 5). None nếu tên có phần chưa hiểu: không đoán."""
+    t = unicodedata.normalize("NFD", str(name or "").lower().replace("đ", "d"))
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = re.sub(r"\b(goc|radical|free)\b", " ", t)
+    t = re.sub(r"[\d,\-\[\]()\s]+", "", t)
+    if not t:
+        return None
+    n, pos = 0, 0
+    while pos < len(t):
+        m = _NAME_TOK.match(t, pos)
+        if m and m.end() > pos:
+            n += {None: 1, "di": 2, "tri": 3, "tetra": 4}[m.group("mul")] * {
+                "meth": 1, "met": 1, "eth": 2, "et": 2, "prop": 3, "but": 4, "pent": 5, "hex": 6, "hept": 7, "oct": 8, "non": 9, "dec": 10}[m.group("stem")]
+            pos = m.end()
+            continue
+        for sk in sorted(_NAME_SKIP, key=len, reverse=True):
+            if t.startswith(sk, pos):
+                pos += len(sk)
+                break
+        else:
+            return None
+    return n or None
+
+
+_PUBCHEM_CACHE = {}
+
+
+def pubchem_iupac(smiles, timeout=4):
+    """Tên IUPAC của cấu trúc theo PubChem (nguồn tham khảo độc lập với AI). Có bộ nhớ đệm; lỗi mạng/không có kết quả thì trả None."""
+    if smiles in _PUBCHEM_CACHE:
+        return _PUBCHEM_CACHE[smiles]
+    out = None
+    try:
+        import urllib.parse, urllib.request
+        req = urllib.request.Request("https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/property/IUPACName/JSON",
+                                     data=urllib.parse.urlencode({"smiles": smiles}).encode(), method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            out = (json.load(r)["PropertyTable"]["Properties"][0].get("IUPACName") or None)
+    except Exception:
+        out = None
+    if len(_PUBCHEM_CACHE) > 2000:
+        _PUBCHEM_CACHE.clear()
+    _PUBCHEM_CACHE[smiles] = out
+    return out
+
+
+def name_check(res, smiles):
+    """Tên do AI sinh có thể sai: so số C của tên với số C của cấu trúc (RDKit). Lệch thì bỏ tên và cảnh báo."""
+    try:
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return res
+        nc = sum(1 for a in mol.GetAtoms() if a.GetSymbol() == "C")
+        res = dict(res or {})
+        for f in ("ten_danh_phap",):
+            k = name_carbons(res.get(f))
+            if k is not None and k != nc:
+                old = res.get(f)
+                res[f] = ""
+                lu = res.get("luu_y") or []
+                lu = [lu] if isinstance(lu, str) else list(lu)
+                lu.append(f"Tên AI đưa ra ({old}) ứng với {k} nguyên tử C nhưng cấu trúc có {nc} C nên tên bị bỏ vì có thể sai.")
+                ref = pubchem_iupac(smiles)
+                if ref:
+                    lu.append(f"PubChem gọi tên cấu trúc này là: {ref} (tên tham khảo tiếng Anh).")
+                    res["ten_pubchem"] = ref
+                res["luu_y"] = lu
+                res["ten_nghi_sai"] = old
+        return res
+    except Exception:
+        return res
+
+
 def graph_errors(g):
     A, B = _graph(g)
     msgs, atoms, bonds = [], [], []
@@ -2862,6 +2964,11 @@ def graph_errors(g):
         ov = _over(A, B, i)
         if ov and a["el"] != "H":
             msgs.append(f"Nguyên tử {a['el']} ({VN_EL.get(a['el'], a['el'])}) đang có {ov[0]} liên kết, tối đa chỉ {ov[1]}.")
+            atoms.append(i)
+        un = _under(A, B, i)
+        if un:
+            msgs.append(f"Nguyên tử {a['el']} ({VN_EL.get(a['el'], a['el'])}) chỉ có {un[0]} liên kết, cần đủ {un[1]} (thiếu {un[1] - un[0]}): "
+                        f"hãy thêm H hoặc nối thêm liên kết, vd. CH2 ở cuối mạch phải là CH3.")
             atoms.append(i)
     return msgs, atoms, bonds
 
@@ -2886,6 +2993,10 @@ def fix_graph(g):
                 del A[j]
             else:
                 return None
+    for i in list(A):
+        un = _under(A, B, i)
+        if un:
+            A[i]["h"] = int(A[i]["h"]) + un[1] - un[0]
     return {"atoms": list(A.values()), "bonds": B}
 
 
