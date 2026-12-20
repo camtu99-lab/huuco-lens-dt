@@ -121,7 +121,7 @@ def _hnum(a):
 
 
 def _item(code, msg, atoms=(), bonds=()):
-    return {"code": code, "level": LEVEL.get(code, "loi"), "msg": f"[Lỗi {code}] {msg}", "atoms": list(atoms), "bonds": [tuple(b) for b in bonds]}
+    return {"code": code, "level": LEVEL.get(code, "loi"), "msg": msg, "atoms": list(atoms), "bonds": [tuple(b) for b in bonds]}
 
 
 def _bfs_hops(adj, s, t):
@@ -295,7 +295,7 @@ def nhan_xet_trinh_bay(trinh_bay):
         if code in CATALOG and CATALOG[code][0] == 8 and code != 55:
             d = str(t.get("mo_ta") or "").strip()
             out.append({"code": code, "level": "canh_bao", "atoms": [], "bonds": [],
-                        "msg": f"[Lỗi {code}] AI nhận xét: {mo_ta(code)}" + (f" ({d})" if d else "") + ". Cần đối chiếu lại với ảnh."})
+                        "msg": f"AI nhận xét: {mo_ta(code)}" + (f" ({d})" if d else "") + ". Cần đối chiếu lại với ảnh."})
     return out
 
 
@@ -371,7 +371,7 @@ def so_voi_dap_an(ms, mt):
     def add(code, msg):
         if code not in seen:
             seen.add(code)
-            out.append({"code": code, "level": "loi", "msg": f"[Lỗi {code}] {msg}"})
+            out.append({"code": code, "level": "loi", "msg": msg})
 
     if ms is None or mt is None:
         return out

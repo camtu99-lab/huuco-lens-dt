@@ -2776,7 +2776,7 @@ def grade_structure(smi, target_smi):
         m_el = re.search(r"Nguyên tử (\w+) thứ", err or "")
         el = m_el.group(1) if m_el else ""
         code = {"C": 1, "O": 2, "N": 3, "F": 4, "Cl": 4, "Br": 4, "I": 4}.get(el, 10)
-        return {"kq": "loi", "nx": [f"[Lỗi {code}] {err}"], "goi_y": tips, "loi": [code]}
+        return {"kq": "loi", "nx": [err], "goi_y": tips, "loi": [code]}
     fs, ft = formula_of(ms), formula_of(mt)
     codes, lines = _loi_lines(ms, mt)
     if noiso(ms) == noiso(mt):
