@@ -8450,6 +8450,137 @@ SIM_BUILTINS = {
         "giai_thich": "Phenolphtalein có màu hồng trong môi trường bazơ và không màu trong môi trường axit hoặc trung tính, nên đổi màu báo hiệu điểm trung hòa.",
         "an_toan": ["Đeo kính bảo hộ và găng tay", "NaOH và HCl đều ăn mòn, nhỏ từ từ và tránh bắn"],
     },
+    "chiet_brom": {
+        "kw": [["hexan", "nuoc brom"], ["benzen", "nuoc brom"], ["hexan", "br2"], ["chiet brom"], ["hexan", "brom"]],
+        "ten": "Chiết brom từ nước brom bằng hexan",
+        "dung_cu": [{"id": "A", "loai": "ong_nghiem", "nhan": "Ống nghiệm"}],
+        "thu_khi": None,
+        "buoc": [
+            {"tieu_de": "Cho nước brom", "thoi_gian": 5, "mo_ta": "Cho khoảng 2 mL nước brom màu vàng cam vào ống nghiệm.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "Nước brom", "mau": "#e89b35", "muc": 0.38}]},
+            {"tieu_de": "Thêm hexan", "thoi_gian": 6, "mo_ta": "Rót thêm khoảng 1 mL hexan. Hexan không tan trong nước và nhẹ hơn nước nên tạo thành lớp chất lỏng ở trên.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "Hexan", "mau": "#f1f8fb", "muc": 0.25, "lop": "tren"}]},
+            {"tieu_de": "Lắc rồi để yên", "thoi_gian": 10, "mo_ta": "Đậy ống nghiệm, lắc kĩ rồi để yên. Brom chuyển sang lớp hexan làm lớp trên có màu cam, lớp nước ở dưới nhạt màu gần hết.",
+             "hanh_dong": [{"loai": "tach_lop", "dung_cu": "A", "lac": True, "thoi_gian": 8, "lop": [{"chat": "Hexan + Br2", "mau": "#d9661f", "ti_le": 25}, {"chat": "Nước (nhạt màu)", "mau": "#f7ecc8", "ti_le": 38}]}]},
+        ],
+        "hien_tuong": ["Hexan tạo lớp riêng nổi trên nước brom", "Sau khi lắc, lớp trên có màu cam", "Lớp nước ở dưới nhạt màu gần hết"],
+        "phuong_trinh": "",
+        "chat_tham_gia": [], "san_pham": [],
+        "giai_thich": "Không có phản ứng hóa học ở điều kiện thường và không chiếu sáng. Brom tan trong hexan tốt hơn trong nước nên được chiết sang lớp hexan.",
+        "an_toan": ["Làm trong tủ hút, đeo kính và găng tay", "Brom độc và ăn mòn; hexan dễ cháy, không để gần lửa"],
+    },
+    "ba_lop": {
+        "kw": [["ba lop"], ["3 lop"], ["nhieu lop"]],
+        "ten": "Ba lớp chất lỏng không tan vào nhau",
+        "dung_cu": [{"id": "A", "loai": "ong_nghiem", "nhan": "Ống nghiệm"}],
+        "thu_khi": None,
+        "buoc": [
+            {"tieu_de": "Lớp dưới cùng", "thoi_gian": 6, "mo_ta": "Cho vào ống nghiệm khoảng 2 mL dung dịch iot trong điclometan. Chất lỏng có màu tím.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "I2 trong CH2Cl2", "mau": "#9b4fb0", "muc": 0.24}]},
+            {"tieu_de": "Lớp giữa", "thoi_gian": 7, "mo_ta": "Nghiêng ống, rót nhẹ dung dịch CuSO4 theo thành ống. Dung dịch nước nhẹ hơn điclometan nên nằm ở trên, có màu xanh lam.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd CuSO4", "mau": "#2f8fe0", "muc": 0.24, "lop": "tren"}]},
+            {"tieu_de": "Lớp trên cùng", "thoi_gian": 7, "mo_ta": "Rót tiếp hexan thật nhẹ, không lắc. Hexan nhẹ hơn nước nên nổi trên cùng, ống nghiệm có ba lớp rõ rệt.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "Hexan", "mau": "#f1f8fb", "muc": 0.24, "lop": "tren"}]},
+            {"tieu_de": "Quan sát", "thoi_gian": 5, "mo_ta": "Từ trên xuống: hexan không màu, dung dịch CuSO4 xanh lam, dung dịch iot trong điclometan màu tím.", "hanh_dong": []},
+        ],
+        "hien_tuong": ["Xuất hiện ba lớp chất lỏng có ranh giới rõ", "Trên cùng: hexan không màu", "Ở giữa: dung dịch CuSO4 xanh lam", "Dưới cùng: iot trong điclometan màu tím"],
+        "phuong_trinh": "",
+        "chat_tham_gia": [], "san_pham": [],
+        "giai_thich": "Các lớp liền kề không tan vào nhau và được xếp theo khối lượng riêng: hexan (khoảng 0,66) < dung dịch nước (trên 1,0) < điclometan (1,33 g/mL).",
+        "an_toan": ["Giáo viên biểu diễn trong tủ hút", "Điclometan độc, hexan dễ cháy; không đổ dung môi xuống bồn rửa"],
+    },
+    "nitro_benzen": {
+        "kw": [["nitrobenzen"], ["nitro hoa benzen"], ["benzen", "hno3"]],
+        "ten": "Nitro hóa benzen, tách lớp nitrobenzen",
+        "dung_cu": [{"id": "A", "loai": "ong_nghiem", "nhan": "Ống nghiệm"}, {"id": "B", "loai": "coc", "nhan": "Cốc nước lạnh"}],
+        "thu_khi": None,
+        "buoc": [
+            {"tieu_de": "Trộn axit", "thoi_gian": 6, "mo_ta": "Cho HNO3 đặc vào ống nghiệm, thêm từ từ H2SO4 đặc và làm lạnh. Hai axit tan vào nhau thành hỗn hợp đồng nhất.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "HNO3 đặc + H2SO4 đặc", "mau": "#f1f8fb", "muc": 0.35}]},
+            {"tieu_de": "Thêm benzen", "thoi_gian": 6, "mo_ta": "Nhỏ từ từ benzen vào. Benzen không tan trong hỗn hợp axit, nhẹ hơn nên nổi thành lớp trên.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "Benzen", "mau": "#f1f8fb", "muc": 0.2, "lop": "tren"}]},
+            {"tieu_de": "Lắc, ngâm nước ấm", "thoi_gian": 10, "mo_ta": "Lắc đều và ngâm ống trong nước ấm khoảng 60°C. Để yên, nitrobenzen màu vàng nhạt tạo thành nổi trên lớp axit đặc.",
+             "hanh_dong": [{"loai": "tach_lop", "dung_cu": "A", "lac": True, "thoi_gian": 8, "lop": [{"chat": "Nitrobenzen", "mau": "#eed25a", "ti_le": 22}, {"chat": "Hỗn hợp axit", "mau": "#f1f8fb", "ti_le": 33}]}]},
+            {"tieu_de": "Rót vào nước lạnh", "thoi_gian": 10, "mo_ta": "Cho nước lạnh vào cốc rồi dùng ống hút lấy lớp nitrobenzen nhỏ vào. Nitrobenzen nặng hơn nước nên chìm xuống đáy thành lớp dầu màu vàng.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "B", "chat": "Nước + axit", "mau": "#f1f8fb", "muc": 0.55},
+                           {"loai": "them_long", "dung_cu": "B", "chat": "Nitrobenzen", "mau": "#eed25a", "muc": 0.16, "lop": "duoi"}]},
+        ],
+        "hien_tuong": ["Benzen nổi thành lớp trên hỗn hợp axit", "Tạo chất lỏng màu vàng nhạt, mùi hạnh nhân", "Trong nước, nitrobenzen chìm xuống đáy thành lớp dầu màu vàng"],
+        "phuong_trinh": "C6H6 + HNO3 -> C6H5NO2 + H2O",
+        "chat_tham_gia": [_sp(1, "C6H6", "c1ccccc1"), _sp(1, "HNO3", "O[N+](=O)[O-]")], "san_pham": [_sp(1, "C6H5NO2", "O=[N+]([O-])c1ccccc1"), _sp(1, "H2O", "O")],
+        "giai_thich": "H2SO4 đặc làm xúc tác cho phản ứng thế nitro vào vòng benzen. Nitrobenzen (khoảng 1,2 g/mL) nặng hơn nước nhưng nhẹ hơn hỗn hợp axit đặc.",
+        "an_toan": ["Chỉ giáo viên biểu diễn trong tủ hút", "Benzen gây ung thư, nitrobenzen độc", "Axit đặc ăn mòn mạnh; không để nhiệt độ vượt 60°C"],
+    },
+    "anilin": {
+        "kw": [["anilin", "hcl", "naoh"], ["anilin", "hcl"], ["anilin", "nuoc"], ["anilin", "axit clohidric"]],
+        "ten": "Anilin với nước, axit clohiđric rồi natri hiđroxit",
+        "dung_cu": [{"id": "A", "loai": "ong_nghiem", "nhan": "Ống nghiệm"}],
+        "thu_khi": None,
+        "buoc": [
+            {"tieu_de": "Cho nước", "thoi_gian": 5, "mo_ta": "Cho khoảng 2 mL nước cất vào ống nghiệm.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "H2O", "mau": "#f1f8fb", "muc": 0.34}]},
+            {"tieu_de": "Thêm anilin", "thoi_gian": 10, "mo_ta": "Nhỏ anilin vào rồi lắc. Anilin rất ít tan, tạo nhũ tương đục; để yên thì lắng thành lớp dầu ở đáy.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "Anilin", "mau": "#d9b566", "muc": 0.14, "lop": "duoi"},
+                           {"loai": "tach_lop", "dung_cu": "A", "lac": True, "thoi_gian": 6, "lop": [{"chat": "Nước", "mau": "#f1f8fb", "ti_le": 34}, {"chat": "Anilin", "mau": "#d9b566", "ti_le": 14}]}]},
+            {"tieu_de": "Nhỏ dung dịch HCl", "thoi_gian": 9, "mo_ta": "Nhỏ dung dịch HCl và lắc. Lớp anilin tan dần, thu được dung dịch đồng nhất vì tạo muối phenylamoni clorua tan tốt.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd HCl", "mau": "#f1f8fb", "muc": 0.12},
+                           {"loai": "tron_lop", "dung_cu": "A", "mau": "#f3ead2", "thoi_gian": 4}]},
+            {"tieu_de": "Nhỏ dung dịch NaOH", "thoi_gian": 11, "mo_ta": "Nhỏ tiếp dung dịch NaOH đến dư. Anilin được giải phóng, dung dịch vẩn đục rồi tách lớp trở lại khi để yên.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd NaOH", "mau": "#f1f8fb", "muc": 0.14},
+                           {"loai": "tach_lop", "dung_cu": "A", "thoi_gian": 7, "lop": [{"chat": "dd NaCl, NaOH", "mau": "#f1f8fb", "ti_le": 60}, {"chat": "Anilin", "mau": "#d9b566", "ti_le": 14}]}]},
+        ],
+        "hien_tuong": ["Anilin ít tan, tạo nhũ tương đục rồi lắng xuống đáy", "Thêm HCl: tan thành dung dịch đồng nhất", "Thêm NaOH: anilin tách ra, lại phân lớp"],
+        "phuong_trinh": "C6H5NH2 + HCl -> C6H5NH3Cl",
+        "chat_tham_gia": [_sp(1, "C6H5NH2", "Nc1ccccc1"), _sp(1, "HCl", "Cl")], "san_pham": [_sp(1, "C6H5NH3Cl", "[NH3+]c1ccccc1.[Cl-]")],
+        "giai_thich": "Anilin có tính bazơ yếu nên tan trong axit nhờ tạo muối. Bazơ mạnh đẩy anilin ra khỏi muối: C6H5NH3Cl + NaOH -> C6H5NH2 + NaCl + H2O.",
+        "an_toan": ["Anilin độc, thấm qua da: đeo găng tay và kính", "Làm trong tủ hút hoặc nơi thoáng khí"],
+    },
+    "phenol": {
+        "kw": [["phenol", "naoh", "co2"], ["phenolat", "co2"], ["phenol", "naoh"]],
+        "ten": "Phenol với dung dịch NaOH rồi sục khí CO2",
+        "dung_cu": [{"id": "A", "loai": "ong_nghiem", "nhan": "Ống nghiệm"}],
+        "thu_khi": None,
+        "buoc": [
+            {"tieu_de": "Phenol trong nước", "thoi_gian": 10, "mo_ta": "Cho phenol và nước vào ống nghiệm rồi lắc. Ở nhiệt độ thường phenol ít tan: hỗn hợp đục, để yên thì phần chứa nhiều phenol lắng xuống dưới.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "H2O", "mau": "#f1f8fb", "muc": 0.34},
+                           {"loai": "them_long", "dung_cu": "A", "chat": "Phenol", "mau": "#efd9d2", "muc": 0.14, "lop": "duoi"},
+                           {"loai": "tach_lop", "dung_cu": "A", "lac": True, "thoi_gian": 5, "lop": [{"chat": "Nước", "mau": "#f1f8fb", "ti_le": 34}, {"chat": "Phenol", "mau": "#efd9d2", "ti_le": 14}]}]},
+            {"tieu_de": "Thêm dung dịch NaOH", "thoi_gian": 8, "mo_ta": "Nhỏ dung dịch NaOH và lắc. Phenol tan hết vì tạo natri phenolat, dung dịch trở nên trong suốt.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd NaOH", "mau": "#f1f8fb", "muc": 0.14},
+                           {"loai": "tron_lop", "dung_cu": "A", "mau": "#f1f8fb", "thoi_gian": 4}]},
+            {"tieu_de": "Sục khí CO2", "thoi_gian": 12, "mo_ta": "Sục khí CO2 vào dung dịch. Phenol được tách ra làm dung dịch vẩn đục, để yên sẽ phân thành hai lớp.",
+             "hanh_dong": [{"loai": "sui_bot", "dung_cu": "A", "cuong_do": 0.7},
+                           {"loai": "tach_lop", "dung_cu": "A", "thoi_gian": 8, "lop": [{"chat": "dd NaHCO3", "mau": "#f1f8fb", "ti_le": 48}, {"chat": "Phenol", "mau": "#efd9d2", "ti_le": 14}]},
+                           {"loai": "sui_bot", "dung_cu": "A", "cuong_do": 0}]},
+        ],
+        "hien_tuong": ["Phenol ít tan trong nước lạnh, hỗn hợp đục rồi phân lớp", "Thêm NaOH: dung dịch trong suốt", "Sục CO2: vẩn đục, phenol tách ra ở dưới"],
+        "phuong_trinh": "C6H5ONa + CO2 + H2O -> C6H5OH + NaHCO3",
+        "chat_tham_gia": [_sp(1, "C6H5ONa", "[Na+].[O-]c1ccccc1"), _sp(1, "CO2", "O=C=O"), _sp(1, "H2O", "O")], "san_pham": [_sp(1, "C6H5OH", "Oc1ccccc1"), _sp(1, "NaHCO3", "[Na+].OC([O-])=O")],
+        "giai_thich": "Phenol có tính axit yếu nên tan trong NaOH. Axit cacbonic mạnh hơn phenol nên đẩy phenol ra khỏi muối phenolat.",
+        "an_toan": ["Phenol gây bỏng da: đeo găng tay và kính", "Không ngửi trực tiếp, làm nơi thoáng khí"],
+    },
+    "thuy_phan_este": {
+        "kw": [["thuy phan", "etyl axetat"], ["thuy phan", "este"], ["thuy phan", "ch3cooc2h5"], ["xa phong hoa", "etyl axetat"]],
+        "ten": "Thủy phân etyl axetat trong môi trường axit và kiềm",
+        "dung_cu": [{"id": "A", "loai": "ong_nghiem", "nhan": "Ống 1: axit"}, {"id": "B", "loai": "ong_nghiem", "nhan": "Ống 2: kiềm"}],
+        "thu_khi": None,
+        "buoc": [
+            {"tieu_de": "Cho dung dịch vào hai ống", "thoi_gian": 8, "mo_ta": "Ống 1 cho dung dịch H2SO4 loãng, ống 2 cho dung dịch NaOH, thể tích bằng nhau.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "dd H2SO4", "mau": "#f1f8fb", "muc": 0.36},
+                           {"loai": "them_long", "dung_cu": "B", "chat": "dd NaOH", "mau": "#f1f8fb", "muc": 0.36}]},
+            {"tieu_de": "Thêm etyl axetat", "thoi_gian": 8, "mo_ta": "Cho vào mỗi ống lượng etyl axetat như nhau. Cả hai ống đều tách hai lớp, este nhẹ hơn nên ở trên.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "A", "chat": "Este", "mau": "#f6efc9", "muc": 0.22, "lop": "tren"},
+                           {"loai": "them_long", "dung_cu": "B", "chat": "Este", "mau": "#f6efc9", "muc": 0.22, "lop": "tren"}]},
+            {"tieu_de": "Lắc, đun cách thủy", "thoi_gian": 14, "mo_ta": "Lắc đều, ngâm cả hai ống trong nước nóng 60–70°C vài phút. Ống 1 vẫn còn lớp este mỏng hơn; ống 2 trở thành dung dịch đồng nhất.",
+             "hanh_dong": [{"loai": "tach_lop", "dung_cu": "A", "lac": True, "thoi_gian": 9, "lop": [{"chat": "Este còn dư", "mau": "#f6efc9", "ti_le": 10}, {"chat": "Axit + ancol", "mau": "#f1f8fb", "ti_le": 48}]},
+                           {"loai": "tron_lop", "dung_cu": "B", "mau": "#f1f8fb", "thoi_gian": 9, "dong_thoi": True}]},
+        ],
+        "hien_tuong": ["Ban đầu cả hai ống tách hai lớp, este ở trên", "Ống axit: lớp este mỏng đi nhưng vẫn còn", "Ống kiềm: hết phân lớp, dung dịch đồng nhất"],
+        "phuong_trinh": "CH3COOC2H5 + NaOH -> CH3COONa + C2H5OH",
+        "chat_tham_gia": [_sp(1, "CH3COOC2H5", "CCOC(C)=O"), _sp(1, "NaOH", "[Na+].[OH-]")], "san_pham": [_sp(1, "CH3COONa", "[Na+].CC([O-])=O"), _sp(1, "C2H5OH", "CCO")],
+        "giai_thich": "Trong axit, phản ứng thủy phân thuận nghịch nên este không hết. Trong kiềm, phản ứng xà phòng hóa một chiều, sản phẩm đều tan trong nước.",
+        "an_toan": ["Đeo kính bảo hộ và găng tay", "Este dễ cháy: đun cách thủy, không đun trực tiếp trên lửa"],
+    },
     "este_hoa": {
         "kw": [["etyl axetat"], ["etyl acetat"], ["este hoa"], ["ch3cooh", "c2h5oh"], ["axit axetic", "ancol etylic"], ["axit axetic", " etanol"], ["axit axetic", "etylic"]],
         "ten": "Điều chế etyl axetat trong phòng thí nghiệm",
@@ -8470,8 +8601,11 @@ SIM_BUILTINS = {
              "hanh_dong": [{"loai": "chung_cat", "dung_cu": "A", "luong": 0.8, "thoi_gian": 7, "nhiet": 77}]},
             {"tieu_de": "Kết thúc", "thoi_gian": 5, "mo_ta": "Tắt đèn cồn, để bộ dụng cụ nguội rồi mới tháo ra.",
              "hanh_dong": [{"loai": "dun_nong", "bat": False, "dung_cu": "A"}, {"loai": "sui_bot", "dung_cu": "A", "cuong_do": 0, "dong_thoi": True}]},
+            {"tieu_de": "Tách lớp este", "thoi_gian": 9, "mo_ta": "Thêm dung dịch NaCl bão hòa vào bình hứng rồi để yên. Chất lỏng tách thành hai lớp: etyl axetat nhẹ hơn, ít tan nên nổi lên trên.",
+             "hanh_dong": [{"loai": "them_long", "dung_cu": "hung", "chat": "dd NaCl bão hòa", "mau": "#f1f8fb", "muc": 0.25, "thoi_gian": 2.5},
+                           {"loai": "tach_lop", "dung_cu": "hung", "thoi_gian": 5, "lop": [{"chat": "Este (lớp trên)", "mau": "#f6efc9", "ti_le": 2}, {"chat": "dd NaCl (lớp dưới)", "mau": "#bfe0f5", "ti_le": 3}]}]},
         ],
-        "hien_tuong": ["Hỗn hợp sôi, hơi bay lên theo ống dẫn vào ống sinh hàn", "Nhiệt kế chỉ khoảng 77°C", "Chất lỏng ngưng tụ, nhỏ giọt vào bình hứng", "Sản phẩm là chất lỏng không màu, có mùi thơm ngọt đặc trưng của etyl axetat"],
+        "hien_tuong": ["Hỗn hợp sôi, hơi bay lên theo ống dẫn vào ống sinh hàn", "Nhiệt kế chỉ khoảng 77°C", "Chất lỏng ngưng tụ, nhỏ giọt vào bình hứng", "Thêm NaCl bão hòa: tách hai lớp, este không màu mùi thơm ở trên"],
         "phuong_trinh": "CH3COOH + C2H5OH ⇌ CH3COOC2H5 + H2O (H2SO4 đặc, t°)",
         "ct": {"trai": ["CH3-C(=O)-OH", "H-O-C2H5"], "phai": ["CH3-C(=O)-O-C2H5", "H2O"], "mui_ten": "thuan_nghich", "tren": "t°", "duoi": "H2SO4 đặc", "ghi_chu": "Mùi thơm ngọt đặc trưng"},
         "chat_tham_gia": [_sp(1, "CH3COOH", "CC(=O)O"), _sp(1, "C2H5OH", "CCO")], "san_pham": [_sp(1, "CH3COOC2H5", "CCOC(C)=O"), _sp(1, "H2O", "O")],
@@ -8583,7 +8717,7 @@ function vIndex(id) { const k = VS.findIndex(v => v.id === id); return k >= 0 ? 
 
 // ---------- kịch bản thời gian ----------
 const narrDur = (txt) => String(txt || "").length / 15 + 1.0;   // ước lượng khi chưa có tệp giọng đọc
-const BLOCK = { lap_chung_cat: 2.5, chung_cat: 6, them_long: 2.6, them_ran: 1.8, dun_nong: 2.6, doi_mau: 3, doi_mau_ran: 3, ket_tua: 2.8, tan: 3, thu_khi: 4, que_dom: 3.2 };
+const BLOCK = { lap_chung_cat: 2.5, chung_cat: 6, them_long: 2.6, them_ran: 1.8, dun_nong: 2.6, doi_mau: 3, doi_mau_ran: 3, ket_tua: 2.8, tan: 3, thu_khi: 4, que_dom: 3.2, tach_lop: 5, tron_lop: 3 };
 const steps = (D.buoc || []).map(s => Object.assign({}, s));
 const LEAD = 1.0;   // 1 giây đầu: cô bước vào bàn thí nghiệm
 const events = []; let T = LEAD;
@@ -8611,21 +8745,29 @@ steps.push(endCard); const TOTAL = endCard.t1;
 
 // ---------- trạng thái tại thời điểm t ----------
 function stateAt(t) {
-  const vs = VS.map(() => ({ vol: 0, col: [235, 240, 255], solid: null, scol: null, ssize: 1, pr: 0, prcol: [255, 255, 255], rate: 0, items: [], prNew: 0, fx: [] }));
+  const vs = VS.map(() => ({ vol: 0, col: [235, 240, 255], solid: null, scol: null, ssize: 1, pr: 0, prcol: [255, 255, 255], rate: 0, items: [], prNew: 0, fx: [], layers: null, q: 1, emu: 0, shake: 0, mixc: null }));
+  const rcv = { vol: 0, col: [235, 240, 255], layers: null, q: 1, emu: 0, shake: 0, mixc: null };   // bình hứng của bộ chưng cất (dung_cu = "hung")
   let asm = 0, dVol = 0, dOn = false, temp = 28, lamp = false, gasVol = 0, gasCol = hex2(GAS && GAS.mau || "#d3dfe5"), splint = null, gasOn = false, capOn = false, lift = 0;
   for (let ei = 0; ei < events.length; ei++) {
     const e = events[ei]; if (t < e.t0) continue;
-    const p = clamp((t - e.t0) / (e.t1 - e.t0)), k = vIndex(e.dung_cu), v = vs[k] || vs[0]; if (!v) continue;
+    const p = clamp((t - e.t0) / (e.t1 - e.t0)), k = vIndex(e.dung_cu), hung = e.dung_cu === "hung", v = hung ? rcv : (vs[k] || vs[0]); if (!v) continue;
+    if (hung && !v.filled) { v.filled = true; v.vol = dVol * .62; v.col = [191, 224, 245]; }
+    if (hung && e.loai === "them_long") { const dv = clamp(+e.muc || .2, .03, .5) * p; v.pour = p > 0 && p < 1 ? hex2(e.mau || "#d9ebf4") : null; if (!v.layers) v.vol = clamp(v.vol + dv, 0, .95); else { v.layers[0].vol += Math.min(dv, .95 - v.vol); v.vol = sumVol(v.layers); } continue; }
     switch (e.loai) {
+      case "tach_lop": applySplit(v, e, p); break;
+      case "tron_lop": if (p > 0) { const c = hex2(e.mau || "#f1f8fb"), u = ease(p); if (v.layers) { v.layers.forEach(l => { l.col = mixc(l.col, c, u); }); v.emu = Math.sin(Math.PI * p) * .8; v.q = 1 - u; v.mixc = c; if (p >= 1) { v.layers = null; v.col = c; v.emu = 0; v.q = 1; v.items = ["Dung dịch đồng nhất"]; } } else v.col = mixc(v.col, c, u); } break;
       case "them_long": {
         const dv = clamp(+e.muc || .3, .03, .85) * (TEACH_ON ? dripP(e, t) : p), v0 = v.vol, c1 = hex2(e.mau || "#d9ebf4");
-        v.col = v0 + dv > 0 ? mixc(v.col, c1, v0 < .001 ? 1 : dv / (v0 + dv)) : c1; v.vol = clamp(v0 + dv, 0, .95);
+        if ((e.lop === "tren" || e.lop === "duoi") && (v.layers || v0 > .001)) {   // chất lỏng không tan: tạo lớp riêng
+          if (dv > 0) { if (!v.layers) v.layers = [{ vol: v0, col: v.col, chat: v.items[v.items.length - 1] || "" }]; const nl = { vol: Math.min(dv, .95 - v0), col: c1, chat: e.chat }; if (e.lop === "tren") v.layers.push(nl); else v.layers.unshift(nl); v.vol = sumVol(v.layers); }
+        } else if (v.layers) { v.layers[0].vol += Math.min(dv, .95 - v0); v.vol = sumVol(v.layers); }
+        else { v.col = v0 + dv > 0 ? mixc(v.col, c1, v0 < .001 ? 1 : dv / (v0 + dv)) : c1; v.vol = clamp(v0 + dv, 0, .95); }
         if (p < 1) v.fx.push({ t: "long", c: c1, p, id: ei }); if (p > .5 && !v.items.includes(e.chat)) v.items.push(e.chat); break; }
       case "them_ran": {
         let sp = p; if (TEACH_ON) { const tr = relT(e); if (t - e.t0 < tr) { v.ranPend = true; break; } sp = clamp((t - e.t0 - tr) / 1.2); }   // chỉ rơi khi cô buông tay
         v.solid = e.kieu || "vien"; v.scol = hex2(e.mau || "#999999"); v.ssize = 1; v.sp = sp;
         if (sp < 1) v.fx.push({ t: "ran", c: v.scol, p: sp, kieu: v.solid, id: ei }); if (sp > .5 && !v.items.includes(e.chat)) v.items.push(e.chat); break; }
-      case "doi_mau": v.col = mixc(v.col, hex2(e.mau || "#ffffff"), ease(p)); break;
+      case "doi_mau": v.col = mixc(v.col, hex2(e.mau || "#ffffff"), ease(p)); if (v.layers) v.layers.forEach(l => { l.col = mixc(l.col, hex2(e.mau || "#ffffff"), ease(p)); }); break;
       case "doi_mau_ran": if (v.scol) v.scol = mixc(v.scol, hex2(e.mau || "#999999"), ease(p)); break;
       case "ket_tua": v.prcol = hex2(e.mau || "#ffffff"); v.pr = clamp(v.pr + clamp(+e.luong || .5) * p * 1, 0, 1); if (p < 1) { v.prNew = p; v.fx.push({ t: "tua", p, id: ei }); } if (p > .5 && e.chat && !v.items.includes(e.chat)) v.items.push(e.chat); break;
       case "sui_bot": if (TEACH_ON && v.ranPend) break; v.rate = clamp(+e.cuong_do || 0); break;
@@ -8637,7 +8779,50 @@ function stateAt(t) {
       case "que_dom": { if (TEACH_ON) { const si = splintInfo(e, t); lift = si.lift; splint = si.vis ? { p, kq: e.ket_qua || "bung_chay", id: ei, eh: si.eh } : null; } else splint = { p, kq: e.ket_qua || "bung_chay", id: ei }; break; }
     }
   }
-  return { vs, lamp, gasVol, gasCol, splint, gasOn, capOn, lift, asm, dVol, dOn, temp, water: asm > .99 && lamp };
+  return { vs, rcv, lamp, gasVol, gasCol, splint, gasOn, capOn, lift, asm, dVol, dOn, temp, water: asm > .99 && lamp };
+}
+
+// ---------- tách lớp chất lỏng ----------
+const sumVol = (ls) => ls.reduce((a, l) => a + l.vol, 0);
+// e.lop: danh sách lớp từ TRÊN xuống DƯỚI; e.lac = true thì lắc tạo nhũ tương trước rồi mới để yên tách lớp
+function applySplit(v, e, p) {
+  const spec = (e.lop || []).slice().reverse(); if (!spec.length || v.vol < .002 || p <= 0) return;
+  const tot = spec.reduce((a, l) => a + (+l.ti_le || 1), 0), old = v.layers ? mixedCol(v.layers) : v.col;
+  const sh = e.lac ? .35 : 0, q = ease(clamp((p - sh) / (1 - sh)));
+  v.layers = spec.map(l => ({ vol: v.vol * (+l.ti_le || 1) / tot, col: hex2(l.mau || "#f1f8fb"), chat: l.chat || "" }));
+  v.mixc = old; v.q = q; v.shake = e.lac && p < sh ? Math.sin(Math.PI * p / sh) : 0;
+  v.emu = p >= 1 ? 0 : p < sh ? clamp(p / sh * 1.6) : 1 - q;
+}
+function mixedCol(ls) { const tot = sumVol(ls) || 1; let c = [0, 0, 0]; ls.forEach(l => { c = [c[0] + l.col[0] * l.vol / tot, c[1] + l.col[1] * l.vol / tot, c[2] + l.col[2] * l.vol / tot]; }); return c; }
+// hai lớp không màu cạnh nhau vẫn phải phân biệt được: xen kẽ hai sắc xanh nhạt
+const layerCol = (c, i) => (c[0] + c[1] + c[2]) / 3 > 225 ? (i % 2 ? [222, 239, 250] : [160, 208, 238]) : c;
+// vẽ các lớp trong khung đã clip: bottom = đáy, hPer = số điểm ảnh ứng với một đơn vị thể tích
+function drawLayers(st, x, halfSpan, bottom, hPer, t) {
+  const ls = st.layers, q = st.q, mix = st.mixc ? layerCol(st.mixc, 0) : mixedCol(ls); let y = bottom;
+  const top = bottom - st.vol * hPer;
+  ls.forEach((l, i) => {
+    const h = l.vol * hPer, c = mixc(mix, layerCol(l.col, i), q);
+    g.fillStyle = rgba(c, .94); g.fillRect(x - halfSpan, y - h, halfSpan * 2, h + (i ? 1 : 6)); y -= h;
+  });
+  if (st.emu > .02) {   // giọt chất lỏng phân tán: giọt nặng lắng xuống, giọt nhẹ nổi lên
+    const hh = Math.max(8, bottom - top - 6), n = Math.round(70 * st.emu);
+    for (let i = 0; i < n; i++) { const j = i % ls.length, up = j >= ls.length / 2, sp = 14 + rnd(i + 31) * 30, ph = (t * sp + rnd(i + 7) * hh) % hh, px = x + (rnd(i + 3) - .5) * halfSpan * 1.3 + (st.shake ? Math.sin(t * 19 + i) * 5 : 0);
+      g.fillStyle = rgba(layerCol(ls[j].col, j), .95); g.strokeStyle = "rgba(26,43,107,.4)"; g.lineWidth = 1; g.beginPath(); g.arc(px, up ? bottom - 3 - ph : top + 3 + ph, 1.8 + rnd(i + 11) * 3, 0, 7); g.fill(); g.stroke(); }
+  }
+  // mặt phân cách giữa các lớp và mặt thoáng
+  y = bottom;
+  ls.forEach((l, i) => { y -= l.vol * hPer; if (i === ls.length - 1) return; g.strokeStyle = `rgba(26,43,107,${.75 * q})`; g.lineWidth = 2; g.beginPath(); for (let k = 0; k <= 24; k++) { const xx = x - halfSpan + halfSpan * 2 * k / 24; g.lineTo(xx, y + Math.sin(t * 3 + k * .9) * (.8 + 3 * (1 - q))); } g.stroke(); });
+  g.strokeStyle = "rgba(255,255,255,.95)"; g.lineWidth = 3; g.beginPath(); g.moveTo(x - halfSpan, top + 1.5); g.lineTo(x + halfSpan, top + 1.5); g.stroke();
+}
+// nhãn riêng cho từng lớp, xếp so le để không đè nhau
+function layerLabels(v, st) {
+  const G = v.geo; g.font = `bold 14px ${FONT}`; const texts = st.layers.map(l => sub(String(l.chat).slice(0, 30))), mw = Math.max(...texts.map(s => g.measureText(s).width));
+  let dir = 1, tx = v.x + G.w / 2 + 34; if (tx + mw > W - 8) { dir = -1; tx = v.x - G.w / 2 - 34; }
+  let y = v.base - 5; const mids = st.layers.map(l => { const h = l.vol * G.cap, m = y - h / 2; y -= h; return m; });
+  let prev = 1e9; const ys = mids.map(m => { const ly = Math.min(m, prev - 21); prev = ly; return ly; });
+  g.textAlign = dir > 0 ? "left" : "right";
+  texts.forEach((s, i) => { if (!s) return; g.fillStyle = NAVY; g.font = `bold 14px ${FONT}`; g.textAlign = dir > 0 ? "left" : "right"; g.fillText(s, tx, ys[i] + 5);
+    g.strokeStyle = NAVY; g.lineWidth = 1.6; g.beginPath(); g.moveTo(tx - dir * 6, ys[i]); g.lineTo(v.x + dir * (G.w / 2 + 12), ys[i]); g.stroke(); arrowTo(v.x + dir * (G.w / 2 + 12), ys[i], v.x + dir * Math.max(6, halfW(v, mids[i]) - 12), mids[i]); });
 }
 
 // ---------- vẽ (phong cách phẳng: nền trắng, nét xanh navy) ----------
@@ -8709,9 +8894,11 @@ function drawStandsFront() {
 }
 function drawGlass(v, st, t) {
   const path = outline(v), G = v.geo, b = v.base, x = v.x;
+  g.save(); if (st.shake > .01) g.translate(Math.sin(t * 24) * 7 * st.shake, 0);   // lắc dụng cụ
   g.save(); g.clip(path);
   g.fillStyle = GLASS; g.fillRect(x - G.w, b - G.h - 4, G.w * 2, G.h + 8);
-  if (st.vol > 0.002) {
+  if (st.layers) drawLayers(st, x, G.w, b - 5, G.cap, t);
+  else if (st.vol > 0.002) {
     const sy = surfaceY(v, st.vol), c = tint(st.col);
     g.fillStyle = rgba(c, .94); g.fillRect(x - G.w, sy, G.w * 2, b - sy + 4);
     g.strokeStyle = rgba(mixc(c, [255, 255, 255], .6), 1); g.lineWidth = 3; g.beginPath(); g.moveTo(x - G.w, sy + 1.5); g.lineTo(x + G.w, sy + 1.5); g.stroke();
@@ -8742,6 +8929,7 @@ function drawGlass(v, st, t) {
   g.strokeStyle = NAVY; g.lineWidth = 3.2; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(path);
   if (v.loai === "coc" || v.loai === "ong_nghiem") { g.lineWidth = 3.2; g.beginPath(); g.moveTo(x - G.w / 2 - 4, b - G.h); g.lineTo(x + G.w / 2 + 4, b - G.h); g.stroke(); }
   g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = 3; g.beginPath(); g.moveTo(x - G.w / 2 + 11, b - G.h + 26); g.lineTo(x - G.w / 2 + 11, b - 42); g.stroke();
+  g.restore();
 }
 function drawFx(v, st, t) { // dòng chảy, giọt, vật rơi
   const x = v.x, top = v.base - v.geo.h;
@@ -8801,8 +8989,11 @@ function drawDistBack(st, t) {
   // khối đỡ + bình hứng
   g.fillStyle = BLK; rrect(RCV.x - 72, 358, 144, 40, 4); g.fill();
   const rp = rcvPath(); g.save(); g.clip(rp); g.fillStyle = GLASS; g.fillRect(RCV.x - 60, RCV.top - 4, 120, 120);
-  if (st.dVol > .01) { const ly = RCV.base - 4 - st.dVol * 50; g.fillStyle = "#bfe0f5"; g.fillRect(RCV.x - 60, ly, 120, RCV.base - ly + 4); g.fillStyle = "rgba(255,255,255,.7)"; g.fillRect(RCV.x - 60, ly, 120, 3); }
+  if (st.rcv.layers) drawLayers(st.rcv, RCV.x, 60, RCV.base - 4, 80, t);
+  else if (st.rcv.filled) { const ly = RCV.base - 4 - st.rcv.vol * 80; g.fillStyle = "#bfe0f5"; g.fillRect(RCV.x - 60, ly, 120, RCV.base - ly + 4); g.fillStyle = "rgba(255,255,255,.7)"; g.fillRect(RCV.x - 60, ly, 120, 3); }
+  else if (st.dVol > .01) { const ly = RCV.base - 4 - st.dVol * 50; g.fillStyle = "#bfe0f5"; g.fillRect(RCV.x - 60, ly, 120, RCV.base - ly + 4); g.fillStyle = "rgba(255,255,255,.7)"; g.fillRect(RCV.x - 60, ly, 120, 3); }
   g.restore(); g.strokeStyle = NAVY; g.lineWidth = 3.2; g.lineJoin = "round"; g.stroke(rp);
+  if (st.rcv.pour) for (let k = 0; k < 4; k++) { const ph = (t * 1.6 + k / 4) % 1; g.fillStyle = rgba(tint(st.rcv.pour), .95); g.beginPath(); g.ellipse(RCV.x + 9, RCV.top - 34 + ph * 80, 2.8, 4.6, 0, 0, 7); g.fill(); }
   g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = 3; g.beginPath(); g.moveTo(RCV.x - 33, RCV.base - 44); g.lineTo(RCV.x - 33, RCV.base - 14); g.stroke();
   // ống sinh hàn
   g.save(); g.translate(CD.ax, CD.ay); g.rotate(ang); g.lineJoin = "round";
@@ -8845,7 +9036,8 @@ function drawDistFront(st, t) {
   g.fillStyle = "#fff"; g.strokeStyle = NAVY; g.lineWidth = 3.5; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); g.stroke();
   g.fillStyle = NAVY; g.font = `bold 28px ${FONT}`; g.textAlign = "center"; g.fillText(Math.round(st.temp) + "°C", cx, cy + 10); g.globalAlpha = 1;
   // nhãn bình hứng
-  if (st.dVol > .06) { const ly = Math.min(RCV.base - 4 - st.dVol * 50 + 10, RCV.base - 16); g.fillStyle = NAVY; g.font = `bold 14px ${FONT}`; g.textAlign = "left"; g.fillText(sub(DIST.san_pham || "Sản phẩm"), RCV.x + 82, ly + 5); arrowTo(RCV.x + 76, ly, RCV.x + 30, ly); }
+  if (st.rcv.layers) { let y = RCV.base - 4; let prev = 1e9; st.rcv.layers.forEach(l => { const h = l.vol * 80, mid = y - h / 2, ly = Math.min(mid, prev - 20); y -= h; prev = ly; g.fillStyle = NAVY; g.font = `bold 14px ${FONT}`; g.textAlign = "left"; g.fillText(sub(String(l.chat).slice(0, 26)), RCV.x + 66, ly + 5); arrowTo(RCV.x + 60, ly, RCV.x + 30, mid); }); }
+  else if (st.dVol > .06) { const ly = Math.min(RCV.base - 4 - st.dVol * 50 + 10, RCV.base - 16); g.fillStyle = NAVY; g.font = `bold 14px ${FONT}`; g.textAlign = "left"; g.fillText(sub(DIST.san_pham || "Sản phẩm"), RCV.x + 82, ly + 5); arrowTo(RCV.x + 76, ly, RCV.x + 30, ly); }
 }
 // nhãn có mũi tên chỉ vào chất trong dụng cụ
 function labelBlock(lines, v, st) {
@@ -8985,7 +9177,7 @@ function stationX(e) {
   return clamp(x, 100, 860);
 }
 function targetX(e) { return (e.loai === "que_dom" || e.loai === "thu_khi") ? (JAR ? JAR.x : 650) : e.loai === "dun_nong" ? lampX() : (VS[vIndex(e.dung_cu)] || { x: 480 }).x; }
-const TASKS = events.filter(e => MANUAL[e.loai]).map(e => ({ e, x: stationX(e), t0: e.t0, t1: e.t1 })).sort((a, b) => a.t0 - b.t0);
+const TASKS = events.filter(e => MANUAL[e.loai] && e.dung_cu !== "hung").map(e => ({ e, x: stationX(e), t0: e.t0, t1: e.t1 })).sort((a, b) => a.t0 - b.t0);
 const HOME = TASKS.length ? Math.max(-70, TASKS[0].x - 330) : clamp((VS[0] ? VS[0].x : 480) - 125, 100, 860);
 const WALK = [];
 (function () {
@@ -9012,6 +9204,7 @@ function lastTask(t) { let best = null; for (const k of TASKS) if (k.t0 - .6 <= 
 function focusPt(t) {
   let e = null; for (const x of events) if (x.t0 <= t + .05 && (!e || x.t0 >= e.t0)) e = x;
   if (!e) e = events[0]; if (!e) return { x: 480, y: 250 };
+  if (e.dung_cu === "hung") return { x: RCV.x, y: 310 };
   if (e.loai === "que_dom" || e.loai === "thu_khi") return { x: JAR ? JAR.x : 650, y: 300 };
   if (e.loai === "dun_nong") return { x: lampX(), y: 352 };
   if (e.loai === "chung_cat") return { x: RCV.x - 80, y: 250 };
@@ -9250,7 +9443,8 @@ function render(t, ta) {
   VS.forEach((v, i) => {
     g.textAlign = "center"; g.fillStyle = NAVY; g.font = `bold 13px ${FONT}`; g.fillText(v.nhan || v.id, v.x, 417);
     const its = st.vs[i].items.slice(0, 3);
-    if (its.length && !(POSE && POSE.busyV === i)) labelBlock(its.map(s => sub(String(s).slice(0, 24))), v, st.vs[i]);
+    if (st.vs[i].layers) { if (!(POSE && POSE.busyV === i)) layerLabels(v, st.vs[i]); }
+    else if (its.length && !(POSE && POSE.busyV === i)) labelBlock(its.map(s => sub(String(s).slice(0, 24))), v, st.vs[i]);
   });
   if (POSE) drawTeacherFront(POSE, ta);
   drawHud(t); if (steps[curStep(t)].end) drawEnd(t);
@@ -9415,7 +9609,8 @@ setT(0); requestAnimationFrame(tick);
 </script></body></html>
 '''
 
-SIM_EXAMPLES = ["Kẽm + dung dịch HCl", "CuSO4 + NaOH", "AgNO3 + NaCl", "Nhiệt phân KMnO4 thu khí oxi", "Sắt + dung dịch CuSO4", "Trung hòa NaOH bằng HCl (phenolphtalein)", "Điều chế etyl axetat"]
+SIM_EXAMPLES = ["Kẽm + dung dịch HCl", "CuSO4 + NaOH", "AgNO3 + NaCl", "Nhiệt phân KMnO4 thu khí oxi", "Sắt + dung dịch CuSO4", "Trung hòa NaOH bằng HCl (phenolphtalein)", "Điều chế etyl axetat", "Thủy phân etyl axetat", "Chiết brom bằng hexan",
+                "Nitrobenzen", "Anilin + HCl + NaOH", "Phenol + NaOH + CO2", "Ba lớp chất lỏng"]
 SIM_PROMPT = """Bạn là giáo viên Hóa học trung học phổ thông ở Việt Nam. Hãy lập KỊCH BẢN MÔ PHỎNG THÍ NGHIỆM cho yêu cầu: "__Q__".
 Kịch bản này sẽ được máy dựng thành phim hoạt hình nên phải rõ ràng, cụ thể, đúng hiện tượng thật.
 Chỉ trả về MỘT đối tượng JSON, không markdown:
@@ -9445,8 +9640,13 @@ Các hành động hợp lệ trong "hanh_dong" (mỗi hành động là một �
 - que_dom: thử khí bằng que đóm {"loai":"que_dom","ket_qua":"bung_chay | no_nho | tat"}
 - lap_chung_cat: lắp nút cao su, nhiệt kế, ống sinh hàn và bình hứng (chỉ khi có "chung_cat") {"loai":"lap_chung_cat","dung_cu":"A","thoi_gian":3}
 - chung_cat: hơi sản phẩm ngưng tụ trong ống sinh hàn và nhỏ giọt vào bình hứng, nhiệt kế tăng đến nhiet (chỉ khi có "chung_cat") {"loai":"chung_cat","dung_cu":"A","luong":0.4-0.9,"thoi_gian":7}
+- Chất lỏng KHÔNG tan vào chất đang có trong dụng cụ: dùng them_long kèm "lop":"tren" (nhẹ hơn, nổi lên) hoặc "lop":"duoi" (nặng hơn, chìm xuống).
+- tach_lop: chất lỏng phân thành 2-4 lớp không tan vào nhau {"loai":"tach_lop","dung_cu":"A","lac":true hoặc false (lắc trước rồi để yên),"lop":[{"chat":"tên ngắn của lớp TRÊN CÙNG","mau":"#rrggbb","ti_le":1},{"chat":"lớp DƯỚI","mau":"#rrggbb","ti_le":2}],"thoi_gian":5}. "lop" liệt kê từ trên xuống dưới, "ti_le" là tỉ lệ thể tích.
+- tron_lop: các lớp tan hết thành một dung dịch đồng nhất {"loai":"tron_lop","dung_cu":"A","mau":"#rrggbb"}
+Có chưng cất và cần tách lớp sản phẩm trong bình hứng thì đặt "dung_cu":"hung".
 Có thể thêm "dong_thoi":true để một hành động chạy cùng lúc với hành động trước.
 Quy tắc:
+- TÁCH LỚP: mọi thí nghiệm có chất lỏng không tan vào nhau (trước, trong hoặc sau phản ứng) BẮT BUỘC thể hiện bằng them_long có "lop", tach_lop hoặc tron_lop, và ghi vào "hien_tuong" lớp nào ở trên, lớp nào ở dưới. Ví dụ: este, benzen, toluen, hexan, dầu ăn (nhẹ hơn nước, ở trên); nitrobenzen, brombenzen, CCl4, CHCl3, anilin (nặng hơn nước, ở dưới); este hóa thêm NaCl bão hòa; chiết brom hoặc iot bằng dung môi; thủy phân este (axit: vẫn còn lớp este mỏng, NaOH đun nóng: đồng nhất); anilin + HCl rồi thêm NaOH; natri phenolat + CO2. Không tạo lớp cho chất tan được vào nhau (ancol etylic, axit axetic, glixerol với nước).
 - Thí nghiệm điều chế hoặc tách chất lỏng bằng cách đun sôi rồi ngưng tụ (điều chế este, chưng cất...) thì dùng bộ chưng cất: dung_cu chỉ có MỘT binh_cau, có "chung_cat", không dùng "thu_khi"; thứ tự bước: them_long các chất, lap_chung_cat, dun_nong bật, chung_cat, dun_nong tắt. Các thí nghiệm khác không cần "chung_cat" và "ct" (để null).
 - Dùng tối đa 3 dụng cụ, 3-7 bước, mỗi bước 4-8 giây. Mô tả đúng thứ tự thao tác thật trong phòng thí nghiệm.
 - Màu sắc theo hiện tượng thật: Cu2+ xanh lam #2f8fe0; Fe2+ xanh lục nhạt #bfe6cf; Fe3+ vàng nâu #c98a2b; dung dịch KMnO4 tím #8e2f9e; I2 nâu #8b4513; Cu(OH)2 xanh lam #3a8de8; Fe(OH)3 nâu đỏ #a0522d; kết tủa trắng (AgCl, BaSO4, CaCO3) #fbfbf7; dung dịch không màu #f1f8fb; phenolphtalein trong bazơ hồng #f185c3; quỳ tím: axit đỏ #e0463a, bazơ xanh #2a6fe0.
@@ -9454,7 +9654,7 @@ Quy tắc:
 - Chỉ mô phỏng thí nghiệm có trong chương trình hoặc an toàn, quen thuộc. Nếu yêu cầu nguy hiểm (gây nổ, chất độc, ma túy, vũ khí) hoặc không phải thí nghiệm hóa học, trả {"tu_choi":"lý do ngắn bằng tiếng Việt"}.
 - Mọi chất người dùng nêu trong yêu cầu đều phải xuất hiện trong kịch bản, mỗi chất bằng một hành động them_long hoặc them_ran đúng thứ tự thao tác thật, không được bỏ chất nào. Nếu chất đó là dung dịch không màu (ví dụ dung dịch peptit, protein) thì thêm bằng them_long với màu #f1f8fb.\n- Phản ứng màu biure (dung dịch peptit từ 3 gốc amino axit trở lên hoặc protein + NaOH + vài giọt CuSO4) cho dung dịch màu tím #3b8ca6.\n- Không bịa hiện tượng. Nếu thí nghiệm cần điều kiện đặc biệt, nêu rõ trong mo_ta."""
 
-SIM_BLOCK = {"lap_chung_cat": 2.5, "chung_cat": 6, "them_long": 2.6, "them_ran": 1.8, "dun_nong": 2.6, "doi_mau": 3, "doi_mau_ran": 3, "ket_tua": 2.8, "tan": 3, "thu_khi": 4, "que_dom": 3.2}
+SIM_BLOCK = {"lap_chung_cat": 2.5, "chung_cat": 6, "them_long": 2.6, "them_ran": 1.8, "dun_nong": 2.6, "doi_mau": 3, "doi_mau_ran": 3, "ket_tua": 2.8, "tan": 3, "thu_khi": 4, "que_dom": 3.2, "tach_lop": 5, "tron_lop": 3}
 SIM_SAY = [("CH3COOC2H5", "ê tin a xê tát"), ("CH3COOH", "a xít a xê tíc"), ("C2H5OH", "ê ta nol"), ("H2SO4", "a xít sun phu ríc"), ("HCl", "a xít clo hi đríc"), ("Cu(OH)2", "đồng hai hi đrô xít"), ("NaOH", "na tri hi đrô xít"), ("CuSO4", "đồng hai sun phát"), ("FeSO4", "sắt hai sun phát"),
            ("Na2SO4", "na tri sun phát"), ("Na2CO3", "na tri các bô nát"), ("AgNO3", "bạc ni trát"), ("AgCl", "bạc clo rua"), ("NaCl", "na tri clo rua"), ("NaNO3", "na tri ni trát"), ("KMnO4", "ka li pê man ga nát"),
            ("K2MnO4", "ka li măng ga nát"), ("MnO2", "man gan đi ô xít"), ("ZnCl2", "kẽm clo rua"), ("CO2", "khí các bô níc"), ("H2O", "nước"), ("H2", "khí hi đrô"), ("O2", "khí ô xi"), ("Zn", "kẽm"), ("Fe", "sắt"), ("Cu", "đồng"), ("BaSO4", "ba ri sun phát"), ("BaCl2", "ba ri clo rua"), ("CaCO3", "can xi các bô nát"), ("CaCl2", "can xi clo rua"), ("H2S", "khí hi đrô sun phua rơ"), ("NH3", "a mô ni ác"), ("Cl2", "khí clo"), ("N2", "khí ni tơ"), ("HNO3", "a xít ni tríc"), ("H2CO3", "a xít các bô níc"), ("Fe2O3", "sắt ba ô xít"), ("CuO", "đồng hai ô xít"), ("KOH", "ka li hi đrô xít"), ("Ca(OH)2", "can xi hi đrô xít"), ("Fe(OH)3", "sắt ba hi đrô xít"), ("Fe(OH)2", "sắt hai hi đrô xít"), ("FeCl3", "sắt ba clo rua"), ("FeCl2", "sắt hai clo rua"), ("CuCl2", "đồng hai clo rua"), ("Al2O3", "nhôm ô xít"), ("Ag", "bạc"), ("Mg", "ma giê"), ("Al", "nhôm"), ("Na", "na tri"), ("K", "ka li"), ("ZnSO4", "kẽm sun phát"), ("MgSO4", "ma giê sun phát"), ("Al2(SO4)3", "nhôm sun phát"), ("Fe2(SO4)3", "sắt ba sun phát"), ("K2SO4", "ka li sun phát"), ("CaSO4", "can xi sun phát"), ("Pb(NO3)2", "chì hai ni trát"), ("Zn(NO3)2", "kẽm ni trát"), ("Cu(NO3)2", "đồng hai ni trát")]
@@ -9626,7 +9826,7 @@ def sim_auto_dur(s):
     return round(max(float(s.get("thoi_gian") or 4), tt + .9, speech) * 2) / 2
 
 _HEXC = re.compile(r"^#[0-9a-fA-F]{6}$")
-_SIM_TYPES = {"them_long", "them_ran", "doi_mau", "doi_mau_ran", "ket_tua", "sui_bot", "tan", "dun_nong", "thu_khi", "que_dom", "lap_chung_cat", "chung_cat"}
+_SIM_TYPES = {"them_long", "them_ran", "doi_mau", "doi_mau_ran", "ket_tua", "sui_bot", "tan", "dun_nong", "thu_khi", "que_dom", "lap_chung_cat", "chung_cat", "tach_lop", "tron_lop"}
 _CT_OK = re.compile(r"^[A-Za-z0-9()=\-\s]{1,40}$")
 
 
@@ -9697,11 +9897,21 @@ def sim_clean(raw):
             if not isinstance(a, dict) or a.get("loai") not in _SIM_TYPES:
                 continue
             t = a["loai"]
-            e = {"loai": t, "dung_cu": a.get("dung_cu") if a.get("dung_cu") in ids else ids[0], "chat": str(a.get("chat") or "")[:30], "dong_thoi": bool(a.get("dong_thoi"))}
+            e = {"loai": t, "dung_cu": a.get("dung_cu") if a.get("dung_cu") in ids or (dist and a.get("dung_cu") == "hung") else ids[0], "chat": str(a.get("chat") or "")[:30], "dong_thoi": bool(a.get("dong_thoi"))}
             if a.get("thoi_gian") is not None:
                 e["thoi_gian"] = _sim_num(a.get("thoi_gian"), .5, 10, 3)
             if t == "them_long":
                 e.update(mau=_sim_col(a.get("mau"), "#f1f8fb"), muc=_sim_num(a.get("muc"), .05, .8, .3))
+                if a.get("lop") in ("tren", "duoi"):
+                    e["lop"] = a["lop"]
+            elif t == "tach_lop":
+                layers = [{"chat": str(x.get("chat") or "")[:30], "mau": _sim_col(x.get("mau"), "#f1f8fb"), "ti_le": _sim_num(x.get("ti_le"), .1, 10, 1)}
+                          for x in (a.get("lop") if isinstance(a.get("lop"), list) else [])[:4] if isinstance(x, dict)]
+                if len(layers) < 2:
+                    continue
+                e.update(lop=layers, lac=bool(a.get("lac")))
+            elif t == "tron_lop":
+                e["mau"] = _sim_col(a.get("mau"), "#f1f8fb")
             elif t == "them_ran":
                 e.update(mau=_sim_col(a.get("mau"), "#b0bfbe"), kieu=a.get("kieu") if a.get("kieu") in ("vien", "bot", "dinh", "mieng") else "vien")
             elif t in ("doi_mau", "doi_mau_ran"):
