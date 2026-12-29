@@ -9628,8 +9628,7 @@ setT(0); requestAnimationFrame(tick);
 </script></body></html>
 '''
 
-SIM_EXAMPLES = ["Kẽm + dung dịch HCl", "CuSO4 + NaOH", "AgNO3 + NaCl", "Nhiệt phân KMnO4 thu khí oxi", "Sắt + dung dịch CuSO4", "Trung hòa NaOH bằng HCl (phenolphtalein)", "Điều chế etyl axetat", "Thủy phân etyl axetat", "Chiết brom bằng hexan",
-                "Nitrobenzen", "Anilin + HCl + NaOH", "Phenol + NaOH + CO2", "Ba lớp chất lỏng"]
+SIM_EXAMPLES = ["Điều chế etyl axetat", "Thủy phân etyl axetat", "Chiết brom bằng hexan", "Nitrobenzen", "Anilin + HCl + NaOH", "Phenol + NaOH + CO2", "Ba lớp chất lỏng"]
 SIM_PROMPT = """Bạn là giáo viên Hóa học trung học phổ thông ở Việt Nam. Hãy lập KỊCH BẢN MÔ PHỎNG THÍ NGHIỆM cho yêu cầu: "__Q__".
 Kịch bản này sẽ được máy dựng thành phim hoạt hình nên phải rõ ràng, cụ thể, đúng hiện tượng thật.
 Chỉ trả về MỘT đối tượng JSON, không markdown:
@@ -10124,7 +10123,7 @@ def _sim_make(top, q):
 
 
 def _sim_ui(top):
-    voice_text_input("sim_q", "Thí nghiệm cần mô phỏng", "Ví dụ: cho kẽm vào dung dịch HCl và thu khí hiđro")
+    voice_text_input("sim_q", "Thí nghiệm cần mô phỏng", "Ví dụ: thủy phân etyl axetat trong môi trường axit")
     for row in range(0, len(SIM_EXAMPLES), 3):
         for c, e in zip(st.columns(3), SIM_EXAMPLES[row:row + 3]):
             c.button(e, key=f"sim_ex_{row}_{e[:6]}", on_click=_sim_set, args=(e,), width="stretch")
