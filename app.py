@@ -36,6 +36,7 @@ import rxdraw
 import history_store as hs
 import loi_ctct as lc
 import i18n
+import tachlop
 import mophong
 import phieu_bang as pb
 from i18n import tx
@@ -73,7 +74,7 @@ try:
 except Exception:
     _q_lang = None
 if "lang" not in st.session_state:
-    st.session_state["lang"] = _q_lang if _q_lang in i18n.LANGS else "vi"
+    st.session_state["lang"] = "vi"
 i18n.install()
 
 # Lưu bền bằng Google Sheets nếu secrets có HISTORY_SHEET_ID và [gcp_service_account]; không thì dùng tệp cục bộ.
@@ -2364,7 +2365,8 @@ def speak_buttons(rows):
         "<style>body{margin:0;font-family:sans-serif}button{margin:0 6px 6px 0;padding:6px 12px;border-radius:8px;cursor:pointer;"
         "border:1px solid #0e7490;background:#ecfeff;color:#083344;font-size:14px;font-weight:600}</style>" + "".join(btns)
         + "<script>let au=null;function doc(b){const d=JSON.parse(b.dataset.s),s=window.speechSynthesis;"
-          "if(au)au.pause();if(d[2]){au=new Audio('data:audio/mpeg;base64,'+d[2]);au.play();return}"
+          "try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}"
+          "if(au)au.pause();if(d[2]){au=new Audio('data:audio/mpeg;base64,'+d[2]);au.play().catch(()=>alert('Chưa phát được âm thanh. Hãy bấm lại nút đọc.'));return}"
           "if(!s){alert('Trình duyệt này không hỗ trợ đọc.');return}s.cancel();const u=new SpeechSynthesisUtterance(d[0]);"
           "u.lang=d[1];u.rate=0.95;u.pitch=1.1;const all=s.getVoices().filter(x=>x.lang.replace('_','-')===d[1]);"
           "const v=all.find(x=>/Google|Natural|Aria|Jenny|Zira|Samantha/.test(x.name))||all[0];if(v)u.voice=v;s.speak(u)}</script>")
@@ -8028,7 +8030,7 @@ def on_lang():
         pass
 
 
-APP_BUILD = "2026-12-12-n"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
+APP_BUILD = "2026-12-29-a"   # đổi mỗi lần cập nhật để biết app đang chạy bản nào (hiện ở cuối thanh bên)
 
 sync_student()
 
@@ -8816,7 +8818,7 @@ function drawLayers(st, x, halfSpan, bottom, hPer, t) {
 }
 // nhãn riêng cho từng lớp, xếp so le để không đè nhau
 function layerLabels(v, st) {
-  const G = v.geo; g.font = `bold 14px ${FONT}`; const texts = st.layers.map(l => sub(String(l.chat).slice(0, 30))), mw = Math.max(...texts.map(s => g.measureText(s).width));
+  const G = v.geo; g.font = `bold 14px ${FONT}`; const texts = st.layers.map((l, i) => sub(String(l.chat).slice(0, 30)) + (st.layers.length < 2 ? "" : i === 0 ? " (lớp dưới)" : i === st.layers.length - 1 ? " (lớp trên)" : " (lớp giữa)")), mw = Math.max(...texts.map(s => g.measureText(s).width));
   let dir = 1, tx = v.x + G.w / 2 + 34; if (tx + mw > W - 8) { dir = -1; tx = v.x - G.w / 2 - 34; }
   let y = v.base - 5; const mids = st.layers.map(l => { const h = l.vol * G.cap, m = y - h / 2; y -= h; return m; });
   let prev = 1e9; const ys = mids.map(m => { const ly = Math.min(m, prev - 21); prev = ly; return ly; });
@@ -9454,8 +9456,24 @@ function render(t, ta) {
 let playing = false, last = 0, speed = 1, recording = null, AMB = 0;
 let AC = null, master = null, sfxBus = null, narBus = null, rdest = null, noiseBuf = null, flame = null, sfxOn = true, narrOn = true;
 const bufs = {};
+// iPhone/iPad: phải mở khóa âm thanh ngay trong lúc chạm, và không để công tắc im lặng tắt tiếng
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let silent = null, ttsReady = false;
+function unlockIOS() {
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) { }
+  if (!IOS) return;
+  if (!silent) {
+    const n = 8000, d = new DataView(new ArrayBuffer(44 + n)), w = (o, t) => { for (let i = 0; i < t.length; i++) d.setUint8(o + i, t.charCodeAt(i)); };
+    w(0, "RIFF"); d.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); w(36, "data"); d.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) d.setUint8(44 + i, 128);
+    silent = new Audio(URL.createObjectURL(new Blob([d.buffer], { type: "audio/wav" }))); silent.loop = true; silent.setAttribute("playsinline", "");
+  }
+  silent.play().catch(() => { });
+  if (!ttsReady && "speechSynthesis" in window) { ttsReady = true; const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }
+}
 function initAudio() {
-  if (AC) { if (AC.state === "suspended") AC.resume(); return; }
+  unlockIOS();
+  if (AC) { if (AC.state !== "running") AC.resume(); return; }
   try {
     AC = new (window.AudioContext || window.webkitAudioContext)();
     master = AC.createGain(); master.gain.value = .95; master.connect(AC.destination);
@@ -9463,6 +9481,7 @@ function initAudio() {
     sfxBus = AC.createGain(); sfxBus.gain.value = steps.some(s => s.am) ? .45 : 1; sfxBus.connect(master);   // hiệu ứng nhỏ lại khi có giọng đọc
     narBus = AC.createGain(); narBus.gain.value = 1; narBus.connect(master);
     try { an = AC.createAnalyser(); an.fftSize = 512; anBuf = new Uint8Array(an.fftSize); narBus.connect(an); } catch (e) { an = null; }
+    if (AC.state !== "running") AC.resume();
     noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const src = AC.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
     const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 520; flame = AC.createGain(); flame.gain.value = 0;
@@ -10109,6 +10128,11 @@ def _sim_ui(top):
     for row in range(0, len(SIM_EXAMPLES), 3):
         for c, e in zip(st.columns(3), SIM_EXAMPLES[row:row + 3]):
             c.button(e, key=f"sim_ex_{row}_{e[:6]}", on_click=_sim_set, args=(e,), width="stretch")
+    with st.expander("⚗️ Phễu chiết: xem rõ từng thí nghiệm tách lớp"):
+        if hasattr(st, "iframe"):
+            st.iframe(tachlop.PAGE, height=tachlop.HEIGHT)
+        else:
+            components.html(tachlop.PAGE, height=tachlop.HEIGHT, scrolling=True)
     q = (st.session_state.get("sim_q") or "").strip()
     if st.button("Tạo mô phỏng", type="primary", disabled=not q, key="sim_go"):
         _sim_make(top, q)
@@ -13155,6 +13179,14 @@ components.html("""<script>(function(){const w=window.parent,d=w.document,ph=%s;
 if(ph&&!w.__chemPhone){w.__chemPhone=true;if(w.innerWidth>640){setTimeout(function(){const b=d.querySelector('[data-testid="stSidebarCollapseButton"] button');if(b)b.click();},700);}}
 else if(!ph&&w.__chemPhone){w.__chemPhone=false;if(w.innerWidth>640){setTimeout(function(){const b=d.querySelector('[data-testid="stExpandSidebarButton"]');if(b)b.click();},700);}}
 })();</script>""" % ("true" if _ui_mode() == "phone" else "false"), height=0)
+
+def pick_lang(code):
+    st.session_state["lang"] = code
+
+
+with st.popover("🌐 " + i18n.LANG_NAMES[i18n.lang()]):
+    for _c in i18n.LANGS:
+        st.button(i18n.LANG_NAMES[_c], key="toplang_" + _c, on_click=pick_lang, args=(_c,), type="primary" if _c == i18n.lang() else "secondary", width="stretch")
 
 # Trên điện thoại: tự đóng thanh bên sau khi chọn một mục (mã chạy trong trang chính để không bị hủy khi làm mới)
 components.html("""<script>
