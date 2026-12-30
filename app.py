@@ -12997,7 +12997,7 @@ def _auth_form():
         tmode = st.radio(tx("Bạn đã có mã giáo viên chưa?", "Do you have a teacher code?"), ["login", "register"], horizontal=True, key="au_tmode",
                          format_func=lambda m: tx("Đã có mã", "I have a code") if m == "login" else tx("Chưa có mã, tạo mã", "No code yet, create one"))
         if tmode == "login":
-            tlname = st.text_input(tx("Họ và tên giáo viên", "Teacher's full name"), key="au_tlname", max_chars=40, placeholder=tx("Nguyễn Thị Lan", "Your full name"))
+            tlname = st.text_input(tx("Họ và tên giáo viên", "Teacher's full name"), key="au_tlname", max_chars=40)
             tcode = st.text_input(tx("Mã giáo viên", "Teacher code"), type=ptype, key="au_tcode")
             if st.button(tx("Đăng nhập giáo viên", "Teacher log in"), type="primary", key="au_go_t"):
                 err = submit_teacher_auth(tlname, tcode)
@@ -13006,7 +13006,7 @@ def _auth_form():
                 else:
                     st.rerun()
             return
-        tname = st.text_input(tx("Họ và tên giáo viên", "Teacher's full name"), key="au_tname", max_chars=40, placeholder=tx("Nguyễn Thị Lan", "Your full name"))
+        tname = st.text_input(tx("Họ và tên giáo viên", "Teacher's full name"), key="au_tname", max_chars=40)
         if st.button(tx("🎲 Tạo mã ngẫu nhiên", "🎲 Generate a random code"), key="au_gen_t"):
             g = cr.gen_teacher_code()
             st.session_state["au_tnew"] = g
@@ -13029,8 +13029,8 @@ def _auth_form():
         return
     mode = st.radio(tx("Bạn đã có tài khoản chưa?", "Do you have an account?"), ["login", "register"], horizontal=True, key="au_mode",
                     format_func=lambda m: tx("Đã có tài khoản", "I have an account") if m == "login" else tx("Đăng ký lần đầu", "First time here"))
-    code = st.text_input(tx("Mã lớp (giáo viên cung cấp)", "Class code (from your teacher)"), key="au_code", max_chars=20, placeholder="10A1")
-    name = st.text_input(tx("Họ và tên", "Full name"), key="au_name", max_chars=40, placeholder=tx("Nguyễn Văn An", "Your full name"))
+    code = st.text_input(tx("Mã lớp (giáo viên cung cấp)", "Class code (from your teacher)"), key="au_code", max_chars=20)
+    name = st.text_input(tx("Họ và tên", "Full name"), key="au_name", max_chars=40)
     pin = st.text_input(tx("PIN cá nhân (4-12 ký tự)", "Personal PIN (4-12 characters)"), type=ptype, key="au_pin", max_chars=12)
     pin2 = ""
     if mode == "register":
