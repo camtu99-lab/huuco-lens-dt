@@ -12,7 +12,7 @@ from rdkit.Chem import AllChem
 
 _CSS = "<style>body{font:15px sans-serif;margin:0;color:#163240}button,select,input{font:inherit;padding:6px 10px;margin:3px;border:1px solid #9cc;border-radius:6px;background:#fff}button.on{background:#00a7b5;color:#fff}canvas{display:block;width:100%;background:#061f2b;border-radius:10px;touch-action:none}</style>"
 
-_3D = _CSS + """<div id=b></div><p id=n></p><canvas id=c></canvas>
+_3D = _CSS + """<div id=b></div><label><input type=checkbox id=au checked> Tự xoay</label> <label>Tốc độ <input type=range id=sp min=2 max=30 value=8></label><p id=n></p><canvas id=c></canvas>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const R=new THREE.WebGLRenderer({canvas:c,antialias:true,alpha:true}),S=new THREE.Scene(),C=new THREE.PerspectiveCamera(40,2,.1,100),G=new THREE.Group();
@@ -22,7 +22,12 @@ const add=(g,m,p)=>{const x=new THREE.Mesh(g,m);if(p)x.position.copy(V(p));G.add
 const ball=(p,r,col,o)=>add(new THREE.SphereGeometry(r,32,24),M(col,o),p);
 const EL={H:[.35,0xeeeeee],O:[.6,0xe8413c],N:[.6,0x3b82f6],C:[.62,0x56657a],F:[.55,0x9bd53a]};
 function stick(a,b){const d=V(b).sub(V(a)),x=add(new THREE.CylinderGeometry(.1,.1,d.length(),12),M(0xaabbcc));x.position.copy(V(a).add(V(b)).multiplyScalar(.5));x.quaternion.setFromUnitVectors(V([0,1,0]),d.normalize())}
-function mol(atoms,bonds,hb){atoms.forEach(a=>ball(a.slice(1),...EL[a[0]]));bonds.forEach(([i,j])=>stick(atoms[i].slice(1),atoms[j].slice(1)));
+function bond(at,bs,i,j,k){const a=V(at[i].slice(1)),b=V(at[j].slice(1));if(!(k>1))return stick(a.toArray(),b.toArray());
+ const d=b.clone().sub(a).normalize();let u=null;
+ for(const [p,q] of bs){for(const [x,y] of [[p,q],[q,p]]){if((x==i&&y!=j)||(x==j&&y!=i)){const v=V(at[y].slice(1)).sub(V(at[x].slice(1)));v.addScaledVector(d,-v.dot(d));if(v.length()>.3){u=v.normalize();break}}}if(u)break}
+ if(!u)u=V(Math.abs(d.z)<.9?[0,0,1]:[0,1,0]).cross(d).normalize();
+ (k==2?[u.clone().multiplyScalar(.18),u.clone().multiplyScalar(-.18)]:[0,1,2].map(t=>u.clone().applyAxisAngle(d,t*2*Math.PI/3).multiplyScalar(.27))).forEach(o=>stick(a.clone().add(o).toArray(),b.clone().add(o).toArray()))}
+function mol(atoms,bonds,hb){atoms.forEach(a=>ball(a.slice(1),...EL[a[0]]));bonds.forEach(([i,j,k])=>bond(atoms,bonds,i,j,k));
  hb.forEach(([i,j])=>{for(let k=1;k<7;k++)ball(V(atoms[i].slice(1)).lerp(V(atoms[j].slice(1)),k/7).toArray(),.09,0xf5b81f)})}
 // thùy obitan p: hướng dir tính từ hạt nhân p
 function lobe(p,dir,col,len=2.2,w=1){const pts=[];for(let i=0;i<=30;i++){const t=i/30;pts.push(new THREE.Vector2(.95*w*Math.sin(Math.PI*t)*Math.sqrt(t),len*t))}
@@ -53,11 +58,12 @@ const CU=__CU__;if(CU){for(const k in DATA)delete DATA[k];CU.forEach(o=>{const a
  if(o.loai=='hb')add1(o.ten,()=>mol(o.a,o.b,o.h));
  else if(o.pi.l.length){add1(o.ten+' – σ',()=>overlap(o,1));add1(o.ten+' – π',()=>overlap(o,2));add1(o.ten+' – σ và π',()=>overlap(o,3))}
  else add1(o.ten+' – σ',()=>overlap(o,1))})}
-Object.keys(DATA).forEach((k,i)=>{const x=document.createElement('button');x.textContent=k;x.onclick=()=>{G.clear();G.rotation.set(0,0,0);C.position.z=Math.max(13,...(DATA[k][2]||[]).map(q=>Math.hypot(q[1],q[2],q[3])*3.2));DATA[k][1]();n.textContent=DATA[k][0]+" Kéo để xoay, cuộn để phóng to.";[...b.children].forEach(e=>e.className=e==x?'on':'')};b.append(x);if(!i)setTimeout(x.onclick)});
-let last;c.onpointerdown=e=>{last=e;c.setPointerCapture(e.pointerId)};c.onpointerup=()=>last=null;
+Object.keys(DATA).forEach((k,i)=>{const x=document.createElement('button');x.textContent=k;x.onclick=()=>{G.clear();G.rotation.set(.35,0,0);C.position.z=Math.max(13,...(DATA[k][2]||[]).map(q=>Math.hypot(q[1],q[2],q[3])*3.2));DATA[k][1]();n.textContent=DATA[k][0]+" Kéo để xoay, cuộn để phóng to.";[...b.children].forEach(e=>e.className=e==x?'on':'')};b.append(x);if(!i)setTimeout(x.onclick)});
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)au.checked=false;
+let last;c.onpointerdown=e=>{last=e;c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>last=null;
 c.onpointermove=e=>{if(last){G.rotation.y+=(e.clientX-last.clientX)*.01;G.rotation.x+=(e.clientY-last.clientY)*.01;last=e}};
 c.onwheel=e=>{e.preventDefault();C.position.z=Math.min(60,Math.max(6,C.position.z+e.deltaY*.01))};
-(function loop(){const w=c.clientWidth;if(w){R.setSize(w,430,false);C.aspect=w/430;C.updateProjectionMatrix();R.render(S,C)}requestAnimationFrame(loop)})();
+(function loop(){if(au.checked&&!last)G.rotation.y+=sp.value*.001;const w=c.clientWidth;if(w){R.setSize(w,430,false);C.aspect=w/430;C.updateProjectionMatrix();R.render(S,C)}requestAnimationFrame(loop)})();
 </script>"""
 
 _DIP = _CSS + """<select id=m><option value=0>Tạm thời → cảm ứng (London)</option><option value=1>Vĩnh cửu → cảm ứng (Debye)</option></select>
@@ -126,6 +132,8 @@ _IFRAME_TR = [
     ("Hai obitan p song song xen phủ ở trên và dưới trục (một liên kết π).", "Two parallel p orbitals overlap above and below the axis (one π bond)."),
     ("σ và π", "σ and π"),
     ("Kéo để xoay, cuộn để phóng to", "Drag to rotate, scroll to zoom"),
+    ("Tự xoay", "Auto-rotate"),
+    ("Tốc độ", "Speed"),
     ("Tạm thời → cảm ứng (London)", "Temporary → induced (London)"),
     ("Vĩnh cửu → cảm ứng (Debye)", "Permanent → induced (Debye)"),
     ("Khoảng cách", "Distance"),
@@ -151,7 +159,7 @@ def _js(x):
 
 
 def _view(kind, custom=None):
-    components.html(_loc(_3D).replace("[KIND]", f"['{kind}']").replace("__CU__", _js(custom)), height=600)
+    components.html(_loc(_3D).replace("[KIND]", f"['{kind}']").replace("__CU__", _js(custom)), height=660)
 
 
 def _dip(custom=None):
@@ -220,7 +228,9 @@ def build(smiles):
         if pair:
             hb.append([base + pair[0], base + pair[1]])
         atoms += [[e, *map(float, p)] for e, p in zip(_sym(m), xyz)]
-        bonds += [[base + b.GetBeginAtomIdx(), base + b.GetEndAtomIdx()] for b in m.GetBonds()]
+        kek = Chem.Mol(m)
+        Chem.Kekulize(kek, clearAromaticFlags=True)   # vòng thơm vẽ đơn, đôi xen kẽ
+        bonds += [[base + b.GetBeginAtomIdx(), base + b.GetEndAtomIdx(), int(b.GetBondTypeAsDouble())] for b in kek.GetBonds()]
         donors = [(base + a.GetIdx(), base + a.GetNeighbors()[0].GetIdx()) for a in m.GetAtoms()
                   if a.GetSymbol() == "H" and a.GetNeighbors()[0].GetSymbol() in _DONOR]
     mid = np.array([a[1:] for a in atoms]).mean(0)
@@ -351,7 +361,34 @@ def make_sims(r):
     return out, bad
 
 
+_BOND_PRESETS = (
+    ("C₂H₆ (đơn)", "C₂H₆ (single)", "CC", "Liên kết đơn C–C: 1 liên kết σ.", "C–C single bond: 1 σ bond."),
+    ("C₂H₄ (đôi)", "C₂H₄ (double)", "C=C", "Liên kết đôi C=C: 1 σ và 1 π.", "C=C double bond: 1 σ and 1 π."),
+    ("C₂H₂ (ba)", "C₂H₂ (triple)", "C#C", "Liên kết ba C≡C: 1 σ và 2 π.", "C≡C triple bond: 1 σ and 2 π."),
+    ("N₂ (ba)", "N₂ (triple)", "N#N", "Liên kết ba N≡N: 1 σ và 2 π.", "N≡N triple bond: 1 σ and 2 π."),
+)
+
+
+@st.cache_data(show_spinner=False)
+def _preset_data(smi):
+    d = build([smi])
+    xyz = np.array([a[1:] for a in d["a"]])
+    xyz = xyz @ np.linalg.svd(xyz)[2].T * 2     # trục dài nằm ngang; giãn gấp đôi để thấy rõ các gạch
+    d["a"] = [[a[0], *p.round(2).tolist()] for a, p in zip(d["a"], xyz)]
+    return d
+
+
+def bond_demo():
+    """Mô hình liên kết đơn, đôi, ba có sẵn, không cần gọi AI."""
+    st.markdown("##### " + tx("Liên kết đơn, đôi, ba", "Single, double and triple bonds"))
+    items = [dict(_preset_data(smi), loai="hb", ten=tx(vi, en), note=tx(nvi, nen)) for vi, en, smi, nvi, nen in _BOND_PRESETS]
+    items.append(dict(orbital("C#C"), loai="ob", ten="C₂H₂",
+                      note=tx("Xen phủ obitan trong liên kết ba.", "Orbital overlap in a triple bond.")))
+    _view("ob", items)
+
+
 def sim_ui(ask_ai, voice_text_input):
+    bond_demo()
     q = voice_text_input("sim_q", "Gõ hoặc nói chất, loại liên kết cần mô phỏng",
                          "Ví dụ: đầy đủ cho ethanol; xen phủ N2 và C2H4; London giữa Cl2")
     if st.button("Tạo mô phỏng", type="primary") and q.strip():

@@ -1442,6 +1442,19 @@ def render_reactions(res):
             render_reaction(it, header=False)
 
 
+def add_symbol(key, sym):
+    st.session_state[key] = st.session_state.get(key, "") + sym
+
+
+def symbol_bar(key):
+    """Nút chèn ký hiệu khó gõ trên bàn phím vào cuối ô phương trình."""
+    symbols = (("≡  Liên kết ba", "≡"), ("=  Liên kết đôi", "="), ("→", " → "), ("⇌", " ⇌ "), ("+", " + "))
+    for i, (col, (label, sym)) in enumerate(zip(st.columns([3, 3, 1, 1, 1]), symbols)):
+        col.button(label, key=f"{key}_sym{i}", on_click=add_symbol, args=(key, sym), use_container_width=True)
+    st.caption(tx("Bấm nút để thêm vào cuối phương trình, hoặc gõ # để được ≡.",
+                  "Press a button to add it at the end, or type # to get ≡."))
+
+
 def reaction_ui():
     top = st.container()  # lỗi và lý do sai hiện ở đầu tab
     PL, PR = tool_panels(("Chọn cách nhập phương trình phản ứng.", "Choose how to enter the reaction equation."))
@@ -1455,7 +1468,10 @@ def reaction_ui():
             f = st.camera_input("Chụp phương trình", key="rx_cam")
             img = f.getvalue() if f else None
         else:
-            txt = voice_text_input("rx_txt", "Phương trình", "Ví dụ: CH2=CH2 + Br2 -> CH2Br-CH2Br").strip()
+            if "#" in st.session_state.get("rx_txt", ""):     # gõ # cũng thành liên kết ba
+                st.session_state["rx_txt"] = st.session_state["rx_txt"].replace("#", "≡")
+            txt = voice_text_input("rx_txt", "Phương trình", "Ví dụ: CH≡CH + 2Br2 -> CHBr2-CHBr2").strip()
+            symbol_bar("rx_txt")
         if st.button("Nhận dạng và phân loại phản ứng", type="primary", disabled=not (img or txt), key="rx_go"):
             if over_quota():
                 show_top_error(top, "Bạn đã dùng hết số lượt của phiên này. Hãy tải lại trang để tiếp tục.")
