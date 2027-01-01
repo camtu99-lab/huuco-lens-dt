@@ -1340,7 +1340,15 @@ def _rx_card_head(i, n, it):
              + (f'<em>{html.escape(str(it["nhan"]))}</em>' if it.get("nhan") else "") + '</div></div>']
     if it.get("phuong_trinh"):
         parts.append(f'<div class="rxeq">{_eq_html(it["phuong_trinh"])}</div>')
+    _loai = str(it.get("san_pham_loai") or "").strip()
+    _main = {"chính": ("✔ Sản phẩm chính", "#047857", "#d9f6e6"), "phụ": ("Sản phẩm phụ", "#92400e", "#fef0d5")}
     _sit = [str(it[k]).strip() for k in ("tinh_huong", "san_pham_loai") if str(it.get(k) or "").strip()]
+    _hit = next((v for k, v in _main.items() if _loai.lower() in (k, "sản phẩm " + k)), None)
+    if _hit:   # nhãn chính/phụ ghi đầy đủ, mỗi loại một màu, đặt trước các nhãn khác
+        _sit.remove(_loai)
+        text, fg, bg = _hit
+        parts.append(f'<div class="rxpills"><span style="color:{fg}!important;-webkit-text-fill-color:{fg};background:{bg};'
+                     f'border:1.5px solid {fg};border-radius:2rem;padding:.25rem .8rem;font-weight:800">{text}</span></div>')
     if str(it.get("ty_le") or "").strip():
         _sit.append("≈ " + str(it["ty_le"]).strip().lstrip("≈ ~"))
     if _sit:
