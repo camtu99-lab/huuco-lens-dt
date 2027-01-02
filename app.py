@@ -7340,6 +7340,7 @@ ICON_PATHS = {
     "chevdown": "<path d='M6 9l6 6 6-6'/>",
     "home": "<path d='M3 11l9-8 9 8'/><path d='M5 10v10h5v-6h4v6h5V10'/>",
     "structure": "<circle cx='6' cy='6' r='2'/><circle cx='18' cy='6' r='2'/><circle cx='12' cy='12' r='2'/><circle cx='6' cy='18' r='2'/><circle cx='18' cy='18' r='2'/><path d='M7.5 7.5l3 3M16.5 7.5l-3 3M7.5 16.5l3-3M16.5 16.5l-3-3'/>",
+    "atom": "<circle cx='12' cy='12' r='1.6'/><ellipse cx='12' cy='12' rx='10' ry='4'/><ellipse cx='12' cy='12' rx='10' ry='4' transform='rotate(60 12 12)'/><ellipse cx='12' cy='12' rx='10' ry='4' transform='rotate(120 12 12)'/>",
     "flask": "<path d='M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3'/><path d='M7.5 15h9'/>",
     "isomer": "<path d='M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5'/>",
     "equipment": "<path d='M7 3h10v3H7zM6 6h12v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1z'/><path d='M9 12h6M9 16h6'/>",
@@ -7709,7 +7710,7 @@ html{font-size:14.5px!important}
 """
 
 # Biểu tượng cho từng mục điều hướng (thứ tự = thứ tự trong thanh bên)
-NAV_ICON_ORDER = ["home", "structure", "flask", "flask", "isomer", "equipment", "mind", "practice", "test", "clock", "sparkle"]
+NAV_ICON_ORDER = ["home", "structure", "atom", "flask", "isomer", "equipment", "mind", "practice", "test", "clock", "sparkle"]
 _nav_css = "".join(
     f'.st-key-sidenav label[data-baseweb="radio"]:nth-of-type({i + 1}){{--ic:{_mask(n)}}}.st-key-sidenav [role="radiogroup"]>div:nth-of-type({i + 1}) [data-testid="stRadioOption"]{{--ic:{_mask(n)}}}' for i, n in enumerate(NAV_ICON_ORDER)
 )
@@ -10505,10 +10506,12 @@ def tab_history_ui(tab):
 
 
 def practice_progress(prof):
-    """Tiến độ luyện tập: số câu đã nộp, đúng và sai. Làm đúng hay sai đều tính là đã làm."""
+    """Tiến độ luyện tập: làm đúng hay sai đều tính là đã làm. Tổng = mỗi chất trong ngân hàng đề có 2 dạng (vẽ CTCT, gọi tên)."""
     prof = prof or {}
     done, solved = prof.get("done", 0), prof.get("solved", 0)
-    return {"done": done, "right": solved, "wrong": max(0, done - solved)}
+    total = max(1, 2 * len(bank_all()))
+    return {"done": done, "right": solved, "wrong": max(0, done - solved), "total": total,
+            "pct": min(100, round(100 * done / total))}
 
 
 _KQ_LABEL = {"dung": ("✅", "Đúng", "Correct"), "dong_phan": ("❌", "Sai: vẽ đồng phân khác", "Wrong: a different isomer"),
@@ -10569,17 +10572,19 @@ def my_history_ui():
     pg = practice_progress(my_profile()) if who else None
     if pg:
         with st.container(key="mh_prog"):
-            st.markdown(f"**{tx('Tiến độ luyện tập', 'Practice progress')}**")
-            seg = lambda n, c, lab: (f'<div title="{html.escape(lab)}: {n}" style="width:{100 * n / pg["done"]:.3f}%;background:{c}"></div>' if n else "")
-            if pg["done"]:   # thanh chia tỉ lệ đúng/sai trên số câu đã làm
-                st.markdown(
-                    '<div style="display:flex;height:18px;border-radius:9px;overflow:hidden;margin:.3rem 0 .9rem">'
-                    + seg(pg["right"], "#22c55e", tx("Làm đúng", "Correct")) + seg(pg["wrong"], "#ef4444", tx("Làm sai", "Wrong"))
-                    + '</div>', unsafe_allow_html=True)
-            cards = [(tx("Đã làm", "Done"), pg["done"], "#38bdf8", tx("đúng + sai", "correct + wrong")),
+            st.markdown(f"**{tx('Tiến độ luyện tập', 'Practice progress')}** · {pg['pct']}%")
+            tot = max(1, pg["total"])
+            todo = max(0, pg["total"] - pg["done"])
+            seg = lambda n, c, lab: (f'<div title="{html.escape(lab)}: {n}" style="width:{100 * n / tot:.3f}%;background:{c}"></div>' if n else "")
+            st.markdown(
+                '<div style="display:flex;height:18px;border-radius:9px;overflow:hidden;background:#64748b55;margin:.3rem 0 .9rem">'
+                + seg(pg["right"], "#22c55e", tx("Làm đúng", "Correct")) + seg(pg["wrong"], "#ef4444", tx("Làm sai", "Wrong"))
+                + seg(todo, "#94a3b8", tx("Chưa làm", "Not done")) + '</div>', unsafe_allow_html=True)
+            cards = [(tx("Đã làm", "Done"), f"{pg['done']}/{pg['total']}", "#38bdf8", tx("đúng + sai", "correct + wrong")),
                      (tx("Làm đúng", "Correct"), pg["right"], "#22c55e", tx("đã giải được", "solved")),
-                     (tx("Làm sai", "Wrong"), pg["wrong"], "#ef4444", tx("chưa đúng", "not correct yet"))]
-            st.markdown('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem;margin-bottom:1.4rem">' + "".join(
+                     (tx("Làm sai", "Wrong"), pg["wrong"], "#ef4444", tx("chưa đúng", "not correct yet")),
+                     (tx("Chưa làm", "Not done"), todo, "#f59e0b", tx("chưa mở bài", "not started"))]
+            st.markdown('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem">' + "".join(
                 f'<div style="border:2px solid {c};background:{c}33;border-radius:.9rem;padding:.6rem .9rem;border-left-width:8px;color:#fff">'
                 f'<div style="font-weight:800;font-size:1.05rem;color:{c};filter:brightness(1.25)">{html.escape(str(lab))}</div>'
                 f'<div style="font-size:2.2rem;font-weight:800;line-height:1.2;color:#fff">{html.escape(str(v))}</div>'
@@ -10587,9 +10592,9 @@ def my_history_ui():
                 unsafe_allow_html=True)
             n_look = sum(1 for h in items if h.get("k") != "Luyện tập")
             n_pr = sum(1 for h in items if h.get("k") == "Luyện tập")
-            st.caption(tx(f"ℹ️ Tiến độ chỉ tính bài làm ở tab **Luyện tập** (nộp bài và được chấm). Tra cứu ở các tab khác không tính vào đây. "
+            st.caption(tx(f"ℹ️ Thanh tiến độ chỉ tính bài làm ở tab **Luyện tập** (nộp bài và được chấm). Tra cứu ở các tab khác không tính vào đây. "
                           f"Em đã tra cứu {n_look} lượt và nộp {n_pr} lượt luyện tập.",
-                          f"ℹ️ Progress only counts exercises submitted in the **Practice** tab. Lookups in other tabs are not counted. "
+                          f"ℹ️ The bar only counts exercises submitted in the **Practice** tab. Lookups in other tabs are not counted. "
                           f"You have {n_look} lookups and {n_pr} practice submissions."))
             if pg["done"] == 0:
                 st.info(tx("Em chưa nộp bài luyện tập nào. Vào tab **Luyện tập**, chọn một đề rồi bấm **Nộp bài** để tiến độ bắt đầu tăng.",
@@ -12625,7 +12630,7 @@ HOME_CSS = """
 .block-container .st-key-hero_go button *{color:#fff}
 .block-container .st-key-hero_ai button{background:rgba(0,89,144,.55);border:1.5px solid rgba(255,255,255,.75);color:#fff}
 .block-container .st-key-hero_ai button *{color:#fff}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin:.2rem 0 .3rem}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin:.2rem 0 .3rem}
 .stat{display:flex;align-items:center;gap:.9rem;background:rgba(255,255,255,.82);border:1px solid #d8ebf4;border-radius:1.2rem;padding:.9rem 1.1rem;box-shadow:0 .5rem 1.4rem rgba(14,161,169,.08)}
 .stat .si{flex:0 0 auto;width:3rem;height:3rem;border-radius:.9rem;background:#d6e9f3;color:#0f9db3;display:grid;place-items:center}
 .stat small{display:block;color:#4e8486;font-size:.82rem}.stat b{font-size:1.9rem;color:#163240;line-height:1.1}
@@ -12873,11 +12878,13 @@ def home_page():
     prof = my_profile() or {"attempts": 0, "done": 0, "finished": 0, "accuracy": None}
     if True:
         pg = practice_progress(prof)
+        prog = pg["pct"]
+        bar = f'<div class="pbar"><i style="width:{prog}%"></i></div>'
         st.markdown('<div class="stats">'
                     + _stat_card("flask", tx("Lượt phân tích", "Lookups"), len(st.session_state.hist), "s1")
-                    + _stat_card("practice", tx("Bài luyện tập đã hoàn thành", "Exercises finished"), pg["done"], "s2")
+                    + _stat_card("practice", tx("Bài luyện tập đã hoàn thành", "Exercises finished"), f'{pg["done"]} <span style="font-size:.62em;font-weight:700;opacity:.75">({prog}%)</span>', "s2", bar)
                     + _stat_card("stats", tx("Độ chính xác luyện tập", "Practice accuracy"), f'{prof["accuracy"]}%' if prof["attempts"] else "—", "s3")
-                    + "</div>", unsafe_allow_html=True)
+                    + _stat_card("test", tx("Tiến độ học tập", "Learning progress"), f"{prog}%", "s4", bar) + "</div>", unsafe_allow_html=True)
 
     st.markdown(f'<div class="sec-h bar">{html.escape(tx("Công cụ hóa học thông minh", "Smart chemistry tools"))}</div>', unsafe_allow_html=True)
     for row in (HOME_CARDS[:3], HOME_CARDS[3:]):
