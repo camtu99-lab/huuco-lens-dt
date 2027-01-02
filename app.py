@@ -11655,6 +11655,18 @@ def _teacher_view_lookup(name, h):
             qa = d["qa"]
             st.markdown("**" + tx("Học sinh hỏi", "Student asked") + ":** " + str(qa[0]))
             st.markdown("**" + tx("Trợ lý trả lời", "Assistant replied") + ":**\n\n" + str(qa[1] if len(qa) > 1 else ""))
+        elif d.get("mm"):   # sơ đồ tư duy đã lưu: vẽ lại thành hình
+            mm = d["mm"]
+            L = mindmap_layout(mm["title"], mm["branches"])
+            svg = svg_from_layout(L)
+            try:
+                png = mm_png_bytes(L, svg)
+            except Exception:
+                png = None
+            if png:
+                st.download_button("⬇️ Tải ảnh PNG", png, file_name="so_do_tu_duy.png", mime="image/png",
+                                   key="his_mm_" + hashlib.sha1(svg.encode("utf-8")).hexdigest()[:10])
+            mm_component(svg, L["W"], L["H"], button=not png)
         elif k == "Phản ứng" and d.get("rx"):
             render_reactions(d["rx"])
         elif k == "Dụng cụ" and d.get("eq"):
