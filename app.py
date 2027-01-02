@@ -10506,12 +10506,10 @@ def tab_history_ui(tab):
 
 
 def practice_progress(prof):
-    """Tiến độ luyện tập: làm đúng hay sai đều tính là đã làm. Tổng = mỗi chất trong ngân hàng đề có 2 dạng (vẽ CTCT, gọi tên)."""
+    """Tiến độ luyện tập: số câu đã nộp, đúng và sai. Làm đúng hay sai đều tính là đã làm."""
     prof = prof or {}
     done, solved = prof.get("done", 0), prof.get("solved", 0)
-    total = max(1, 2 * len(bank_all()))
-    return {"done": done, "right": solved, "wrong": max(0, done - solved), "total": total,
-            "pct": min(100, round(100 * done / total))}
+    return {"done": done, "right": solved, "wrong": max(0, done - solved)}
 
 
 _KQ_LABEL = {"dung": ("✅", "Đúng", "Correct"), "dong_phan": ("❌", "Sai: vẽ đồng phân khác", "Wrong: a different isomer"),
@@ -10572,19 +10570,17 @@ def my_history_ui():
     pg = practice_progress(my_profile()) if who else None
     if pg:
         with st.container(key="mh_prog"):
-            st.markdown(f"**{tx('Tiến độ luyện tập', 'Practice progress')}** · {pg['pct']}%")
-            tot = max(1, pg["total"])
-            todo = max(0, pg["total"] - pg["done"])
-            seg = lambda n, c, lab: (f'<div title="{html.escape(lab)}: {n}" style="width:{100 * n / tot:.3f}%;background:{c}"></div>' if n else "")
-            st.markdown(
-                '<div style="display:flex;height:18px;border-radius:9px;overflow:hidden;background:#64748b55;margin:.3rem 0 .9rem">'
-                + seg(pg["right"], "#22c55e", tx("Làm đúng", "Correct")) + seg(pg["wrong"], "#ef4444", tx("Làm sai", "Wrong"))
-                + seg(todo, "#94a3b8", tx("Chưa làm", "Not done")) + '</div>', unsafe_allow_html=True)
-            cards = [(tx("Đã làm", "Done"), f"{pg['done']}/{pg['total']}", "#38bdf8", tx("đúng + sai", "correct + wrong")),
+            st.markdown(f"**{tx('Tiến độ luyện tập', 'Practice progress')}**")
+            seg = lambda n, c, lab: (f'<div title="{html.escape(lab)}: {n}" style="width:{100 * n / pg["done"]:.3f}%;background:{c}"></div>' if n else "")
+            if pg["done"]:   # thanh chia tỉ lệ đúng/sai trên số câu đã làm
+                st.markdown(
+                    '<div style="display:flex;height:18px;border-radius:9px;overflow:hidden;margin:.3rem 0 .9rem">'
+                    + seg(pg["right"], "#22c55e", tx("Làm đúng", "Correct")) + seg(pg["wrong"], "#ef4444", tx("Làm sai", "Wrong"))
+                    + '</div>', unsafe_allow_html=True)
+            cards = [(tx("Đã làm", "Done"), pg["done"], "#38bdf8", tx("đúng + sai", "correct + wrong")),
                      (tx("Làm đúng", "Correct"), pg["right"], "#22c55e", tx("đã giải được", "solved")),
-                     (tx("Làm sai", "Wrong"), pg["wrong"], "#ef4444", tx("chưa đúng", "not correct yet")),
-                     (tx("Chưa làm", "Not done"), todo, "#f59e0b", tx("chưa mở bài", "not started"))]
-            st.markdown('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem">' + "".join(
+                     (tx("Làm sai", "Wrong"), pg["wrong"], "#ef4444", tx("chưa đúng", "not correct yet"))]
+            st.markdown('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem;margin-bottom:1.4rem">' + "".join(
                 f'<div style="border:2px solid {c};background:{c}33;border-radius:.9rem;padding:.6rem .9rem;border-left-width:8px;color:#fff">'
                 f'<div style="font-weight:800;font-size:1.05rem;color:{c};filter:brightness(1.25)">{html.escape(str(lab))}</div>'
                 f'<div style="font-size:2.2rem;font-weight:800;line-height:1.2;color:#fff">{html.escape(str(v))}</div>'
@@ -10592,9 +10588,9 @@ def my_history_ui():
                 unsafe_allow_html=True)
             n_look = sum(1 for h in items if h.get("k") != "Luyện tập")
             n_pr = sum(1 for h in items if h.get("k") == "Luyện tập")
-            st.caption(tx(f"ℹ️ Thanh tiến độ chỉ tính bài làm ở tab **Luyện tập** (nộp bài và được chấm). Tra cứu ở các tab khác không tính vào đây. "
+            st.caption(tx(f"ℹ️ Tiến độ chỉ tính bài làm ở tab **Luyện tập** (nộp bài và được chấm). Tra cứu ở các tab khác không tính vào đây. "
                           f"Em đã tra cứu {n_look} lượt và nộp {n_pr} lượt luyện tập.",
-                          f"ℹ️ The bar only counts exercises submitted in the **Practice** tab. Lookups in other tabs are not counted. "
+                          f"ℹ️ Progress only counts exercises submitted in the **Practice** tab. Lookups in other tabs are not counted. "
                           f"You have {n_look} lookups and {n_pr} practice submissions."))
             if pg["done"] == 0:
                 st.info(tx("Em chưa nộp bài luyện tập nào. Vào tab **Luyện tập**, chọn một đề rồi bấm **Nộp bài** để tiến độ bắt đầu tăng.",
@@ -12630,7 +12626,7 @@ HOME_CSS = """
 .block-container .st-key-hero_go button *{color:#fff}
 .block-container .st-key-hero_ai button{background:rgba(0,89,144,.55);border:1.5px solid rgba(255,255,255,.75);color:#fff}
 .block-container .st-key-hero_ai button *{color:#fff}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin:.2rem 0 .3rem}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin:.2rem 0 .3rem}
 .stat{display:flex;align-items:center;gap:.9rem;background:rgba(255,255,255,.82);border:1px solid #d8ebf4;border-radius:1.2rem;padding:.9rem 1.1rem;box-shadow:0 .5rem 1.4rem rgba(14,161,169,.08)}
 .stat .si{flex:0 0 auto;width:3rem;height:3rem;border-radius:.9rem;background:#d6e9f3;color:#0f9db3;display:grid;place-items:center}
 .stat small{display:block;color:#4e8486;font-size:.82rem}.stat b{font-size:1.9rem;color:#163240;line-height:1.1}
@@ -12678,6 +12674,8 @@ DARK_CSS += """
 .block-container :is(label,[data-testid="stWidgetLabel"]) :is(p,span,div){color:#d5e9f3!important}
 .block-container [data-testid="stCaptionContainer"] :is(p,span){color:#a9cfe0!important}
 .block-container [data-testid="stExpanderDetails"] :is(p,li,span,strong,small,label){color:#d5e9f3!important}
+.block-container [data-testid="stJson"],.block-container [data-testid="stJson"] .react-json-view{background:#0b2231!important;border-radius:.6rem}
+.block-container [data-testid="stJson"] .react-json-view,.block-container [data-testid="stJson"] .react-json-view *{color:#eaf6fb!important;opacity:1!important}
 .block-container [data-testid="stMarkdownContainer"] :is(p,li,span,strong,small,em,b){color:#d5e9f3}
 .block-container [data-testid="stMarkdownContainer"] :is(h1,h2,h3,h4,h5,h6){color:#fff!important}
 .block-container [data-testid="stBaseButton-secondary"] *{color:#e8f6fb!important}
@@ -12878,13 +12876,11 @@ def home_page():
     prof = my_profile() or {"attempts": 0, "done": 0, "finished": 0, "accuracy": None}
     if True:
         pg = practice_progress(prof)
-        prog = pg["pct"]
-        bar = f'<div class="pbar"><i style="width:{prog}%"></i></div>'
         st.markdown('<div class="stats">'
                     + _stat_card("flask", tx("Lượt phân tích", "Lookups"), len(st.session_state.hist), "s1")
-                    + _stat_card("practice", tx("Bài luyện tập đã hoàn thành", "Exercises finished"), f'{pg["done"]} <span style="font-size:.62em;font-weight:700;opacity:.75">({prog}%)</span>', "s2", bar)
+                    + _stat_card("practice", tx("Bài luyện tập đã hoàn thành", "Exercises finished"), pg["done"], "s2")
                     + _stat_card("stats", tx("Độ chính xác luyện tập", "Practice accuracy"), f'{prof["accuracy"]}%' if prof["attempts"] else "—", "s3")
-                    + _stat_card("test", tx("Tiến độ học tập", "Learning progress"), f"{prog}%", "s4", bar) + "</div>", unsafe_allow_html=True)
+                    + "</div>", unsafe_allow_html=True)
 
     st.markdown(f'<div class="sec-h bar">{html.escape(tx("Công cụ hóa học thông minh", "Smart chemistry tools"))}</div>', unsafe_allow_html=True)
     for row in (HOME_CARDS[:3], HOME_CARDS[3:]):
