@@ -6965,9 +6965,9 @@ def mm_engine_facts(smiles):
     return facts
 
 
-MM_PAGE = """<div style="font-family:Arial,sans-serif"><button id="dl" style="background:#1f7a4d;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:700;font-size:15px;cursor:pointer">⬇️ Tải ảnh PNG</button>
+MM_PAGE = """<div style="font-family:Arial,sans-serif"><button id="fs" type="button" style="background:#0b7f91;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:700;font-size:15px;cursor:pointer;margin-right:8px">⛶ Xem toàn màn hình</button><button id="dl" style="background:#1f7a4d;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:700;font-size:15px;cursor:pointer">⬇️ Tải ảnh PNG</button>
 <span id="msg" style="margin-left:10px;font-size:13px;color:#555"></span>
-<div style="overflow:auto;border:1px solid #d6ece5;border-radius:12px;margin-top:8px;background:#fff"><div style="width:max-content;max-width:100%">__SVG__</div></div>
+<div id="view"><div id="box" style="overflow:auto;border:1px solid #d6ece5;border-radius:12px;margin-top:8px;background:#fff"><div style="width:max-content;max-width:100%">__SVG__</div></div><div id="bar" style="display:none;gap:8px;justify-content:center;flex-wrap:wrap;padding:8px;border-top:1px solid #d6ece5"><button id="zo" type="button" style="font:700 15px Arial;padding:10px 16px;border-radius:9px;border:1px solid #0b7f91;background:#fff;color:#0b5f6d;cursor:pointer">➖ Thu nhỏ</button><button id="zf" type="button" style="font:700 15px Arial;padding:10px 16px;border-radius:9px;border:1px solid #0b7f91;background:#fff;color:#0b5f6d;cursor:pointer">Vừa màn hình</button><button id="zi" type="button" style="font:700 15px Arial;padding:10px 16px;border-radius:9px;border:1px solid #0b7f91;background:#fff;color:#0b5f6d;cursor:pointer">➕ Phóng to</button><button id="fx" type="button" style="font:700 15px Arial;padding:10px 16px;border-radius:9px;border:1px solid #0b7f91;background:#fff;color:#0b5f6d;cursor:pointer">✖ Thoát</button></div></div>
 <div id="prev" style="display:none;margin-top:10px;text-align:center"><div style="font-size:13px;color:#555;margin-bottom:6px">Nếu máy không tự tải, nhấn giữ vào ảnh bên dưới rồi chọn "Tải ảnh xuống" hoặc "Lưu ảnh".</div><img id="pimg" style="max-width:100%;border:1px solid #ddd;border-radius:8px"></div></div>
 <script>
 (function () {
@@ -7001,6 +7001,51 @@ MM_PAGE = """<div style="font-family:Arial,sans-serif"><button id="dl" style="ba
       i.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(x);
     } catch (e) { say("Lỗi: " + e); }
   };
+})();
+</script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var view = $("view"), box = $("box"), svg = box.querySelector("svg"), bar = $("bar"), W = __W__, H = __H__;
+  var frame = null; try { frame = window.frameElement; } catch (e) { }
+  var on = false, native = false, z = 1, oldFrame = "", oldSvg = svg.getAttribute("style"), oldView = view.getAttribute("style");
+  function zoom(v) { z = Math.max(0.2, Math.min(6, v)); svg.style.maxWidth = "none"; svg.style.width = Math.round(W * z) + "px"; }
+  function fit() { zoom(Math.min((box.clientWidth - 16) / W, (box.clientHeight - 16) / H)); }
+  function open() {
+    on = true;
+    view.style.cssText = "position:fixed;inset:0;z-index:99;background:#fff;display:flex;flex-direction:column";
+    box.style.cssText = "flex:1;overflow:auto;display:flex;background:#fff";
+    box.firstElementChild.style.cssText = "margin:auto;width:max-content";
+    bar.style.display = "flex";
+    function fallback() {   // máy không cho toàn màn hình thật (ví dụ iPhone): phóng khung phủ kín trang
+      if (frame) { oldFrame = frame.style.cssText; frame.style.cssText += ";position:fixed!important;top:0;left:0;width:100vw!important;height:100vh!important;height:100dvh!important;z-index:1000000;background:#fff"; }
+      setTimeout(fit, 60);
+    }
+    var el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) return fallback();
+    try {
+      var p = req.call(el);
+      if (p && p.then) p.then(function () { native = true; setTimeout(fit, 120); }, fallback);
+      else { native = true; setTimeout(fit, 120); }
+    } catch (e) { fallback(); }
+  }
+  function close() {
+    if (!on) return;
+    on = false;
+    if (native) { native = false; var ex = document.exitFullscreen || document.webkitExitFullscreen; if (document.fullscreenElement || document.webkitFullscreenElement) ex.call(document); }
+    else if (frame) frame.style.cssText = oldFrame;
+    view.setAttribute("style", oldView); box.setAttribute("style", box.dataset.s);
+    box.firstElementChild.setAttribute("style", box.firstElementChild.dataset.s);
+    svg.setAttribute("style", oldSvg); bar.style.display = "none";
+  }
+  box.dataset.s = box.getAttribute("style"); box.firstElementChild.dataset.s = box.firstElementChild.getAttribute("style");
+  $("fs").onclick = open; $("fx").onclick = close;
+  $("zi").onclick = function () { zoom(z * 1.25); }; $("zo").onclick = function () { zoom(z / 1.25); }; $("zf").onclick = fit;
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+  ["fullscreenchange", "webkitfullscreenchange"].forEach(function (n) {
+    document.addEventListener(n, function () { if (native && !(document.fullscreenElement || document.webkitFullscreenElement)) close(); });
+  });
+  window.addEventListener("resize", function () { if (on) fit(); });
 })();
 </script>"""
 
